@@ -1,12 +1,20 @@
+function caretToStart(doc,editor){if(typeof editor.setSelectionRange==='function')editor.setSelectionRange(0,0);
+ else if(doc.createRange&&doc.defaultView?.getSelection){const range=doc.createRange();range.selectNodeContents(editor);range.collapse(true);const selection=doc.defaultView.getSelection();selection.removeAllRanges();selection.addRange(range);}}
 export function restoreReviewActionSection(doc=document){
  const route=doc.defaultView?.location?.pathname;
  if(route==='/cover-letter-refinement/apply'){
   const editor=doc.getElementById?.('cover-letter-draft');
   if(editor&&editor.getAttribute('data-focus-after-accept')==='true'){
   editor.removeAttribute('data-focus-after-accept');editor.focus({preventScroll:true});
-  if(typeof editor.setSelectionRange==='function')editor.setSelectionRange(0,0);
-  else if(doc.createRange&&doc.defaultView?.getSelection){const range=doc.createRange();range.selectNodeContents(editor);range.collapse(true);const selection=doc.defaultView.getSelection();selection.removeAllRanges();selection.addRange(range);}
+  caretToStart(doc,editor);
   editor.scrollIntoView({block:'start',behavior:'auto'});return true;}
+ }
+ if(route==='/cover-letter-refinement'){
+  // After Polish cover letter: a new proposal takes the cursor; otherwise focus the latest polishing attempt.
+  const proposal=doc.getElementById?.('proposed-cover-letter');
+  if(proposal&&proposal.getAttribute('data-focus-after-polish')==='true'){proposal.removeAttribute('data-focus-after-polish');proposal.focus({preventScroll:true});caretToStart(doc,proposal);proposal.scrollIntoView({block:'start',behavior:'auto'});return true;}
+  const attempt=doc.querySelector('.polishing-attempt-summary');
+  if(attempt){const heading=attempt.querySelector('h3')||attempt;heading.setAttribute('tabindex','-1');heading.focus({preventScroll:true});attempt.scrollIntoView({block:'start',behavior:'instant'});return true;}
  }
  const selectors={'/cover-letter-refinement':'.refinement-panel','/cover-letter-refinement/apply':'.panel--current','/cover-letter-refinement/reassess-length':'.refinement-panel','/organisation-research':'.panel--research','/review-cv-selection':'.panel--decision','/review-role-title':'.panel--vacancy'};
  const selector=selectors[route];if(!selector)return false;
