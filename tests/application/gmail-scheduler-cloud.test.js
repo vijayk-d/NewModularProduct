@@ -31,9 +31,17 @@ test('a tampered or malformed tidy command deletes nothing',()=>{const f=fixture
 test('tidying every row keeps the header and a blank row; later schedules still work',()=>{const f=fixture();f.schedule();f.advance(180000);f.tick();f.tidy([jobId]);f.tick();assert.deepEqual(f.tabs.Requests[0],['requestId','jobId','action','part','total','data','mac']);assert.equal(f.tabs.Requests.length,2);f.schedule({jobId:other,dueAt:f.context.Date.now()+180000,expiresAt:f.context.Date.now()+1080000});f.advance(180000);f.tick();assert.equal(f.sent,2);});
 // Read-only tidy check: explains why rows stay, changes nothing.
 test('the tidy check explains a rejected tidy request, a pending job and rows the next tick will delete, and changes nothing',()=>{const f=fixture();
- let r=f.context.nmpSchedulerTidyCheck();assert.equal(r.rowsByAction.tidy,undefined);assert.match(r.verdict,/No tidy request is in the Requests tab/);
+ let r=f.context.nmpSchedulerTidyCheck();assert.equal(r.rowsByAction.tidy,undefined);assert.match(r.verdict,/No tidy request is waiting/);
  f.schedule();f.tidy([jobId],{sheetId:'different-private-sheet'});r=f.context.nmpSchedulerTidyCheck();assert.equal(r.tidyRequestsAccepted,0);assert.equal(JSON.stringify(r.requestsRejected),JSON.stringify({'tidy: account, Sheet or namespace does not match':1}));assert.match(r.verdict,/rejects them/);
  f.tick();f.tidy([jobId]);r=f.context.nmpSchedulerTidyCheck();assert.equal(JSON.stringify(r.listedJobStatuses),'{"SCHEDULED":1}');assert.equal(r.rowsTheNextTickWouldDelete,1,"only the accepted tidy row itself");f.tick();assert.ok(f.tabs.Requests.some(row=>row[1]===jobId),"pending copy kept");
  f.advance(180000);f.tick();assert.equal(f.status(),"SENT");f.tidy([jobId]);const before=JSON.stringify(f.tabs.Requests),props=JSON.stringify(f.props);r=f.context.nmpSchedulerTidyCheck();
  assert.equal(JSON.stringify(r.listedJobStatuses),'{"SENT":1}');assert.ok(r.rowsTheNextTickWouldDelete>=2);assert.match(r.verdict,/next tick should delete/);assert.equal(JSON.stringify(f.tabs.Requests),before,'read-only');assert.equal(JSON.stringify(f.props),props);
  f.tick();assert.ok(!f.tabs.Requests.some(row=>row[1]===jobId),'the tick then deletes them');assert.equal(f.context.nmpSchedulerTidyCheck().rowsTheNextTickWouldDelete,0);});
+test('the owner-run manual tidy deletes only finished copies after a Yes, keeps pending and uncertain ones, and the check reports stored statuses',()=>{const f=fixture();const alerts=[];let answer='NO';
+ f.context.SpreadsheetApp.getUi=()=>({ButtonSet:{OK:'OK',YES_NO:'YES_NO'},Button:{YES:'YES'},alert(...a){alerts.push(a.join(' '));return a.length>2&&a[2]==='YES_NO'?answer:'OK';}});
+ assert.equal(f.context.nmpSchedulerTidyFinished(),0);assert.match(alerts.pop(),/Nothing to tidy/);
+ f.schedule();f.advance(180000);f.tick();assert.equal(f.status(),'SENT');const pending=f.schedule({jobId:other,dueAt:f.context.Date.now()+600000,expiresAt:f.context.Date.now()+1500000});f.tick();
+ const r=f.context.nmpSchedulerTidyCheck();assert.equal(r.storedJobs,2);assert.equal(JSON.stringify(r.storedJobStatuses),'{"SENT":1,"SCHEDULED":1}');assert.equal(r.rowsOfFinishedJobs,1);assert.match(r.verdict,/run nmpSchedulerTidyFinished/);
+ const rows=f.tabs.Requests.length;assert.equal(f.context.nmpSchedulerTidyFinished(),0,'No keeps everything');assert.equal(f.tabs.Requests.length,rows);
+ answer='YES';assert.equal(f.context.nmpSchedulerTidyFinished(),1);assert.ok(!f.tabs.Requests.some(x=>x[1]===jobId),'sent copy deleted');assert.ok(f.tabs.Requests.some(x=>x[1]===pending.jobId),'pending copy kept');
+ assert.equal(f.tabs.Jobs.filter(x=>x[0]===jobId).length,1,'receipt kept');f.advance(600000);f.tick();assert.equal(f.sent,2,'the pending job still sends; nothing is resent');});
