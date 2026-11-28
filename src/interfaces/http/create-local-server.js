@@ -1292,11 +1292,8 @@ export function createLocalServer({
       const refinementContactLinking =
         await loadContactLinking(reviewId);
 
-      const renderReview = async (statusCode, refinementProposal = null) => {
-        sendHtml(
-          response,
-          statusCode,
-          await renderCompleteReview({
+      const renderReview = async (statusCode, refinementProposal = null, {focusProposal = false} = {}) => {
+        const html = await renderCompleteReview({
             formData: review.formData,
             prepared: review.prepared,
             reviewId,
@@ -1308,8 +1305,9 @@ export function createLocalServer({
             cvSelectionMessage: review.cvSelectionMessage,
             contacts: refinementReviewContacts,
             contactLinking: refinementContactLinking
-          })
-        );
+          });
+        // A freshly generated proposal takes the cursor; otherwise the page focuses the latest polishing attempt.
+        sendHtml(response, statusCode, focusProposal ? html.replace('id="proposed-cover-letter"', 'id="proposed-cover-letter" data-focus-after-polish="true"') : html);
       };
 
       let writingState;try{writingState=resolveWritingInput(formBody.values.get('writingReferenceSelections')||'[]');requireWritingReferenceCostApproval(writingState,review,formBody.values);}catch(error){await renderReview(error.statusCode||409,{...(review.refinementProposal||{}),warnings:[...(review.refinementProposal?.warnings||[]),error.message]});return;}
@@ -1366,7 +1364,7 @@ export function createLocalServer({
       let polishingModel = review.polishingModel || DEFAULT_POLISHING_MODEL;
       let refinementLastAttempt = null;
       let letterLengthMode=review.letterLengthMode||'standard';
-      let rejectedRefinementProposal=review.rejectedRefinementProposal||null;
+      let rejectedRefinementProposal=review.rejectedRefinementProposal||null;let polishSucceeded=false;
 
       const polishActivity = activityLog.start({kind: 'polish', reviewId});
       writeDiagnostic('refinement_provider_requested', {
@@ -1439,7 +1437,7 @@ export function createLocalServer({
       if(scenarioState.references.length)refinementProposal={...refinementProposal,scenarioEvidenceSnapshot:scenarioState};
       const quality=assertLetterLength(refinementProposal.proposedDraft,{mode:letterLengthMode,maxWords:coverLetterRefinementMaxWords,advertUrl:review.formData.jobAdvertLink});
       refinementProposal={...refinementProposal,letterLengthMode,quality,qualityAdvertUrl:review.formData.jobAdvertLink};if(refinementProposal.polishParameters)refinementProposal={...refinementProposal,polishParameters:{...refinementProposal.polishParameters,words:quality.wordCount,narrativeParagraphs:quality.narrativeParagraphs,targetWords:quality.targetMinimum+'–'+quality.maximumWords}};
-      rejectedRefinementProposal=null;
+      rejectedRefinementProposal=null;polishSucceeded=true;
       } catch (error) {
         if (isContactStoreLoadError(error)) throw error;
         if(error.code==='REFINEMENT_LENGTH_EXCEEDED'){rejectedRefinementProposal=error.rejectedProposal||{...refinementProposal,letterLengthMode,quality:error.quality,lengthCheckFailed:true,warnings:[error.message]};rejectedRefinementProposal={...rejectedRefinementProposal,attemptMetadata:error.attemptMetadata||null};}
@@ -1480,7 +1478,7 @@ export function createLocalServer({
       });
 
       activityLog.finish(polishActivity);
-      await renderReview(200, refinementProposal);
+      await renderReview(200, refinementProposal, {focusProposal: polishSucceeded});
       return;
     }
 
