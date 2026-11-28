@@ -37,11 +37,10 @@ test('the tidy check explains a rejected tidy request, a pending job and rows th
  f.advance(180000);f.tick();assert.equal(f.status(),"SENT");f.tidy([jobId]);const before=JSON.stringify(f.tabs.Requests),props=JSON.stringify(f.props);r=f.context.nmpSchedulerTidyCheck();
  assert.equal(JSON.stringify(r.listedJobStatuses),'{"SENT":1}');assert.ok(r.rowsTheNextTickWouldDelete>=2);assert.match(r.verdict,/next tick should delete/);assert.equal(JSON.stringify(f.tabs.Requests),before,'read-only');assert.equal(JSON.stringify(f.props),props);
  f.tick();assert.ok(!f.tabs.Requests.some(row=>row[1]===jobId),'the tick then deletes them');assert.equal(f.context.nmpSchedulerTidyCheck().rowsTheNextTickWouldDelete,0);});
-test('the owner-run manual tidy deletes only finished copies after a Yes, keeps pending and uncertain ones, and the check reports stored statuses',()=>{const f=fixture();const alerts=[];let answer='NO';
- f.context.SpreadsheetApp.getUi=()=>({ButtonSet:{OK:'OK',YES_NO:'YES_NO'},Button:{YES:'YES'},alert(...a){alerts.push(a.join(' '));return a.length>2&&a[2]==='YES_NO'?answer:'OK';}});
- assert.equal(f.context.nmpSchedulerTidyFinished(),0);assert.match(alerts.pop(),/Nothing to tidy/);
+test('the owner-run manual tidy needs no dialog, deletes only finished copies, keeps pending ones, and the check reports stored statuses',()=>{const f=fixture();
+ f.context.SpreadsheetApp.getUi=()=>{throw Error('no dialog may open from the editor');};
+ assert.equal(f.context.nmpSchedulerTidyFinished(),0);
  f.schedule();f.advance(180000);f.tick();assert.equal(f.status(),'SENT');const pending=f.schedule({jobId:other,dueAt:f.context.Date.now()+600000,expiresAt:f.context.Date.now()+1500000});f.tick();
  const r=f.context.nmpSchedulerTidyCheck();assert.equal(r.storedJobs,2);assert.equal(JSON.stringify(r.storedJobStatuses),'{"SENT":1,"SCHEDULED":1}');assert.equal(r.rowsOfFinishedJobs,1);assert.match(r.verdict,/run nmpSchedulerTidyFinished/);
- const rows=f.tabs.Requests.length;assert.equal(f.context.nmpSchedulerTidyFinished(),0,'No keeps everything');assert.equal(f.tabs.Requests.length,rows);
- answer='YES';assert.equal(f.context.nmpSchedulerTidyFinished(),1);assert.ok(!f.tabs.Requests.some(x=>x[1]===jobId),'sent copy deleted');assert.ok(f.tabs.Requests.some(x=>x[1]===pending.jobId),'pending copy kept');
+ assert.equal(f.context.nmpSchedulerTidyFinished(),1);assert.ok(!f.tabs.Requests.some(x=>x[1]===jobId),'sent copy deleted');assert.ok(f.tabs.Requests.some(x=>x[1]===pending.jobId),'pending copy kept');
  assert.equal(f.tabs.Jobs.filter(x=>x[0]===jobId).length,1,'receipt kept');f.advance(600000);f.tick();assert.equal(f.sent,2,'the pending job still sends; nothing is resent');});
