@@ -84,20 +84,22 @@ function nmpFinishedRows_(c,rows){
  rows.forEach(function(r,i){var id=String(r[1]);if(!/^[a-f0-9-]{36}$/.test(id))return;if(!(id in cache)){var j=nmpReadJob_(c,id);cache[id]=Boolean(j&&NMP_TIDY_FINAL.indexOf(j.status)>=0);}if(cache[id])drop.push(i+2);});
  return drop;
 }
-// Owner-run safety net, from the Apps Script editor: deletes the stored copies of every job this script has recorded
-// as finished, whether or not the app asked. Same rule as the app's tidy: pending and UNKNOWN jobs keep their copies;
-// job receipts (Jobs tab) and script-property records stay, so nothing can be replayed. Asks before deleting.
+// Owner-run safety net: choose it in the Apps Script editor and click Run; running it is the confirmation (dialogs
+// cannot open from the editor). Deletes the stored copies of every job this script has recorded as finished, whether
+// or not the app asked. Same rule as the app's tidy: pending and UNKNOWN jobs keep their copies; job receipts (Jobs tab)
+// and script-property records stay, so nothing can be replayed. No email is sent. The result is in the execution log.
 function nmpSchedulerTidyFinished(){
- var ui=SpreadsheetApp.getUi(),lock=LockService.getScriptLock();if(!lock.tryLock(10000))throw Error('Scheduler busy. Try again in a minute.');
+ var lock=LockService.getScriptLock();if(!lock.tryLock(10000))throw Error('Scheduler busy. Try again in a minute.');
  try{
   var c=nmpConfig_();nmpHeaders_(c);var tab=c.sheet.getSheetByName('Requests'),last=tab.getLastRow();
   var drop=last>=2?nmpFinishedRows_(c,tab.getRange(2,1,last-1,2).getValues()):[];
-  if(!drop.length){ui.alert('Nothing to tidy','No stored rows belong to finished jobs. Pending and UNKNOWN jobs keep their copies.',ui.ButtonSet.OK);return 0;}
-  if(ui.alert('Delete stored copies of finished emails?','This deletes '+drop.length+' of '+(last-1)+' Requests row(s): the stored copies of jobs recorded as SENT, CANCELLED, MISSED or BLOCKED. Pending and UNKNOWN jobs are kept. Job receipts and replay protection stay. No email is sent.',ui.ButtonSet.YES_NO)!==ui.Button.YES)return 0;
-  nmpDeleteRows_(tab,last,drop);console.log('Manual tidy: deleted '+drop.length+' row(s).');ui.alert('Deleted '+drop.length+' stored row(s). No email was sent.');return drop.length;
+  if(drop.length)nmpDeleteRows_(tab,last,drop);
+  console.log(drop.length?'Manual tidy: deleted '+drop.length+' of '+(last-1)+' Requests row(s) belonging to finished jobs. Pending and UNKNOWN jobs kept. No email was sent.'
+   :'Manual tidy: no stored rows belong to finished jobs. Nothing deleted.');
+  return drop.length;
  }finally{lock.releaseLock();}
 }
-// Read-only: explains why stored rows are or are not being tidied. Run it from the Apps Script editor. It changes
+// Read-only: explains why stored rows are or are not being tidied. Run it from the Apps Script editor; the report is in the execution log. It changes
 // nothing, sends nothing, and reports counts and statuses only (no addresses, IDs or email content).
 function nmpSchedulerTidyCheck(){
  var c=nmpConfig_();nmpHeaders_(c);
@@ -119,7 +121,6 @@ function nmpSchedulerTidyCheck(){
   :deletable?'The next tick should delete '+deletable+' row(s). If they stay, open Executions and look for "Sheet tidy skipped" or a failed nmpSchedulerTick.'+(report.schedulerTriggers===0?' No scheduler trigger is installed, so ticks only run when you run nmpSchedulerTick by hand.':'')
   :'Tidy requests are accepted, but none of the listed jobs is finished in this script, so nothing is deleted. Only SENT, CANCELLED, MISSED and BLOCKED copies are removed.';
  console.log(JSON.stringify(report,null,1));
- try{SpreadsheetApp.getUi().alert('Scheduler tidy check (read-only)',JSON.stringify(report,null,1),SpreadsheetApp.getUi().ButtonSet.OK);}catch(ignore){}
  return report;
 }
 function nmpSchedulerTick(){

@@ -3,7 +3,7 @@
 ## 0.3 — Tidy check (28 Nov 2026)
 - New read-only `nmpSchedulerTidyCheck`: reports row counts by action, rejected requests with the reason, the scheduler status of every job listed for tidy, how many rows the next tick would delete, trigger count and lock state, plus a plain-English verdict. Counts only; nothing changed or sent.
 - The check also reports the scheduler status of every job that still has stored rows, and how many rows belong to finished jobs.
-- New owner-run `nmpSchedulerTidyFinished`: after a Yes, deletes the stored copies of every job recorded as SENT, CANCELLED, MISSED or BLOCKED, without needing a request from the app. Pending and UNKNOWN jobs, receipts and replay protection are kept.
+- New owner-run `nmpSchedulerTidyFinished`: run from the editor (no dialog; it never holds the lock while waiting), deletes the stored copies of every job recorded as SENT, CANCELLED, MISSED or BLOCKED, without needing a request from the app. Pending and UNKNOWN jobs, receipts and replay protection are kept.
 - Ticks now log what they did (busy lock, rows tidied) in Executions. Request checking is unchanged.
 
 ## 0.2 — Sheet tidy (27 Nov 2026)
