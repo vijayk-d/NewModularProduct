@@ -91,3 +91,5 @@ Each scheduled email is stored in full (including the CV attachment) in the `Req
 In the Apps Script editor choose `nmpSchedulerTidyCheck` and click Run. It is read-only and sends nothing. It reports counts only: rows by action, any rejected request with the reason, the scheduler status of each job listed for tidy, how many rows the next tick would delete, and a one-line verdict. Only SENT, CANCELLED, MISSED and BLOCKED copies are ever deleted; pending and UNKNOWN jobs keep theirs. Each tick also writes a "Sheet tidy" or "Scheduler busy" line under Executions.
 
 If the check shows rows of finished jobs but no tidy request, run `nmpSchedulerTidyFinished` from the editor. Running it is the confirmation (dialogs cannot open from the editor); the result is in the execution log. It deletes only the stored copies of SENT, CANCELLED, MISSED and BLOCKED jobs, sends nothing, and keeps receipts and replay protection.
+
+Full maintenance and troubleshooting runbook (expired authorisation, untidied Requests rows, what to leave alone): `docs/maintenance/gmail-scheduler.md`.
