@@ -68,10 +68,17 @@ export function advertStatusIndex(jobIds,snapshot){
 export function markedComplete(workflow,completedByYou){if(!completedByYou)return workflow;if(workflow.status==='complete')return {...workflow,completedByYou:true};return {...workflow,status:'complete',label:'Complete — marked by you',colour:'green',needsAttention:false,idle:false,completedByYou:true,reason:'You marked this advert complete: its purpose is served.'};}
 export function listAdvertsWithStatus({service,reviews,outreach,exports=null,page=1,pageSize=50,status='all'}){
  const opts=jobImportListOptions({page,pageSize});if(status!=='all'&&status!=='removed'&&!ADVERT_STATUSES.includes(status))throw jobError('Choose a valid advert status.');
+ const {items:allItems,counts,removed,visible,coverage}=statusedAdverts({service,reviews,outreach,exports});
+ const items=allItems.filter(r=>status==='removed'?r.removed:!r.removed&&(status==='all'||r.workflow.status===status));
+ const total=items.length,pages=Math.max(1,Math.ceil(total/opts.pageSize)),p=Math.min(opts.page,pages);
+ return {items:items.slice((p-1)*opts.pageSize,p*opts.pageSize),page:p,pageSize:opts.pageSize,pages,total,unfilteredTotal:visible.length,removedCount:removed.length,statusCounts:counts,statusFilter:status,coverage};
+}
+// One advert with the same workflow status and owner mark the advert list shows; null when the job is not stored.
+export function advertStatusFor({service,reviews,outreach,exports=null,jobId}){if(!jobId)return null;const r=statusedAdverts({service,reviews,outreach,exports}).items.find(x=>x.jobId===jobId);return r?{jobId:r.jobId,jobTitle:r.jobTitle,workflow:r.workflow,removed:r.removed,completedByYou:r.completedByYou}:null;}
+function statusedAdverts({service,reviews,outreach,exports}){
  const all=[];for(let p=1;p<=100;p++){const data=service.list({page:p,pageSize:100});if(!Array.isArray(data.items)||!Number.isInteger(data.pages)||data.pages>100)throw jobError('Advert status listing exceeds bounded coverage.',503);all.push(...data.items);if(p>=data.pages)break;}
  const hiddenIds=typeof service.hiddenIds==='function'?service.hiddenIds():new Set(),completedIds=typeof service.completedIds==='function'?service.completedIds():new Set(),removed=all.filter(r=>hiddenIds.has(r.jobId)),visible=all.filter(r=>!hiddenIds.has(r.jobId));
  const snapshot=readSnapshot(reviews,outreach,exports),index=advertStatusIndex(all.map(r=>r.jobId),snapshot),counts=Object.fromEntries(ADVERT_STATUSES.map(s=>[s,0]));
- const items=all.map(r=>{const completedByYou=completedIds.has(r.jobId),workflow=markedComplete(index.statuses.get(r.jobId),completedByYou),isRemoved=hiddenIds.has(r.jobId);if(!isRemoved)counts[workflow.status]++;return {...r,workflow,removed:isRemoved,completedByYou};}).filter(r=>status==='removed'?r.removed:!r.removed&&(status==='all'||r.workflow.status===status));
- const total=items.length,pages=Math.max(1,Math.ceil(total/opts.pageSize)),p=Math.min(opts.page,pages);
- return {items:items.slice((p-1)*opts.pageSize,p*opts.pageSize),page:p,pageSize:opts.pageSize,pages,total,unfilteredTotal:visible.length,removedCount:removed.length,statusCounts:counts,statusFilter:status,coverage:index.coverage};
+ const items=all.map(r=>{const completedByYou=completedIds.has(r.jobId),workflow=markedComplete(index.statuses.get(r.jobId),completedByYou),isRemoved=hiddenIds.has(r.jobId);if(!isRemoved)counts[workflow.status]++;return {...r,workflow,removed:isRemoved,completedByYou};});
+ return {all,items,counts,removed,visible,coverage:index.coverage};
 }
