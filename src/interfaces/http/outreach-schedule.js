@@ -40,7 +40,7 @@ export async function executeBulkSchedule({items,ids,dueAt,timeZone,api,save,con
    try{const r=await api('/api/outreach-scheduling/commit',{approval:p.prepared.approval,confirmed:true,repeatApproved:false});
     if(!r.job||typeof r.job.id!=='string')throw Error('No durable schedule receipt.');
     const accepted=r.job.status==='AWAITING_CLOUD';results.push({id:p.item.id,email:p.item.email,kind:accepted?'awaiting_cloud':'publication_unconfirmed',jobId:r.job.id,message:r.job.id+' | '+r.job.status+' | '+(r.job.note||'')});if(!accepted)stop=true;
-   }catch{results.push({id:p.item.id,email:p.item.email,kind:'uncertain',message:'Schedule publication unconfirmed. Refresh schedules and inspect the existing reservation; do not schedule this item again.'});stop=true;}
+   }catch(e){results.push({id:p.item.id,email:p.item.email,kind:'uncertain',message:'Schedule publication unconfirmed'+(e?.message?' ('+String(e.message).slice(0,300)+')':'')+'. Refresh schedules and inspect the existing reservation; do not schedule this item again.'});stop=true;}
   }
   return {results,confirmed:approved,deferred};
  }finally{

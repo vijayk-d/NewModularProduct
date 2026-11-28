@@ -47,3 +47,14 @@ class Tests(unittest.TestCase):
   with self.assertRaises(ValueError):self.call({'action':'send'})
   self.assertEqual(self.api.writes,[])
 if __name__=='__main__':unittest.main()
+class Reasons(unittest.TestCase):
+ def test_reasons_are_short_and_never_leak_addresses_or_ids(self):
+  class RefreshError(Exception):pass
+  class Resp:status=403
+  class HttpError(Exception):
+   resp=Resp();content=b'{"error":{"status":"PERMISSION_DENIED","message":"The caller sender@example.test cannot access 1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"}}'
+  self.assertIn('expired or was revoked',worker.safe_reason(RefreshError('invalid_grant: Token has been expired or revoked.')))
+  reason=worker.safe_reason(HttpError())
+  self.assertTrue(reason.startswith('Google API error 403: PERMISSION_DENIED'));self.assertNotIn('@',reason);self.assertNotIn('1AbCdEf',reason)
+  self.assertEqual(worker.safe_reason(ValueError('Request archival required')),'Request archival required')
+  self.assertEqual(worker.safe_reason(ValueError('secret cell text')),'Unexpected ValueError.')
