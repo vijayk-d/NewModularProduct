@@ -1,7 +1,7 @@
 import {attachOutreachSchedule} from './outreach-schedule.js';
 import {renderHistoryRows} from './review-workspace.js';
 import {createQueueRole} from './review-flow-view.js';
-import {runSendInBackground,partitionQueueSelection,skipSummary,executeBulkSend,showBulkConfirmation,executeOneClickBulkSend,executeOneClickSend,shortSendLabel} from './outreach-bulk.js';
+import {runSendInBackground,partitionQueueSelection,skipSummary,executeBulkSend,showBulkConfirmation,executeOneClickBulkSend,executeOneClickSend,shortSendLabel,saveWithOffPageRows} from './outreach-bulk.js';
 import { createQueueMessageControl, saveQueuedMessageBeforeDraft, queueSendIntentItem } from './queue-message-editor.js';
 import { attachSimpleContacts } from './outreach-simple-contacts.js';
 function startOutreachQueue() {
@@ -393,7 +393,7 @@ function startOutreachQueue() {
         async options=>executeBulkSend({...options,items:(await request(queueListUrl)).items,ids:clickedIds,save:saveQueuedMessageBeforeDraft,confirm:data=>showBulkConfirmation(data)});
       // After approval the server sends the batch; this page only watches, so other pages and tabs can be used meanwhile.
       const runInBackground=({fresh,onProgress})=>runSendInBackground({api:request,fresh,onProgress,shouldStop:()=>stopBulk&&!leaving});
-      const batch=await runBatch({api:request,save:saveForSend,isStopped:()=>stopBulk,runInBackground,
+      const batch=await runBatch({api:request,save:saveWithOffPageRows(saveForSend,clickedItems),isStopped:()=>stopBulk,runInBackground,
         onProgress:p=>status.textContent=p.stage==='sending'?`Sending in the background ${p.index}/${p.total} · batch ${p.batchIndex}/${p.batchCount}${p.email?': '+p.email:''}. You can use other pages meanwhile; no automatic retries.`:`${({saving:'Saving',preparing:'Preparing'})[p.stage]||'Preparing'} ${p.index}/${p.total} · batch ${p.batchIndex}/${p.batchCount}: ${p.email}.`});
       renderBulkResults(batch.results);
       const sent=batch.results.filter(r=>['sent','sent_attention'].includes(r.kind)),uncertain=batch.results.filter(r=>r.kind==='uncertain').length;
