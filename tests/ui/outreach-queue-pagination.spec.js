@@ -9,14 +9,14 @@ function makeItems() {
   return Array.from({ length: 3000 }, (_, i) => {
     const status = i % 3 === 2 ? 'sent' : i % 3 === 1 ? 'drafted' : 'new';
     return { id: 'q' + i, applicationKey: 'app' + i, reviewId: 'r1', contactId: 'c' + i, email: `person${i}@example.test`,
-      fullName: 'Person ' + String(i).padStart(4, '0'), role: 'Delivery Manager', status, lastOutcome: '', verified: true,
+      fullName: 'Person ' + String(i).padStart(4, '0'), role: 'Delivery Manager', status, lastOutcome: '', verified: true, editVersion: 'a'.repeat(64),
       subject: 'Synthetic application', bodyPlainText: 'Synthetic letter.', application: { organisationName: 'Example Ltd' },
       letterGate: { allowed: true }, sendAction: { eligible: status !== 'sent', mode: status === 'sent' ? 'repeat' : status === 'drafted' ? 'draft' : 'new', label: 'Send' } };
   });
 }
-async function fixture(page) {
+async function fixture(page, { oneClick = false } = {}) {
   let items = makeItems();
-  const listRequests = [], deletes = [], itemReads = [];
+  const listRequests = [], deletes = [], itemReads = [], prepares = [];
   await page.route(ORIGIN + '/**', async route => {
     const url = new URL(route.request().url()), name = url.pathname.slice(1);
     if (url.pathname === '/outreach-queue') {
@@ -44,7 +44,11 @@ async function fixture(page) {
       items = items.filter(item => !ids.has(item.id)); body = { ok: true, deleted: ids.size };
     } else if (url.pathname === '/api/outreach-queue/gmail-draft-status') body = { ok: true, draftCreationEnabled: false, configurationReady: false, blockedReasons: ['Disabled in this test.'], environment: [] };
     else if (url.pathname === '/api/outreach-queue/gmail-status') body = { ok: true, mailboxCheckEnabled: false, configurationReady: false };
-    else if (url.pathname === '/api/outreach-queue/send-status') body = { ok: true, sendingEnabled: true, configuredMailbox: 'sender@example.test', reason: 'Synthetic fixture.', oneClickSendingEnabled: false };
+    else if (url.pathname === '/api/outreach-queue/send-status') body = { ok: true, sendingEnabled: true, configuredMailbox: 'sender@example.test', reason: 'Synthetic fixture.', oneClickSendingEnabled: oneClick };
+    else if (url.pathname === '/api/outreach-queue/send-prepare') {
+      const v = route.request().postDataJSON(), row = items.find(item => item.id === v.queueId); prepares.push(v);
+      body = { ok: true, ticket: 't-' + v.queueId, mode: row.sendAction.mode, recipient: row.email, sendingAccount: 'sender@example.test', subject: row.subject, expiresAt: Date.now() + 300000 };
+    }
     else if (url.pathname === '/api/outreach-queue/send-run') body = { ok: true, run: null };
     else if (url.pathname === '/api/outreach-queue/send-history') body = { ok: true, items: [], total: 0, page: 1, pages: 1 };
     else if (url.pathname === '/api/outreach-scheduling/status') body = { ok: true, enabled: false };
@@ -52,7 +56,7 @@ async function fixture(page) {
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
   });
   await page.goto(ORIGIN + '/outreach-queue');
-  return { listRequests, deletes, itemReads };
+  return { listRequests, deletes, itemReads, prepares };
 }
 const rows = page => page.locator('.outreach-queue-body tr');
 const info = page => page.locator('[data-queue-page-info]');
@@ -154,4 +158,16 @@ test('Show only schedulable rows filters on the server from page one', async ({ 
   await expect(page.locator('[data-queue-status]').filter({ hasText: /^sent/ })).toHaveCount(0);
   await page.getByLabel('Show only schedulable rows').uncheck();
   await expect(info(page)).toHaveText('Page 1 of 60 · 1–50 of 3000');
+});
+
+test('one-click Send prepares just-queued rows that sit on pages never shown, instead of refusing them as changed', async ({ page }) => {
+  const state = await fixture(page, { oneClick: true });
+  await page.getByLabel('Select queued recipient Person 0000').check();
+  // Rows queued from the application page are ticked automatically; q120 and q999 are on pages that were never rendered.
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('outreach-queue-changed', { detail: { queuedIds: ['q120', 'q999'] } })));
+  await expect(info(page)).toContainText('2 ticked on other pages');
+  await page.locator('[data-queue-action="send-selected"]').click();
+  await expect.poll(() => state.prepares.map(p => p.queueId).sort()).toEqual(['q0', 'q120', 'q999']);
+  expect(state.prepares.every(p => p.expectedVersion === 'a'.repeat(64))).toBe(true);
+  await expect(page.locator('.outreach-queue-status')).not.toContainText('changed around the Send click');
 });
