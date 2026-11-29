@@ -49,5 +49,8 @@ export function createLinkClickService({fetchClicks = null, links = () => [], se
     } finally { checking = false; }
   }
 
-  return {forReview, check, latestByReview: () => latestClickByReview(counted())};
+  // Every counted click with its application, for the dashboard. Reads the saved file only; no tracker request.
+  const overview = () => ({available: Boolean(fetchClicks), checkedAt: state().checkedAt, clicks: counted()});
+
+  return {forReview, check, overview, latestByReview: () => latestClickByReview(counted())};
 }
