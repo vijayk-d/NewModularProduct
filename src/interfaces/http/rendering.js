@@ -2157,7 +2157,8 @@ export function renderRecruiterContacts(contacts = []) {
   return `
     <section class="review-section organisation-contact-summary"
              ${contacts.length ? "" : "hidden"}>
-      <h2>Organisation contacts</h2>
+      <details class="organisation-contact-details" data-contact-count="${contacts.length}"${contacts.length ? " open" : ""}>
+      <summary><h2>Organisation contacts <span class="organisation-contact-count">(${contacts.length})</span></h2></summary>
       <p>Contacts linked to this application. Select an email row to add the reviewed letter to the queue. Removing a contact link does not remove existing queued messages or mail history.</p>
       <table>
         <thead>
@@ -2170,6 +2171,7 @@ export function renderRecruiterContacts(contacts = []) {
         </thead>
         <tbody class="organisation-contact-summary-body">${rows}</tbody>
       </table>
+      </details>
     </section>
   `;
 }

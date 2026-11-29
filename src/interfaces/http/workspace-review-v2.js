@@ -87,7 +87,7 @@ export function actionFor(key,target){
  return null;
 }
 // Scrolls to the section's main control, focuses it and highlights it briefly; falls back to the section itself.
-const openCollapsed=element=>{for(const d of element.matches?.('details:not([open])')?[element]:[])d.open=true;for(const d of element.querySelectorAll?.('details.questions-panel:not([open])')||[])d.open=true;let up=element.parentElement?.closest?.('details:not([open])');while(up){up.open=true;up=up.parentElement?.closest('details:not([open])');}};
+const openCollapsed=element=>{for(const d of element.matches?.('details:not([open])')?[element]:[])d.open=true;for(const d of element.querySelectorAll?.('details.questions-panel:not([open]),details.organisation-contact-details:not([open])')||[]){d.open=true;if(d.classList.contains('organisation-contact-details'))d.dataset.userChoice='open';}let up=element.parentElement?.closest?.('details:not([open])');while(up){up.open=true;up=up.parentElement?.closest('details:not([open])');}};
 export function focusSectionAction(key,target,doc=target.ownerDocument){
  openCollapsed(target);
  const control=actionFor(key,target);
