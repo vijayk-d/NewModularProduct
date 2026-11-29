@@ -287,7 +287,7 @@ export function createLocalServer({
   const handleWritingReferences=createWritingReferenceHandler({getLibrary:getWritingReferenceLibrary,getReview:id=>reviewStore.get(id)});
 
   const handleMaintenance=createMaintenanceHandler();
-  const handleHistoryDashboard=createHistoryDashboardHandler();
+  const handleHistoryDashboard=createHistoryDashboardHandler({linkClicks:()=>linkClickService.overview()});
   const handleFeatureToggles=createFeatureTogglesHandler();
   const handleAssignmentEvidence=createAssignmentEvidenceHandler({store:assignmentEvidenceStore,drafting:assignmentEvidenceStore?createEvidenceDraftingService({library:assignmentEvidenceStore,writer:evidenceDraftWriter,cvChoices:evidenceCvChoices,cvTextFor:async code=>typeof cvTextFor==='function'?await cvTextFor(code):''}):null});
   const handleScenarioPolishing=createScenarioPolishingHandler({library:assignmentEvidenceStore,reviews:reviewStore});

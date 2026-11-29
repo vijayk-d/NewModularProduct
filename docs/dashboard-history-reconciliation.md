@@ -21,3 +21,19 @@ Known default storage: development resolves existing NMP_STATE_DIRECTORY or proj
 19 focused pure/HTTP/real SQLite tests and 8 Chromium checks passed with temporary synthetic stores. Existing DB hashes unchanged. No full-current-checkout release regression or production acceptance claimed. Installer stages and runs the same tests using the current local vacancy-identity helper before writing. It adds source/tests/docs and narrowly hooks the existing request pipeline. The existing release plan becomes stale after installation; create/review one new plan after development acceptance rather than reusing the previous frozen plan.
 
 Evidence-ranking work remains in progress/paused; this slice does not change it. New documents describe this candidate, not production release. Git commit/push and production promotion remain separate reviewed actions; installer does neither.
+
+## Accuracy, link clicks, charts and pagination (29 November 2026)
+
+Audit of each dashboard figure against its stored source. Fixes:
+- **Gmail drafts were all "unidentified".** Draft operations store only the queue id. The reader did not read `queueId`, and the always-present empty application blocked the fallback, so each draft counted as unidentified activity and formed its own vacancy row. Drafts, send attempts and sent rows now take the vacancy and review from their queue row when they have none of their own.
+- **Saved applications had no dates.** Their dates live in the `created_at`/`updated_at` columns, not the JSON payload, so "Latest activity" ignored them. The reader now reads those columns when present (read-only; no schema change).
+- **Split vacancy groups.** A saved application without an advert link and its queue rows were keyed differently and showed as two rows. Records are now joined by review id as well as vacancy identity.
+- **Missed uncertain operations.** A queue row left uncertain by a Gmail draft update was skipped because its draft operation had finished. A queue row now counts unless its own linked ledger record is the uncertain one (still counted once).
+- **Follow-ups** keep counting from the latest outreach activity, so the newly dated application edits do not hide a follow-up.
+
+Also added:
+- **Link clicks:** totals, clicks by week and clicks by application, from the clicks already saved in `link-clicks-v1.json` and counted with the usual rules (scanner checks, clicks within a minute of sending and opted-out people left out). No tracker request is made; recipient addresses are never sent to the page, only how many people clicked.
+- **Activity by month:** saved applications (month first saved), confirmed emails and recorded submissions over 12 months, as plain inline SVG.
+- **Pagination:** vacancy activity, follow-ups, clicks by application and the reconciliation preview matches are cut on the server, 50 rows a page, with Page X of Y and Previous/Next (`GET /api/dashboard/list?list=vacancies|follow-ups|click-applications&offset=&limit=&q=`). `/api/dashboard` no longer sends every vacancy row.
+
+Not covered: web adverts and the cloud scheduler are still not part of the dashboard figures.
