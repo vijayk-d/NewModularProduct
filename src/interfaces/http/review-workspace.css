@@ -318,3 +318,9 @@ html.review-workspace #polishing-model[data-workspace-choice-carrier],html.revie
 .workspace-section-nav a[data-group]:hover,.workspace-section-nav a[data-group][aria-current]{background:var(--group-tint);color:var(--group);box-shadow:inset 3px 0 0 var(--group)}
 @media(max-width:1100px){.workspace-section-nav .workspace-section-group[data-group]{background:var(--group)}}
 
+.organisation-contact-details>summary{display:flex;align-items:baseline;gap:.75rem;cursor:pointer;list-style:none}
+.organisation-contact-details>summary::-webkit-details-marker{display:none}
+.organisation-contact-details>summary::before{content:'\25B8';color:#475569;transition:transform .15s}
+.organisation-contact-details[open]>summary::before{transform:rotate(90deg)}
+.organisation-contact-details>summary h2{display:inline;margin:0}
+.organisation-contact-count{font-weight:400;color:#475569}

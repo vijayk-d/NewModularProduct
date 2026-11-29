@@ -1482,6 +1482,11 @@ export function createLocalServer({
       return;
     }
 
+    if (method === 'GET' && url.pathname === '/organisation-contacts-collapse.js') {
+      try {const code=await readFile(join(__dirname,'organisation-contacts-collapse.js'),'utf8');sendText(response,200,code,{'content-type':'application/javascript'});}
+      catch {sendText(response,500,'Organisation contacts controls unavailable.');}
+      return;
+    }
     if (method === 'GET' && url.pathname === '/subject-editors.js') {
       try {const code=await readFile(join(__dirname,'subject-editors.js'),'utf8');sendText(response,200,code,{'content-type':'application/javascript'});}
       catch {sendText(response,500,'Local subject controls unavailable.');}

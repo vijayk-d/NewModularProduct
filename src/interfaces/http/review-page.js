@@ -2,6 +2,7 @@ import './cover-reference-client.js';
 import './application-review-controls.js';
 import { attachSubjectEditors } from './subject-editors.js';
 import { attachPolishingCostControls } from './polishing-cost-controls.js';
+import './organisation-contacts-collapse.js';
 function attachEmailDomainListener() {
   var button = document.querySelector(
     ".find-email-domain-button"
