@@ -79,3 +79,16 @@ The page now shows only what is needed to make usable evidence; the saved data a
 - Every [bracket] marks a fact only you can supply.
 - Replace each bracket with true details, or delete the sentence, before saving for letters.
 - Rename the "Starter pack: …" assignments to your real ones, or move the scenarios you use into them.
+
+## Export everything for review (30 Nov 2026)
+
+`tools/maintenance/export-evidence-library.mjs` pulls the whole library into one private JSON file, for reviewing and improving evidence outside the app (for example, tailoring wording for several roles). It is also on the Maintenance page as **Evidence library: export everything (read-only)**.
+
+```powershell
+node tools/maintenance/export-evidence-library.mjs --out D:\JobApplications-Private\evidence-exports
+```
+
+- Read-only: it calls only the running app's GET endpoints on 127.0.0.1 (development 3000 by default, `--port 3100` for production; both read the same shared library). Nothing in the library changes, nothing is sent, and there are no retries.
+- `--out` must be a folder outside the repository. Each run writes a new timestamped file and never overwrites one.
+- The console shows counts only. The file lists every assignment and scenario with its approval state and review flags: `approval-stale`, `ready-with-bracket-placeholders` (fix first: these can reach a letter), `names-in-capitals`, `figure-in-source-not-in-wording`, `no-wording-for-letters` and `placeholder-guidance-in-fields`.
+- Editing the file changes nothing. Apply improvements on the Evidence library page.
