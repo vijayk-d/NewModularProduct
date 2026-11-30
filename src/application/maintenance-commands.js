@@ -381,6 +381,16 @@ export const MAINTENANCE_COMMANDS = Object.freeze([
       "directory": "D:\\monorepo\\NewModularProduct"
   },
   {
+      "id": "gmail-token-reset",
+      "title": "Gmail token: reset (expired or revoked)",
+      "category": "Recovery",
+      "command": "python tools/maintenance/gmail_read_access.py reset --env D:\\NewModularProduct-Production\\shared\\config\\production.env",
+      "purpose": "Use when the app says \"Google sign-in for Gmail failed (invalid_grant)\" or the check card says Token refresh failed (invalid_grant). Opens Google sign-in for the configured sender and asks afresh for every Gmail permission the app needs (drafting and reading), so signatures, drafts, sending and the Reply assistant work again. For development, use --env D:\\monorepo\\NewModularProduct\\.env.",
+      "caution": "First, in Google Cloud Console (the Gmail project, not the scheduler one), set Google Auth Platform, Audience to In production; a Testing app's token expires again after 7 days. Stop production before running and start it afterwards. Sign in as the configured sender and tick every Gmail permission. It backs up the file, then replaces only GMAIL_OAUTH_REFRESH_TOKEN; nothing is saved if the mailbox differs or a permission is missing. Never paste the token into a chat. See docs/maintenance/gmail-authorisation.md.",
+      "effect": "Changes production settings",
+      "directory": "D:\\monorepo\\NewModularProduct"
+  },
+  {
       "id": "certifications-list",
       "title": "Certifications: list saved",
       "category": "Letters",

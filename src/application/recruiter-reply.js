@@ -145,7 +145,7 @@ export function createRecruiterReplyService({reviews, evidence = async () => [],
         let out = {bodyPlainText: plain, bodyHtml: html};
         if (prepareDraft) {
           try { out = await prepareDraft(out, {reviewId, messageId: item.messageId, email: item.fromAddress, jobAdvertLink: String(review(reviewId).formData?.jobAdvertLink || '')}); }
-          catch (error) { fail((error.statusCode ? error.message : 'Your Gmail signature could not be read.') + ' No Gmail draft was made.', error.statusCode || 502, 'REPLY_PREPARE_FAILED'); }
+          catch (error) { fail((error.statusCode ? error.message : 'Your Gmail signature could not be read' + (error.reason ? ': ' + error.reason : '.')) + ' No Gmail draft was made.', error.statusCode || 502, error.statusCode || !error.reason ? 'REPLY_PREPARE_FAILED' : 'REPLY_' + error.code); }
         }
         const r = await draftWriter({threadId: item.threadId, replyToMessageId: item.messageId, to: item.fromAddress, bodyPlainText: out.bodyPlainText, bodyHtml: out.bodyHtml, draftId: item.gmailDraftId, expectedAddress: mailbox});
         // A line in the server window when it works (failures are logged by the HTTP handler): never the reply or addresses.

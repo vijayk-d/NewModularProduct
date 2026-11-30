@@ -34,6 +34,29 @@ class GmailReadAccessTests(unittest.TestCase):
         self.assertEqual(q['access_type'], ['offline'])
         self.assertIn(g.READONLY, q['scope'][0].split())
 
+    def test_reset_never_uses_the_old_token_and_asks_for_every_permission(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / 'app.env'
+            p.write_text("GMAIL_FROM_ADDRESS='me@example.test'\nGMAIL_OAUTH_CLIENT_ID='cid'\nGMAIL_OAUTH_CLIENT_SECRET='secret'\nGMAIL_OAUTH_REFRESH_TOKEN='dead'\n", encoding='utf-8')
+            seen = {}
+            original = (g.current_scopes, g.webbrowser.open)
+            g.current_scopes = lambda env: self.fail('reset must not use the old token')
+            g.webbrowser.open = lambda url, new=1: seen.setdefault('url', url) and False
+            try:
+                with self.assertRaises(g.SetupError):
+                    g.authorise(p, reset=True)
+            finally:
+                g.current_scopes, g.webbrowser.open = original
+            scopes = urllib.parse.parse_qs(urllib.parse.urlparse(seen['url']).query)['scope'][0].split()
+            self.assertEqual(sorted(scopes), sorted([g.READONLY, g.COMPOSE]))
+            self.assertIn("GMAIL_OAUTH_REFRESH_TOKEN='dead'", p.read_text(encoding='utf-8'))
+
+    def test_dead_token_errors_point_to_reset(self):
+        hint = g.reset_hint('C:/x/app.env', g.SetupError('Token refresh failed (HTTP 400, invalid_grant). No token was logged.'))
+        self.assertIn('gmail_read_access.py reset --env "C:/x/app.env"', hint)
+        self.assertIn('In production', hint)
+        self.assertEqual(g.reset_hint('a.env', g.SetupError('Sign-in timed out.')), 'Sign-in timed out.')
+
     def test_reads_env_values_with_quotes(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / '.env'
