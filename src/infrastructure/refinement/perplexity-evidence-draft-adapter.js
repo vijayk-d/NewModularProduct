@@ -16,6 +16,7 @@ export const EVIDENCE_DRAFT_INSTRUCTIONS = [
   'If title is empty, choose a short, specific title for the example from the strongest matching experience in the sources, within this assignment.',
   'situation: 1 to 3 sentences on the context and challenge. actions: 3 to 6 sentences on what the candidate personally did and how, separating their own contribution from the team\'s. outcomes: 1 to 3 sentences on the result.',
   'approvedWording: 2 or 3 sentences, 45 to 80 words, that the candidate could put straight into a cover letter: action-led, specific, first person, no heading.',
+  'If the candidate\'s notes list requirement themes (themes), make approvedWording show those themes clearly wherever the sources support them, using the theme\'s own words (for example budget, RAID, supplier, go-live). Never claim a theme the sources do not support; name each unsupported theme in notes instead.',
   'notes: a short list, separated by semicolons, of what the candidate should check or add before approving (missing measures, facts you inferred loosely). Empty if nothing.',
   'Plain text only in every field: no markdown, bullets, emoji or placeholders.'
 ].join(' ');
