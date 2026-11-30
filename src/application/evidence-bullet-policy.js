@@ -1,5 +1,6 @@
 // Local, zero-cost evidence selection and post-generation checks. Warnings only; never retries.
-export const MAX_EVIDENCE_BULLETS=3;
+// At most four evidence bullets: one per organisation, the most relevant organisations first.
+export const MAX_EVIDENCE_BULLETS=4;
 const STOP=new Set('about above after again also and any are been being both but can could does doing each from have having into its more most other our ours over same should some such than that their them then there these they this those through under very was were what when where which while who will with within would your you'.split(' '));
 const AI=/\b(?:AI|ML|LLM|GenAI|machine learning|artificial intelligence|copilot|agents?)\b/i;
 const METRIC=/[£$€]\s?\d|\d[\d,.]*\s?(?:%|k\b|m\b|bn\b|x\b)|\d[\d,.]*\s?(?:per cent|percent)/i;
@@ -12,16 +13,23 @@ const ORG_SUFFIX=/^(?:THE|UK|LTD|LIMITED|PLC|GROUP|INC)$/;
 export const orgKey=s=>{const raw=String(s?.organisation||'').trim()||(/^At ([^,]{1,80}),/i.exec(String(s?.approvedWording||'').trim())?.[1]||'');return raw.toUpperCase().replace(/[^A-Z0-9 ]+/g,' ').split(/\s+/).filter(w=>w&&!ORG_SUFFIX.test(w))[0]||'';};
 export function selectScenariosForRole(scenarios=[],jobDescriptionText='',max=MAX_EVIDENCE_BULLETS){
  if(!Array.isArray(scenarios)||!scenarios.length)return {kept:[],dropped:[],warnings:[]};
+ // Evidence with no employer cannot be placed ('At ORGANISATION, I ...'), so it is left out with a note rather than printed unplaced.
+ const placeless=scenarios.filter(s=>!orgKey(s));scenarios=scenarios.filter(s=>orgKey(s));
+ const placelessWarnings=placeless.length?[placeless.length+' selected scenario(s) have no employer, so they were left out: "'+placeless.map(s=>String(s.approvedWording||'').trim().slice(0,50)+'…').join('", "')+'". Add the employer to that assignment in the evidence library, or unselect it.']:[];
+ if(!scenarios.length)return {kept:[],dropped:placeless,warnings:placelessWarnings};
  const jd=stems(jobDescriptionText),jdAi=AI.test(jobDescriptionText);
  const ends=[...new Set(scenarios.map(s=>periodEnd(s.period)).filter(e=>e>0))].sort((a,b)=>b-a);
  const scored=scenarios.map((s,i)=>{let score=0;const r=ends.indexOf(periodEnd(s.period));if(r===0)score+=2;else if(r===1)score+=1;for(const w of stems(s.approvedWording))if(jd.has(w))score++;if(!jdAi&&AI.test(s.approvedWording))score-=2;if(METRIC.test(s.approvedWording))score+=1;return {s,i,score};})
   .sort((a,b)=>b.score-a.score||periodEnd(b.s.period)-periodEnd(a.s.period)||a.i-b.i);
- // User-selected scenarios are all kept. Order: newest employment first, relevance breaks ties; same organisation kept adjacent for one combined bullet.
+ // Order: newest employment first, relevance breaks ties; same organisation kept adjacent for one combined bullet.
  const firstIndex=new Map();scored.forEach((x,i)=>{const k=orgKey(x.s)||('#'+x.i);if(!firstIndex.has(k))firstIndex.set(k,{i,end:periodEnd(x.s.period)});else firstIndex.get(k).end=Math.max(firstIndex.get(k).end,periodEnd(x.s.period));});
  const g=x=>firstIndex.get(orgKey(x.s)||('#'+x.i));
- const kept=scored.slice().sort((a,b)=>g(b).end-g(a).end||g(a).i-g(b).i||periodEnd(b.s.period)-periodEnd(a.s.period)).map(x=>x.s),dropped=[];
+ // Keep the most relevant organisations (best-scoring scenario first), at most max of them; same organisation stays one bullet.
+ const keptOrgs=[];for(const x of scored){const k=orgKey(x.s);if(!keptOrgs.includes(k)&&keptOrgs.length<max)keptOrgs.push(k);}
+ const kept=scored.filter(x=>keptOrgs.includes(orgKey(x.s))).sort((a,b)=>g(b).end-g(a).end||g(a).i-g(b).i||periodEnd(b.s.period)-periodEnd(a.s.period)).map(x=>x.s),dropped=[...placeless,...scenarios.filter(s=>!keptOrgs.includes(orgKey(s)))];
+ const left=[...new Set(scenarios.filter(s=>!keptOrgs.includes(orgKey(s))).map(s=>String(s.organisation||orgKey(s)).trim()))];
  const counts=new Map();for(const s of kept){const k=orgKey(s);if(k)counts.set(k,(counts.get(k)||0)+1);}
- const warnings=[...counts].filter(([,n])=>n>1).map(([k,n])=>k+' has '+n+' selected scenarios; they are combined into one bullet for that organisation.');
+ const warnings=[...placelessWarnings,...(left.length?['To keep the letter to '+max+' evidence bullets, the least relevant organisation(s) for this advert were left out: '+left.join(', ')+'. Unselect others to use them instead.']:[]),...[...counts].filter(([,n])=>n>1).map(([k,n])=>k+' has '+n+' selected scenarios; they are combined into one bullet for that organisation.')];
  return {kept,dropped,warnings};
 }
 export function evidenceBulletWarnings(draft='',scenarios=[],evidenceText=''){
@@ -30,7 +38,8 @@ export function evidenceBulletWarnings(draft='',scenarios=[],evidenceText=''){
  const w=[];
  if(plain.length)w.push(plain.length+' evidence line(s) lack the • bullet marker.');
  const ev=[...bullets,...plain];
- const allowed=Math.max(MAX_EVIDENCE_BULLETS,new Set(scenarios.map(orgKey).filter(Boolean)).size);if(ev.length>allowed)w.push(ev.length+' evidence items; expected at most '+allowed+'.');
+ const body=String(draft).split(/^\s*(?:(?:warm|kind|best)\s+)?regards\b|^\s*yours (?:sincerely|faithfully)\b/im)[0],shouting=[...new Set(body.match(/\b[A-Z][A-Z&'-]{4,}(?:\s+[A-Z][A-Z&'-]{1,})*\b/g)||[])];if(shouting.length)w.push('Written in capitals: '+shouting.join(', ')+'. Use the organisation\'s own spelling (for example Rolls-Royce, LexisNexis), and fix the employer name in the evidence library.');
+ const allowed=MAX_EVIDENCE_BULLETS;if(ev.length>allowed)w.push(ev.length+' evidence items; expected at most '+allowed+'.');
  const orgOf=l=>orgKey({organisation:(/^(?:•\s*)?At ([^,]{1,80}),/.exec(l)?.[1]||'')});
  for(const k of new Set(scenarios.map(orgKey).filter(Boolean)))if(!ev.some(l=>orgOf(l)===k))w.push('Selected '+k+' scenario is missing from the letter.');
  const seen=new Map();for(const l of ev){const o=orgOf(l);if(o)seen.set(o,(seen.get(o)||0)+1);}
