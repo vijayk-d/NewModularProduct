@@ -391,6 +391,16 @@ export const MAINTENANCE_COMMANDS = Object.freeze([
       "directory": "D:\\monorepo\\NewModularProduct"
   },
   {
+      "id": "evidence-library-export",
+      "title": "Evidence library: export everything (read-only)",
+      "category": "Letters",
+      "command": "node tools/maintenance/export-evidence-library.mjs --out D:\\JobApplications-Private\\evidence-exports",
+      "purpose": "Pulls every assignment and scenario, with approval state and review flags (stale approval, [bracket] placeholders, names in capitals, figures missing from the wording), into one new JSON file for review and improvement. Uses the running development app (3000); add --port 3100 to read through production. Both read the same shared library.",
+      "caution": "Read-only: changes nothing in the library and sends nothing. The file holds private evidence, so --out must be a folder outside the repository; never commit or share it. Change the folder to one you keep private.",
+      "effect": "Read-only",
+      "directory": "D:\\monorepo\\NewModularProduct"
+  },
+  {
       "id": "certifications-list",
       "title": "Certifications: list saved",
       "category": "Letters",
