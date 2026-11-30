@@ -29,12 +29,13 @@ The signature needs only `gmail.readonly` (or `gmail.compose` plus `gmail.readon
    - If **Publish app** is greyed out, fill in Branding as described for the scheduler in [gmail-scheduler.md](gmail-scheduler.md#re-authorise-the-scheduler). Do not upload a logo.
    - Gmail permissions are restricted, so Google shows an "unverified app" screen at sign-in. That is expected for a personal app; no verification is needed for your own account.
 3. **No client JSON is needed.** The tool reads the client ID and secret already in `production.env`; only the refresh token is replaced.
-4. **Stop production**, then run from the development folder:
+4. **Stop production**, then reset the token from the development folder (also on the Maintenance page as **Gmail token: reset (expired or revoked)**):
    ```powershell
-   $ErrorActionPreference='Stop'; Set-Location 'D:\monorepo\NewModularProduct'; python tools\maintenance\gmail_read_access.py authorise --env 'D:\NewModularProduct-Production\shared\config\production.env'; if ($LASTEXITCODE -ne 0) { throw 'Authorise failed' }
+   $ErrorActionPreference='Stop'; Set-Location 'D:\monorepo\NewModularProduct'; python tools\maintenance\gmail_read_access.py reset --env 'D:\NewModularProduct-Production\shared\config\production.env'; if ($LASTEXITCODE -ne 0) { throw 'Reset failed' }
    ```
+   - `reset` ignores the dead token and asks afresh for drafting and reading permissions. Until this branch is merged, `authorise` does the same job for a dead token.
    - Sign in as the sender account. On the "unverified app" screen, choose Advanced → Go to the app, and tick every Gmail permission shown.
-   - The tool must end with "Read-only Gmail access added. Backup of the previous file: …". It backs up `production.env` and replaces only `GMAIL_OAUTH_REFRESH_TOKEN`.
+   - The tool must end with "Gmail authorisation reset. Backup of the previous file: …". It backs up `production.env` and replaces only `GMAIL_OAUTH_REFRESH_TOKEN`; nothing is saved if the mailbox differs or a permission is missing.
 5. **Start production** (`start-production.bat`). The token is read at start.
 6. **Check:** run step 1 again (it should list the permissions and say "YES - nothing to do"), then Reply assistant → Create Gmail draft. Look in Gmail Drafts; nothing is sent.
 

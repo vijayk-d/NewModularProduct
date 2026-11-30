@@ -5,6 +5,10 @@
                         on top of the permissions the token already has (so drafting and sending keep working). Checks the
                         signed-in mailbox is GMAIL_FROM_ADDRESS, backs FILE up, then replaces only GMAIL_OAUTH_REFRESH_TOKEN.
                         Restart the app afterwards. Nothing is sent and no token is printed.
+  reset --env FILE      Owner-run, for a dead token (check says invalid_grant: expired or revoked). Same sign-in as
+                        authorise, but asks afresh for every permission the app needs (drafting and reading), without
+                        using the old token. Publish the Gmail OAuth app to "In production" first, or the new token
+                        expires again after 7 days. Stop the app first and start it afterwards.
 """
 import argparse
 import base64
@@ -106,6 +110,15 @@ def current_scopes(env):
     return sorted(str(info.get('scope', '')).split())
 
 
+def reset_hint(env_file, error):
+    """For a dead token, says how to reset it. Returns the error text unchanged otherwise."""
+    text = str(error)
+    if 'invalid_grant' not in text:
+        return text
+    return (text + '\nThe saved Gmail authorisation has expired or was revoked. If the Gmail OAuth app is in Testing status, publish it to "In production" first'
+            ' (Google expires Testing tokens after 7 days), stop the app, then run:\n  python tools/maintenance/gmail_read_access.py reset --env "' + str(env_file) + '"')
+
+
 def check(env_file):
     scopes = current_scopes(read_env(env_file))
     print('Permissions granted to the app\'s Gmail token:')
@@ -147,21 +160,27 @@ def callback_handler(expected_state, box):
     return Callback
 
 
-def authorise(env_file):
+def authorise(env_file, reset=False):
     path = Path(env_file)
     raw = path.read_bytes()
     env = read_env(path)
-    try:
-        existing = current_scopes(env)
-    except SetupError:
-        existing = [COMPOSE]
+    require(all(env.get(k, '').strip() for k in ('GMAIL_OAUTH_CLIENT_ID', 'GMAIL_OAUTH_CLIENT_SECRET', 'GMAIL_FROM_ADDRESS')),
+            'GMAIL_OAUTH_CLIENT_ID, GMAIL_OAUTH_CLIENT_SECRET and GMAIL_FROM_ADDRESS must be in this file. Nothing changed.')
+    if reset:
+        # The old token is dead: do not use it. Ask afresh for everything the app needs.
+        existing = []
+    else:
+        try:
+            existing = current_scopes(env)
+        except SetupError:
+            existing = [COMPOSE]
     scopes = scopes_to_request(existing)
     verifier, challenge = pkce()
     state, box = secrets.token_urlsafe(32), {}
     with http.server.HTTPServer(('127.0.0.1', 0), callback_handler(state, box)) as server:
         server.timeout = 1
         redirect = 'http://127.0.0.1:' + str(server.server_port) + '/'
-        print('Opening Google sign-in. Sign in as ' + env['GMAIL_FROM_ADDRESS'] + ' and allow read-only Gmail access.')
+        print('Opening Google sign-in. Sign in as ' + env['GMAIL_FROM_ADDRESS'] + (' and tick every Gmail permission.' if reset else ' and allow read-only Gmail access.'))
         require(webbrowser.open(authorization_url(env['GMAIL_OAUTH_CLIENT_ID'], env['GMAIL_FROM_ADDRESS'], redirect, state, challenge, scopes), new=1), 'Could not open the browser. Nothing changed.')
         deadline = time.monotonic() + 300
         while not box and time.monotonic() < deadline:
@@ -172,33 +191,36 @@ def authorise(env_file):
                                      'client_secret': env['GMAIL_OAUTH_CLIENT_SECRET'], 'redirect_uri': redirect}, stage='Token exchange')
     granted = set(str(tokens.get('scope', '')).split())
     require(READONLY in granted, 'Read-only Gmail access was not granted (tick it on the Google screen). Nothing changed.')
+    require(not reset or COMPOSE in granted, 'Gmail drafting access was not granted (tick every Gmail permission on the Google screen). Nothing changed.')
     require(set(existing) <= granted, 'Google did not keep all existing permissions. Nothing changed, so drafting and sending keep working.')
     profile = google_json(PROFILE_URL, access_token=tokens.get('access_token', ''), stage='Mailbox check')
     require(str(profile.get('emailAddress', '')).lower() == env['GMAIL_FROM_ADDRESS'].lower(), 'You signed in with a different mailbox from GMAIL_FROM_ADDRESS. Nothing changed.')
     updated = replace_token(raw, tokens.get('refresh_token', ''))
     require(path.read_bytes() == raw, 'The configuration file changed during sign-in. Nothing overwritten.')
-    backup = path.with_name(path.name + '.before-gmail-read-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
+    backup = path.with_name(path.name + ('.before-gmail-reset-' if reset else '.before-gmail-read-') + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
     backup.write_bytes(raw)
     tmp = path.with_name(path.name + '.' + secrets.token_hex(8) + '.tmp')
     tmp.write_bytes(updated)
     os.replace(tmp, path)
-    print('Read-only Gmail access added. Backup of the previous file: ' + str(backup))
+    print(('Gmail authorisation reset.' if reset else 'Read-only Gmail access added.') + ' Backup of the previous file: ' + str(backup))
     print('Restart the app (development or production) so it uses the new token.')
     return 0
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Gmail read access for the Reply assistant.')
-    parser.add_argument('action', choices=['check', 'authorise'])
+    parser.add_argument('action', choices=['check', 'authorise', 'reset'])
     parser.add_argument('--env', required=True, help='The app configuration file that holds the Gmail OAuth settings.')
     args = parser.parse_args(argv)
     if not Path(args.env).is_file():
         print('Configuration file not found: ' + args.env, file=sys.stderr)
         return 2
     try:
-        return check(args.env) if args.action == 'check' else authorise(args.env)
+        if args.action == 'check':
+            return check(args.env)
+        return authorise(args.env, reset=args.action == 'reset')
     except SetupError as error:
-        print('ERROR: ' + str(error), file=sys.stderr)
+        print('ERROR: ' + reset_hint(args.env, error), file=sys.stderr)
         return 1
 
 
