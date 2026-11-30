@@ -1,4 +1,4 @@
-export const EVIDENCE_RANKING_VERSION='evidence-ranking-v1.2-reviewed-coverage';
+export const EVIDENCE_RANKING_VERSION='evidence-ranking-v1.3-themes';
 export const CAPABILITY_PROFILES=Object.freeze({
  'AI delivery':['AI delivery','artificial intelligence','AI-enabled','evaluation','adoption','production'],
  'Senior Manager':['strategy','governance','portfolio','budget','leadership','prioritisation'],
@@ -15,6 +15,45 @@ const has=(text,term)=>{
  const t=lower(text),q=lower(term);if(!q)return false;
  let at=-1;while((at=t.indexOf(q,at+1))!==-1){const a=t[at-1]||'',b=t[at+q.length]||'';if(!/[\p{L}\p{N}]/u.test(a)&&!/[\p{L}\p{N}]/u.test(b))return true;}return false;
 };
+// Requirement themes: what a scenario proves and what an advert asks for, in the same plain vocabulary. Owners tag
+// scenarios with them (the "themes" field); untagged wording still gets suggested themes from its own words.
+// A theme match is a lead for review, never proof.
+export const REQUIREMENT_THEMES=Object.freeze([
+ {id:'raid',label:'RAID and risk',terms:['RAID','risk','risks','risk management','risk mitigation','dependencies','dependency','issues','escalation','escalation paths']},
+ {id:'budget',label:'Budget and cost control',terms:['budget','budgets','on budget','under budget','cost','costs','financial','financial data','forecast','forecasting','spend','savings','saving','commercial']},
+ {id:'supplier',label:'Supplier and contract management',terms:['supplier','suppliers','vendor','vendors','third-party','third party','SLA','SLAs','statement of work','SOW','contract','contracts','contractual','managed services','consultancy','consultants','outsourcing','procurement','service providers']},
+ {id:'live',label:'Service launch into live operation',terms:['go-live','go live','live operations','live service','into live','new services','roll out','rolled out','rollout','launch','launches','handover','service transition','early life support','hypercare','cutover','release','releases']},
+ {id:'reporting',label:'Reporting to programme and stakeholders',terms:['reporting','report','reports','metrics','measures','status','dashboard','dashboards','updates','visibility','readiness']},
+ {id:'governance',label:'Governance, quality gates and compliance',terms:['governance','quality gates','quality gate','stage gates','compliance','compliant','regulatory','GDPR','audit','change request','change requests','change control','closure','formally closed','standards']},
+ {id:'integration',label:'Applications and integration',terms:['integration','integrations','integrate','Salesforce','core banking','platform','platforms','application','applications','CRM','AWS','cloud','APIs','Teamcenter','payment systems']},
+ {id:'methods',label:'Delivery methods (SAFe, Scrum, PRINCE2)',terms:['SAFe','Scrum','Kanban','PRINCE2','PI planning','Agile','hybrid','waterfall','Scrum of Scrums','methodologies']},
+ {id:'stakeholders',label:'Stakeholder alignment',terms:['stakeholder','stakeholders','leadership','alignment','aligning','aligned','executive','business consumers','collaboration','collaboratively']},
+ {id:'prioritisation',label:'Prioritisation and backlog',terms:['prioritisation','prioritise','prioritising','priorities','backlog','roadmap','impact mapping','priority']},
+ {id:'public',label:'Public sector',terms:['public sector','public service','public services','government','GDS','NHS','civil service','local authority','security classification']},
+ {id:'distributed',label:'Distributed and offshore teams',terms:['distributed','offshore','nearshore','remote','global']},
+ {id:'capability',label:'Coaching and capability building',terms:['coaching','coached','coach','upskilling','capability','in-house','training','Centre of Excellence','CoE']},
+ {id:'transformation',label:'Transformation and continuous improvement',terms:['transformation','continuous improvement','operating model','efficiency','flow','time to market','time-to-market']},
+ {id:'infrastructure',label:'Networks and infrastructure',terms:['network','networks','MPLS','infrastructure','data centre','LAN','WAN','SD-WAN']}
+]);
+const THEME_BY_ID=new Map(REQUIREMENT_THEMES.map(t=>[t.id,t]));
+export const themeLabel=id=>THEME_BY_ID.get(id)?.label||id;
+// Theme ids whose phrases appear in the text, in vocabulary order.
+export function themesIn(text){const t=clean(text);if(!t)return [];return REQUIREMENT_THEMES.filter(theme=>theme.terms.some(term=>has(t,term))).map(theme=>theme.id);}
+// Owner tags: a comma, semicolon or line separated list of theme names or ids ("RAID", "Budget and cost control").
+export function parseThemeTags(text){const known=[],unknown=[];for(const raw of String(text||'').split(/[,;\n]+/)){const tag=lower(raw);if(!tag)continue;const theme=REQUIREMENT_THEMES.find(t=>t.id===tag||lower(t.label)===tag||lower(t.label).startsWith(tag+' '));if(theme){if(!known.includes(theme.id))known.push(theme.id);}else if(!unknown.includes(raw.trim()))unknown.push(raw.trim());}return {known,unknown};}
+// The themes a scenario proves: your tags first, then suggestions from its wording for letters.
+export function scenarioThemes(data={}){const tagged=parseThemeTags(data.themes).known,suggested=themesIn(data.approvedWording).filter(id=>!tagged.includes(id));return {tagged,suggested,all:[...tagged,...suggested]};}
+// Wording with [bracket] placeholders is a template, not evidence, and must never reach a letter.
+export const hasPlaceholders=text=>/\[[^\]\n]{1,80}\]/.test(String(text||''));
+// Which advert themes the eligible evidence covers, and which it does not. Clearance is checked separately.
+export function summariseThemeCoverage(requirements,rows){
+ const wanted=new Map();
+ for(const r of requirements){if(classifyEvidenceRequirement(r.text).checks.some(c=>c.kind==='clearance'))continue;for(const id of themesIn([r.text,...r.terms].join(' ; '))){const w=wanted.get(id)||{id,label:themeLabel(id),requirementIds:[],essential:false};w.requirementIds.push(r.id);if(r.weight===3)w.essential=true;wanted.set(id,w);}}
+ const covered=[],uncovered=[];
+ for(const w of wanted.values()){const evidence=rows.filter(row=>row.themes?.all.includes(w.id));(evidence.length?covered:uncovered).push({...w,scenarios:evidence.map(row=>({key:row.key,title:row.title,tagged:row.themes.tagged.includes(w.id)}))});}
+ const order=(a,b)=>Number(b.essential)-Number(a.essential)||b.requirementIds.length-a.requirementIds.length;
+ return {covered:covered.sort(order),uncovered:uncovered.sort(order),note:'Themes compare each requirement with your tags and approved wording. Covered means a ready scenario mentions it: a lead to review, not proof. Uncovered means no ready scenario mentions it: add true evidence or leave it out of the letter, never claim it.'};
+}
 export function draftRequirements(jd,profile){
  if(typeof jd!=='string'||jd.length>30000)fail('JD must contain at most 30000 characters.');
  if(!Object.hasOwn(CAPABILITY_PROFILES,profile))fail('Choose a capability profile.');
@@ -30,7 +69,11 @@ export function draftRequirements(jd,profile){
   ['integration','integrations','APIs','platform','platforms','Salesforce','core banking'],
   ['adoption','training','handover','service transition','hyper care','support'],
   ['acceptance','UAT','sign-offs','production readiness','go-live','release'],
-  ['budget','budgets','cost','financial','commercial','SOW','PO','invoicing','procurement'],
+  ['budget','budgets','cost','financial','commercial','SOW','PO','invoicing','procurement','forecast','costs'],
+  ['supplier','suppliers','vendor','vendors','third-party','SLA','SLAs','statement of work','contract','contracts','managed services'],
+  ['live operations','go-live','service launches','new services','service transition','handover'],
+  ['quality gates','stage gates','change request','change request process','formally closed','closure'],
+  ['network','networks','MPLS','infrastructure','Teamcenter','manufacturing applications'],
   ['quality','QA','validation','defect','defects','evaluation'],
   ['precision','recall','latency','false positives','model performance','retraining'],
   ['infrastructure','cloud','on-premises','DevOps','GPU','GPUs','datasets','data preparation'],
@@ -94,6 +137,7 @@ export function classifyEvidenceRequirement(text){
  for(const m of text.matchAll(/\b(\d+)\s*(\+)?\s*years?\b/gi))add('experience-duration',m[1]+(m[2]?'+':'')+' years — verify relevant dates and scope');
  for(const name of ['English','Arabic'])if(new RegExp('\\b'+name+'\\b','i').test(text))add('language',name+' proficiency — verify level required by JD');
  if(/\b(?:willingness|willing|available|availability)\b/i.test(text)&&/\b(?:travel|onsite|on-site|relocat)/i.test(text))add('availability','Onsite / travel / relocation willingness');
+ if(/\b(?:SC|DV|BPSS|NPPV)\b[^.]{0,40}\b(?:clearance|vetting|cleared)\b|\bsecurity clearance\b/i.test(text))add('clearance','UK security clearance (SC, BPSS or DV): held, or eligible to obtain');
  for(const name of ['Excel','PowerPoint','MS Project','Jira'])if(text.toLowerCase().includes(name.toLowerCase()))add('tool-proficiency',name);
  if(/enterprise project and resource management systems/i.test(text))add('tool-proficiency','Enterprise project/resource-management system');
  return {checks,compound:/\b(?:including|such as)\b/i.test(text)||(text.match(/[,;]/g)||[]).length>=3};
@@ -118,8 +162,9 @@ export function rankEvidence({assignments,requirements,weights=DEFAULT_WEIGHTS,r
   if(d.evidenceState==='source-supported'&&(!clean(d.sourceReference)||!clean(d.sourceQuote)))reasons.push('source provenance incomplete');
   if(d.evidenceState==='user-confirmed'&&!clean(d.confirmation))reasons.push('confirmation basis missing');
   if(/\bmicro\s*1\b/i.test([a.data?.title,a.data?.employer,a.data?.client,wording].join(' ')))reasons.push('existing excluded-engagement policy');
+  if(hasPlaceholders(wording))reasons.push('wording for letters still has [bracket] placeholders');
   if(reasons.length){excluded.push({key,assignmentId:a.id,scenarioId:s.id,reasons});continue;}
-  const review=reviews[key]||{};
+  const review=reviews[key]||{},themes=scenarioThemes({...d,approvedWording:wording});
   if(review.version!==undefined&&review.version!==`${a.revision}:${s.revision}`)fail('Review is stale; evidence version changed.');
   if((review.matches||review.scope!==undefined||review.outcome!==undefined||review.context!==undefined)&&review.version!==`${a.revision}:${s.revision}`)fail('Reviewed scores must bind the current evidence version.');
   if((review.matches||review.scope!==undefined||review.outcome!==undefined||review.context!==undefined)&&review.requirementVersion!==requirementVersion)fail('Requirement map changed; review scores again.');
@@ -127,18 +172,18 @@ export function rankEvidence({assignments,requirements,weights=DEFAULT_WEIGHTS,r
    const classification=classifyEvidenceRequirement(r.text),manual=review.matches?.[r.id];
    if(classification.checks.length){if(manual?.level>0)fail('Requirement '+r.id+' contains an independent verification item. Check qualifications/experience/language/tools separately; split mixed requirements first.');return {requirementId:r.id,level:0,reviewed:false,verificationRequired:true,reason:'Independent verification required; not inferred from achievement wording.',quote:'',matchedTerms:[]};}
    if(manual?.level===1&&classification.compound)fail('Requirement '+r.id+' contains multiple obligations. Split it into smaller requirements before marking direct support, or choose partial support.');
-   const matchedTerms=r.terms.filter(t=>has(wording,t));
-   if(manual){if(![0,.5,1].includes(manual.level)||typeof manual.reason!=='string'||!manual.reason.trim())fail('Reviewed matches need a level and explanation.');if(manual.level>0&&(!clean(manual.quote)||!wording.includes(clean(manual.quote))))fail('Reviewed match must quote the approved wording.');return {requirementId:r.id,level:manual.level,reviewed:true,reason:manual.reason,quote:clean(manual.quote),matchedTerms};}
-   return {requirementId:r.id,level:matchedTerms.length?.5:0,reviewed:false,reason:matchedTerms.length?'Lexical lead only; not proof. Review the approved passage.':'No lexical lead; not evidence of missing experience.',quote:'',matchedTerms};
+   const matchedTerms=r.terms.filter(t=>has(wording,t)),matchedThemes=themesIn([r.text,...r.terms].join(' ; ')).filter(id=>themes.all.includes(id));
+   if(manual){if(![0,.5,1].includes(manual.level)||typeof manual.reason!=='string'||!manual.reason.trim())fail('Reviewed matches need a level and explanation.');if(manual.level>0&&(!clean(manual.quote)||!wording.includes(clean(manual.quote))))fail('Reviewed match must quote the approved wording.');return {requirementId:r.id,level:manual.level,reviewed:true,reason:manual.reason,quote:clean(manual.quote),matchedTerms,matchedThemes};}
+   return {requirementId:r.id,level:matchedTerms.length||matchedThemes.length?.5:0,reviewed:false,reason:matchedTerms.length?'Lexical lead only; not proof. Review the approved passage.':matchedThemes.length?'Theme lead only ('+matchedThemes.map(themeLabel).join(', ')+'); not proof. Review the approved passage.':'No lexical lead; not evidence of missing experience.',quote:'',matchedTerms,matchedThemes};
   });
   if(review.matches&&Object.keys(review.matches).some(id=>!reqs.some(r=>r.id===id)))fail('Review references an unknown requirement.');
   const narrativeWeight=reqs.reduce((sum,r,i)=>sum+(matches[i].verificationRequired?0:r.weight),0);
   const components={requirements:narrativeWeight?matches.reduce((sum,m,i)=>sum+(m.verificationRequired?0:reqs[i].weight*m.level),0)/narrativeWeight:0};
   for(const field of ['scope','outcome','context']){components[field]=review[field]===undefined?0:bounded(review[field],field);if(review[field]!==undefined&&!clean(review.basis?.[field]))fail('Reviewed '+field+' score needs an explanation.');}
   const score=Object.keys(w).reduce((sum,k)=>sum+w[k]*components[k],0);
-  rows.push({key,assignmentId:a.id,scenarioId:s.id,version:`${a.revision}:${s.revision}`,title:d.title||s.id,assignmentTitle:a.data?.title||a.id,evidenceState:d.evidenceState,approvedWording:wording,score:Math.round(score*100)/100,components,matches,reviewBasis:review.basis||{},unassessed:['scope','outcome','context'].filter(k=>review[k]===undefined),autoSelected:false});
+  rows.push({key,assignmentId:a.id,scenarioId:s.id,version:`${a.revision}:${s.revision}`,title:d.title||s.id,assignmentTitle:a.data?.title||a.id,evidenceState:d.evidenceState,approvedWording:wording,themes,score:Math.round(score*100)/100,components,matches,reviewBasis:review.basis||{},unassessed:['scope','outcome','context'].filter(k=>review[k]===undefined),autoSelected:false});
  }}
  rows.sort((a,b)=>b.score-a.score||(a.key<b.key?-1:a.key>b.key?1:0));
- const coverage=summariseEvidenceCoverage(rows,reqs);
- return {policyVersion:EVIDENCE_RANKING_VERSION,requirementVersion,weights:w,requirements:reqs,rows,excluded,...coverage,notice:'Local relevance aid, not ATS/hiring probability. Lexical leads do not satisfy requirements. Reviewed support is your assessment, not independent verification. Qualifications, experience duration, languages, tools and availability need separate checks. No provider request or saved-library mutation.'};
+ const coverage=summariseEvidenceCoverage(rows,reqs),themeCoverage=summariseThemeCoverage(reqs,rows);
+ return {policyVersion:EVIDENCE_RANKING_VERSION,requirementVersion,weights:w,requirements:reqs,rows,excluded,...coverage,themeCoverage,notice:'Local relevance aid, not ATS/hiring probability. Lexical leads do not satisfy requirements. Reviewed support is your assessment, not independent verification. Qualifications, experience duration, languages, tools and availability need separate checks. No provider request or saved-library mutation.'};
 }

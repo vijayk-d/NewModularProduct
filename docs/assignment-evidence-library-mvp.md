@@ -92,3 +92,13 @@ node tools/maintenance/export-evidence-library.mjs --out D:\JobApplications-Priv
 - `--out` must be a folder outside the repository. Each run writes a new timestamped file and never overwrites one.
 - The console shows counts only. The file lists every assignment and scenario with its approval state and review flags: `approval-stale`, `ready-with-bracket-placeholders` (fix first: these can reach a letter), `names-in-capitals`, `figure-in-source-not-in-wording`, `no-wording-for-letters` and `placeholder-guidance-in-fields`.
 - Editing the file changes nothing. Apply improvements on the Evidence library page.
+
+## Requirement themes and advert gaps (30 Nov 2026)
+
+Each scenario now has **What does it prove?**: requirement themes, comma-separated (for example `RAID and risk, Budget and cost control`). The themes are: RAID and risk · Budget and cost control · Supplier and contract management · Service launch into live operation · Reporting to programme and stakeholders · Governance, quality gates and compliance · Applications and integration · Delivery methods (SAFe, Scrum, PRINCE2) · Stakeholder alignment · Prioritisation and backlog · Public sector · Distributed and offshore teams · Coaching and capability building · Transformation and continuous improvement · Networks and infrastructure.
+
+- Under the box, the page suggests themes found in the wording for letters; **Add suggested themes** fills them in. Keep only what the example truly proves. Editing themes does not untick approval, and themes never reach a letter's text.
+- **Find and review achievement evidence** (same page): after ranking against a job description, **Advert themes** lists each theme the advert asks for, as covered by ready evidence or with no evidence (essential ones marked). Each scenario card shows its themes; "(suggested)" means taken from its wording rather than tagged by you. A theme match is a lead to review, never proof. For an uncovered theme, add a true scenario or leave it out of the letter.
+- Security clearance (SC, BPSS, DV) is listed in the independent verification checklist, not matched against evidence.
+- **Draft with AI** receives your themes and is told to show them in the wording wherever your sources support them, and to name in its notes any theme it cannot support.
+- Wording for letters that still contains `[bracket]` placeholders can no longer be approved, is not counted as ready, is excluded from ranking and never reaches a letter. A scenario already approved with brackets stays saved: fill the brackets, then **Save and use in letters**.
