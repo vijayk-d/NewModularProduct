@@ -19,6 +19,7 @@ export function letterWithoutSignature(plain,html=''){
  if(!letter.trim()||!signature.trim())fail('Signature or letter is empty.');
  return letter.trim();
 }
+export function signatureFailureReason(value){const reason=typeof value?.reason==='string'?value.reason.trim():'';return reason&&reason.length<=300&&!/[@\r\n<>]/.test(reason)?reason:'';}
 export function readGmailSignature({expectedAddress,env=process.env,spawnImpl=spawn}={}){
  return new Promise((resolve,reject)=>{
   let child,out='',done=false,timer;
@@ -32,8 +33,11 @@ export function readGmailSignature({expectedAddress,env=process.env,spawnImpl=sp
   child.stderr.on('data',()=>{});
   child.on('close',code=>{
    if(done)return;
-   try{const value=JSON.parse(out);if(code!==0||value.ok!==true||value.mailbox?.toLowerCase()!==String(expectedAddress).toLowerCase()||typeof value.html!=='string'||typeof value.plainText!=='string')throw new Error();finish(null,value);}
-   catch{finish(new Error('Gmail signature could not be verified/read. No unsigned fallback was used.'));}
+   let value=null;try{value=JSON.parse(out);}catch{}
+   if(code===0&&value?.ok===true&&value.mailbox?.toLowerCase()===String(expectedAddress).toLowerCase()&&typeof value.html==='string'&&typeof value.plainText==='string'){finish(null,value);return;}
+   // The worker's short safe reason (no tokens or addresses), so an expired authorisation is not hidden behind a generic message.
+   const reason=signatureFailureReason(value);
+   finish(Object.assign(new Error('Gmail signature could not be verified/read'+(reason?': '+reason:'.')+' No unsigned fallback was used.'),reason?{reason,code:String(value.code||'GMAIL_SIGNATURE_READ_FAILED')}:{}));
   });
   child.stdin.end(JSON.stringify({expectedAddress}),'utf8');
  });

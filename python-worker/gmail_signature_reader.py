@@ -93,6 +93,33 @@ def main():
     credentials=Credentials(token=None,refresh_token=os.environ[keys[2]],token_uri='https://oauth2.googleapis.com/token',client_id=os.environ[keys[0]],client_secret=os.environ[keys[1]])
     service=build('gmail','v1',credentials=credentials,cache_discovery=False)
     print(json.dumps(read_signature(service,expected),ensure_ascii=True))
+OWN_REASONS={'Mailbox mismatch':'The authorised Gmail mailbox is not the configured sender (GMAIL_FROM_ADDRESS).',
+ 'Send-as identity mismatch':'Gmail has no send-as identity for the configured sender.',
+ 'Missing or oversized signature':'Your Gmail signature is empty or too large. Set one in Gmail settings for the sending address.',
+ 'Signature must contain readable text':'Your Gmail signature has no readable text.',
+ 'Expected configured sender required':'The sender address does not match GMAIL_FROM_ADDRESS.',
+ 'Signature feature disabled':'The Gmail signature is switched off (ENABLE_GMAIL_SIGNATURE).',
+ 'OAuth configuration missing':'Gmail OAuth settings are missing from the configuration.'}
+def failure(error):
+    # A short code and reason the app may show: never tokens, addresses, message content or IDs.
+    name=type(error).__name__;text=str(error)
+    if text in OWN_REASONS:return 'GMAIL_SIGNATURE_READ_FAILED',OWN_REASONS[text]
+    if name=='RefreshError':
+        kind=' (invalid_grant)' if 'invalid_grant' in text else ''
+        return 'GMAIL_AUTH_EXPIRED','Google sign-in for Gmail failed'+kind+': the saved authorisation has expired or was revoked. Re-authorise Gmail.'
+    if name=='HttpError':
+        status=getattr(getattr(error,'resp',None),'status','?');detail=''
+        try:
+            body=json.loads(getattr(error,'content',b'{}') or b'{}').get('error',{})
+            detail=' '.join(str(x) for x in (body.get('status',''),body.get('message','')) if x)
+        except Exception:pass
+        detail=re.sub(r'[A-Za-z0-9_-]{25,}','[id]',re.sub(r'[^\s@]+@[^\s@]+','[address]',detail))[:200]
+        code='GMAIL_SCOPE_MISSING' if str(status)=='403' and 'insufficient' in detail.lower() else 'GMAIL_SIGNATURE_READ_FAILED'
+        return code,('Google API error '+str(status)+(': '+detail if detail else '')).strip()
+    if isinstance(error,ImportError):return 'GMAIL_SIGNATURE_READ_FAILED','Google client libraries are missing from the Python environment.'
+    if isinstance(error,(TimeoutError,ConnectionError)):return 'GMAIL_SIGNATURE_READ_FAILED','Google could not be reached ('+name+').'
+    return 'GMAIL_SIGNATURE_READ_FAILED','Unexpected '+name+'.'
 if __name__=='__main__':
     try:main()
-    except Exception:print(json.dumps({'ok':False,'code':'GMAIL_SIGNATURE_READ_FAILED'}));sys.exit(1)
+    except Exception as error:
+        code,reason=failure(error);print(json.dumps({'ok':False,'code':code,'reason':reason},ensure_ascii=True));sys.exit(1)
