@@ -46,3 +46,23 @@ test('Keywords highlights at most five phrases, one per paragraph, never the job
   expect(result.texts.join(' | ')).not.toMatch(/Senior Project Manager/);
   expect(result.texts).not.toContain('budget');
 });
+
+test('a letter whose paragraphs are separated by line breaks gets one highlight per paragraph, not one in all', async ({page, app}) => {
+  await page.goto(app.url + '/applications/r1');
+  const result = await page.evaluate(async () => {
+    const {markKeywordPhrases} = await import('/letter-keyword-controls.js');
+    const editor = document.createElement('div');
+    editor.innerHTML = 'Dear Sam,<br><br>The role appeals for clear governance and benefits realisation.<br><br>'
+      + '<ul><li>At Example Data, I ran structured RAID management.</li></ul>'
+      + 'I value stakeholder engagement and supplier management.<br><br>I hold <mark data-highlight-origin="auto" data-highlight-id="x1">PRINCE2</mark>.<br><br>Kind regards,<br>Test Person';
+    document.body.append(editor);
+    const t = (term, stems, category = 'skill') => ({term, stems, category, priority: 'essential'});
+    const terms = [t('Governance', ['governanc']), t('RAID management', ['raid', 'manag']), t('Stakeholder engagement', ['stakehold', 'engag']), t('PRINCE2', ['prince2'], 'certification')];
+    const first = markKeywordPhrases(editor, terms);
+    const again = markKeywordPhrases(editor, terms);
+    return {first, again, texts: [...editor.querySelectorAll('mark')].map(m => m.textContent)};
+  });
+  expect(result.first).toBe(3);
+  expect(result.again).toBe(0);
+  expect(result.texts).toEqual(['clear governance', 'ran structured RAID management', 'value stakeholder engagement', 'PRINCE2']);
+});
