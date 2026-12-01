@@ -21,11 +21,12 @@ test('the clearance line uses the record\'s own words, only when the advert asks
   assert.equal(clearanceLineFor({jobDescriptionText: ADVERT, certifications: ['PRINCE2®']}), '');
 });
 
-test('the line sits straight after the opening, is never doubled, and passes the clearance check', () => {
+test('the line sits after the strong-fit paragraph, before the closing, is never doubled, and passes the clearance check', () => {
   const text = letter({clearanceLine: LINE});
-  const parts = text.split('\n\n');
+  const parts = text.split('\n\n'), at = parts.indexOf(LINE);
   assert.match(parts[1], /^I am applying for the Delivery Manager opportunity at Example Engineering\./);
-  assert.equal(parts[2], LINE);
+  assert.equal(parts[at - 1], 'I am a strong fit for the role.');
+  assert.match(parts[at + 1], /^I appreciate the convenience of ATS-based applications/);
   assert.equal(text.split('Security clearance:').length, 2);
   const again = composeOutreachLetter({draft: text, jobTitle: 'Delivery Manager', organisationName: 'Example Engineering', advertUrl: 'https://fixture.test/job', candidateName: 'Test Person', clearanceLine: LINE});
   assert.equal(again.split('Security clearance:').length, 2, 're-polishing an earlier letter does not repeat the line');
@@ -80,4 +81,13 @@ test('the picker says when a saved selection differs from the suggestion, and ne
   assert.deepEqual(JSON.parse(differs.field.value).map(r => r.scenarioId), ['s2']);
   const same = await picker([ref(0), ref(1)]);
   assert.doesNotMatch(text(same.box), /differs from this suggestion/);
+});
+
+test('an organisation name the AI wrote in capitals is put back to the application\'s spelling', async () => {
+  const {restoreOrganisationCase} = await import('../../src/application/compose-outreach-letter.js');
+  assert.equal(restoreOrganisationCase('ROLLS-ROYCE’s value and ROLLS ROYCE work at Rolls-Royce.', 'Rolls-Royce'), 'Rolls-Royce’s value and ROLLS ROYCE work at Rolls-Royce.');
+  assert.equal(restoreOrganisationCase('EXAMPLE ENGINEERING LTD-ish, EXAMPLE ENGINEERINGS and Example engineering.', 'Example Engineering'), 'Example Engineering LTD-ish, EXAMPLE ENGINEERINGS and Example engineering.');
+  assert.equal(restoreOrganisationCase('Work at BP.', 'BP'), 'Work at BP.');
+  assert.equal(restoreOrganisationCase('Text.', ''), 'Text.');
+  assert.match(letter({draft: 'EXAMPLE ENGINEERING’s values fit.\n\nI am a strong fit for the role.'}), /Example Engineering’s values fit\./);
 });

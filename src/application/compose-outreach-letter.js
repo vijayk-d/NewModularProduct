@@ -20,18 +20,28 @@ export function composeOutreachLetter({ draft, jobTitle, organisationName, adver
   let parsed;
   try { parsed = new URL(suppliedUrl); } catch { throw new Error('A valid job advert URL is required.'); }
   if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error('Job advert URL must use HTTP or HTTPS.');
-  const bodyText = extractOutreachExperienceBody(draft, excludedEmployers);
+  const bodyText = restoreOrganisationCase(extractOutreachExperienceBody(draft, excludedEmployers), organisation);
   const clearance = String(clearanceLine || '').trim();
   if (clearance && (/[\r\n{}]/.test(clearance) || !/^Security clearance: /.test(clearance))) throw new Error('The security clearance line must be one plain line.');
 
   return [
     'Dear {{firstname}},',
     `I am applying for the ${title} opportunity${organisation?(advertiserRelationship==='direct-employer'?' at '+organisation:advertiserRelationship==='recruitment-intermediary'?' advertised by '+organisation:''):''}.\nRole details: ${parsed.href}`,
-    ...(clearance ? [clearance] : []),
     bodyText,
+    // After the strong-fit paragraph (the last body paragraph), before the closing: Vijay's chosen place, 1 Dec 2026.
+    ...(clearance ? [clearance] : []),
     outreachRedirection(advertiserRelationship),
     `Warm regards,\n${name}`
   ].join('\n\n');
+}
+
+// The application's organisation name is spelt correctly in the opening ("Rolls-Royce"). Any copy the AI wrote in
+// capitals ("ROLLS-ROYCE’s") is put back to that spelling. Only an all-capitals copy changes; nothing else does.
+export function restoreOrganisationCase(text, organisation) {
+  const name = String(organisation || '').trim();
+  if (!name || name === name.toUpperCase() || !/[A-Za-z]/.test(name)) return String(text);
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[-‐‑–]/g, '[-‐‑–]').replace(/\s+/g, '\\s+');
+  return String(text).replace(new RegExp('(?<![\\p{L}\\p{N}])' + escaped + '(?![\\p{L}\\p{N}])', 'giu'), match => match === match.toUpperCase() && match !== name ? name : match);
 }
 
 export function extractOutreachExperienceBody(draft, excludedEmployers = ['micro1']) {
