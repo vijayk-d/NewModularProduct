@@ -17,6 +17,15 @@ export function findStrongFitParagraph(draft = '') {
 const CLEARANCE_ASKED = /\b(?:SC|DV|BPSS|NPPV)\s+(?:clearance|cleared|vetting)\b|\bsecurity (?:clearance|vetting)\b/i;
 const CLEARANCE_STATED = /\b(?:SC|DV|BPSS|NPPV)\b[^.\n]{0,60}?\b(?:clearance|cleared|eligible|eligibility|vetting)\b|\bsecurity clearance\b/i;
 const HOLDS_NOW = /\b(?:I\s+(?:currently\s+)?(?:hold|have)|currently\s+hold)\b[^.\n]{0,25}\b(?:SC|DV)\b[^.\n]{0,15}\b(?:clearance|cleared)\b|\b(?:I am|I'm)\s+(?:currently\s+)?(?:SC|DV)[ -]cleared\b/i;
+// One line after the opening, only when the advert asks for clearance and the owner's record states it. The record's own
+// words are used, so nothing is paraphrased, upgraded or invented.
+export function clearanceLineFor({jobDescriptionText = '', certifications = []} = {}) {
+  if (!CLEARANCE_ASKED.test(String(jobDescriptionText || ''))) return '';
+  const record = (Array.isArray(certifications) ? certifications : []).map(c => String(c || '').replace(/\s+/g, ' ').trim()).find(c => CLEARANCE_STATED.test(c));
+  if (!record || /[{}<>]/.test(record)) return '';
+  return 'Security clearance: ' + record.replace(/[.;,\s]+$/, '') + '.';
+}
+
 export function clearanceWarnings({draft = '', jobDescriptionText = '', certifications = [], cvText = ''} = {}) {
   const record = [...(Array.isArray(certifications) ? certifications : []), String(cvText || '')].join('\n'), stated = record.split('\n').find(line => CLEARANCE_STATED.test(line)) || '', warnings = [];
   if (CLEARANCE_ASKED.test(jobDescriptionText) && stated && !CLEARANCE_STATED.test(draft)) warnings.push('The advert asks for security clearance and your record states your clearance status, but the letter does not mention it. Add it as recorded (for example held until a date, or eligible).');
