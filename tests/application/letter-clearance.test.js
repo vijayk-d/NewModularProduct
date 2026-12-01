@@ -30,9 +30,10 @@ test('"SAFe-inspired" is flagged when a SAFe certification is held', () => {
   assert.deepEqual(clearanceWarnings({draft: 'I use SAFe-inspired approaches.', certifications: ['PRINCE2®']}), []);
 });
 
-test('the strong-fit instruction asks for clearance as recorded and SAFe by name', () => {
+test('the strong-fit instruction leaves clearance to the local line, else states it naturally, and names SAFe', () => {
   for (const text of [[].concat(STRUCTURED_LETTER_INSTRUCTIONS).join(' '), [].concat(SENIOR_COVER_LETTER_INSTRUCTIONS).join(' ')]) {
-    assert.match(text, /asks for security clearance or vetting.*state that status once in this paragraph exactly as recorded.*never present a past or eligible status as a current clearance/);
+    assert.match(text, /When clearanceLineAddedLocally is true, never mention security clearance or vetting anywhere/);
+    assert.match(text, /natural first-person wording that keeps every recorded fact.*without copying the record verbatim.*never present a past or eligible status as a current clearance/);
     assert.match(text, /call the practice SAFe, never SAFe-inspired/);
   }
 });

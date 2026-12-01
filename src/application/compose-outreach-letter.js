@@ -7,7 +7,7 @@ export function outreachRedirection(relationship='direct-employer'){
  return OUTREACH_REDIRECTION.replace("the client's needs",relationship==='direct-employer'?"your organisation's needs":'the requirements of this opportunity');
 }
 
-export function composeOutreachLetter({ draft, jobTitle, organisationName, advertUrl, candidateName, allowUnknownOrganisation = false, advertiserRelationship = 'direct-employer', excludedEmployers = ['micro1'] }) {
+export function composeOutreachLetter({ draft, jobTitle, organisationName, advertUrl, candidateName, allowUnknownOrganisation = false, advertiserRelationship = 'direct-employer', excludedEmployers = ['micro1'], clearanceLine = '' }) {
   const singleLine = (value, label) => {
     const text = String(value || '').trim();
     if (!text || /[\r\n{}]/.test(text)) throw new Error(`${label} must be supplied as plain single-line text.`);
@@ -21,10 +21,13 @@ export function composeOutreachLetter({ draft, jobTitle, organisationName, adver
   try { parsed = new URL(suppliedUrl); } catch { throw new Error('A valid job advert URL is required.'); }
   if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error('Job advert URL must use HTTP or HTTPS.');
   const bodyText = extractOutreachExperienceBody(draft, excludedEmployers);
+  const clearance = String(clearanceLine || '').trim();
+  if (clearance && (/[\r\n{}]/.test(clearance) || !/^Security clearance: /.test(clearance))) throw new Error('The security clearance line must be one plain line.');
 
   return [
     'Dear {{firstname}},',
     `I am applying for the ${title} opportunity${organisation?(advertiserRelationship==='direct-employer'?' at '+organisation:advertiserRelationship==='recruitment-intermediary'?' advertised by '+organisation:''):''}.\nRole details: ${parsed.href}`,
+    ...(clearance ? [clearance] : []),
     bodyText,
     outreachRedirection(advertiserRelationship),
     `Warm regards,\n${name}`
@@ -40,7 +43,7 @@ export function extractOutreachExperienceBody(draft, excludedEmployers = ['micro
     paragraphs.shift();
   }
   paragraphs = paragraphs.filter(p => !/^I appreciate the convenience of ATS-based applications\b/i.test(p)
-    && !/^(?:LinkedIn(?: job advert)?|Job advert|Role details)\s*:/i.test(p));
+    && !/^(?:LinkedIn(?: job advert)?|Job advert|Role details|Security clearance)\s*:/i.test(p));
   if (!paragraphs.length) throw new Error('The proposal needs substantive experience paragraphs.');
   const bodyText = paragraphs.join('\n\n');
   assertLetterBodySafe(bodyText, excludedEmployers);

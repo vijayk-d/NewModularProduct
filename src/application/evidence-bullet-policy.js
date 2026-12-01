@@ -1,6 +1,8 @@
 // Local, zero-cost evidence selection and post-generation checks. Warnings only; never retries.
 // At most four evidence bullets: one per organisation, the most relevant organisations first.
 export const MAX_EVIDENCE_BULLETS=4;
+// At most two scenarios per employer, so one bullet stays short: the two that fit the advert best.
+export const MAX_SCENARIOS_PER_ORGANISATION=2;
 const STOP=new Set('about above after again also and any are been being both but can could does doing each from have having into its more most other our ours over same should some such than that their them then there these they this those through under very was were what when where which while who will with within would your you'.split(' '));
 const AI=/\b(?:AI|ML|LLM|GenAI|machine learning|artificial intelligence|copilot|agents?)\b/i;
 const METRIC=/[£$€]\s?\d|\d[\d,.]*\s?(?:%|k\b|m\b|bn\b|x\b)|\d[\d,.]*\s?(?:per cent|percent)/i;
@@ -26,10 +28,12 @@ export function selectScenariosForRole(scenarios=[],jobDescriptionText='',max=MA
  const g=x=>firstIndex.get(orgKey(x.s)||('#'+x.i));
  // Keep the most relevant organisations (best-scoring scenario first), at most max of them; same organisation stays one bullet.
  const keptOrgs=[];for(const x of scored){const k=orgKey(x.s);if(!keptOrgs.includes(k)&&keptOrgs.length<max)keptOrgs.push(k);}
- const kept=scored.filter(x=>keptOrgs.includes(orgKey(x.s))).sort((a,b)=>g(b).end-g(a).end||g(a).i-g(b).i||periodEnd(b.s.period)-periodEnd(a.s.period)).map(x=>x.s),dropped=[...placeless,...scenarios.filter(s=>!keptOrgs.includes(orgKey(s)))];
+ const perOrg=new Map(),overflow=[];const fitting=scored.filter(x=>{const k=orgKey(x.s);if(!keptOrgs.includes(k))return false;const n=perOrg.get(k)||0;if(n>=MAX_SCENARIOS_PER_ORGANISATION){overflow.push(x.s);return false;}perOrg.set(k,n+1);return true;});
+ const kept=fitting.sort((a,b)=>g(b).end-g(a).end||g(a).i-g(b).i||periodEnd(b.s.period)-periodEnd(a.s.period)).map(x=>x.s),dropped=[...placeless,...scenarios.filter(s=>!keptOrgs.includes(orgKey(s))),...overflow];
  const left=[...new Set(scenarios.filter(s=>!keptOrgs.includes(orgKey(s))).map(s=>String(s.organisation||orgKey(s)).trim()))];
  const counts=new Map();for(const s of kept){const k=orgKey(s);if(k)counts.set(k,(counts.get(k)||0)+1);}
- const warnings=[...placelessWarnings,...(left.length?['To keep the letter to '+max+' evidence bullets, the least relevant organisation(s) for this advert were left out: '+left.join(', ')+'. Unselect others to use them instead.']:[]),...[...counts].filter(([,n])=>n>1).map(([k,n])=>k+' has '+n+' selected scenarios; they are combined into one bullet for that organisation.')];
+ const crowded=[...new Set(overflow.map(s=>String(s.organisation||orgKey(s)).trim()))];
+ const warnings=[...placelessWarnings,...(crowded.length?['Only the '+MAX_SCENARIOS_PER_ORGANISATION+' best-matching scenarios per employer are used, so each bullet stays short; '+overflow.length+' more left out for: '+crowded.join(', ')+'.']:[]),...(left.length?['To keep the letter to '+max+' evidence bullets, the least relevant organisation(s) for this advert were left out: '+left.join(', ')+'. Unselect others to use them instead.']:[]),...[...counts].filter(([,n])=>n>1).map(([k,n])=>k+' has '+n+' selected scenarios; they are combined into one bullet for that organisation.')];
  return {kept,dropped,warnings};
 }
 export function evidenceBulletWarnings(draft='',scenarios=[],evidenceText=''){
