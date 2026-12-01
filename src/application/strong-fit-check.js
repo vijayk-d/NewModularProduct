@@ -13,6 +13,18 @@ export function findStrongFitParagraph(draft = '') {
   return String(draft).split(/\r?\n/).map(l => l.trim()).find(l => /^I am a strong fit for\b/i.test(l)) || '';
 }
 
+// Security clearance and SAFe wording, checked locally after polishing. Warnings only; nothing is changed or retried.
+const CLEARANCE_ASKED = /\b(?:SC|DV|BPSS|NPPV)\s+(?:clearance|cleared|vetting)\b|\bsecurity (?:clearance|vetting)\b/i;
+const CLEARANCE_STATED = /\b(?:SC|DV|BPSS|NPPV)\b[^.\n]{0,60}?\b(?:clearance|cleared|eligible|eligibility|vetting)\b|\bsecurity clearance\b/i;
+const HOLDS_NOW = /\b(?:I\s+(?:currently\s+)?(?:hold|have)|currently\s+hold)\b[^.\n]{0,25}\b(?:SC|DV)\b[^.\n]{0,15}\b(?:clearance|cleared)\b|\b(?:I am|I'm)\s+(?:currently\s+)?(?:SC|DV)[ -]cleared\b/i;
+export function clearanceWarnings({draft = '', jobDescriptionText = '', certifications = [], cvText = ''} = {}) {
+  const record = [...(Array.isArray(certifications) ? certifications : []), String(cvText || '')].join('\n'), stated = record.split('\n').find(line => CLEARANCE_STATED.test(line)) || '', warnings = [];
+  if (CLEARANCE_ASKED.test(jobDescriptionText) && stated && !CLEARANCE_STATED.test(draft)) warnings.push('The advert asks for security clearance and your record states your clearance status, but the letter does not mention it. Add it as recorded (for example held until a date, or eligible).');
+  if (HOLDS_NOW.test(draft) && !/\b(?:current|currently|active|valid|hold|holds)\b/i.test(stated)) warnings.push('The letter says you hold clearance now, but your record does not say it is current. Use the status as recorded (for example held until a date, or eligible).');
+  if (/\bSAFe[- ]inspired\b/i.test(draft) && /\bSPC\b|\bSAFe\b[^\n]{0,40}\b(?:Program Consultant|Practitioner|Agilist|Scrum Master|Release Train Engineer)\b/i.test(record)) warnings.push('The letter says "SAFe-inspired", but you hold a SAFe certification. Say SAFe.');
+  return warnings;
+}
+
 export function strongFitWarnings(draft = '') {
   const lines = String(draft).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   const fit = findStrongFitParagraph(draft);
