@@ -37,7 +37,7 @@ test('provider request includes evidence and highlight schema; warnings survive 
   assert.equal(prompt.fullJobDescription, 'Full JD: led delivery');
   assert.equal(prompt.candidateLinkedInText, 'Profile evidence');
   assert.ok(sent.response_format.json_schema.schema.required.includes('highlightSelections'));
-  assert.ok(prompt.constraints.contextualHighlightPolicy.includes('PASSAGES'));
+  assert.ok(prompt.constraints.contextualHighlightPolicy.includes('PHRASES'));
   assert.deepEqual(result.highlightPhrases, []);
   assert.deepEqual(result.highlightSelections, []);
   assert.deepEqual(result.warnings.filter(w => !/strong-fit paragraph/.test(w)), ['Check profile dates']);
