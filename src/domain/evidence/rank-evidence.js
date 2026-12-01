@@ -35,12 +35,20 @@ export const REQUIREMENT_THEMES=Object.freeze([
  {id:'transformation',label:'Transformation and continuous improvement',terms:['transformation','continuous improvement','operating model','efficiency','flow','time to market','time-to-market']},
  {id:'infrastructure',label:'Networks and infrastructure',terms:['network','networks','MPLS','infrastructure','data centre','LAN','WAN','SD-WAN']}
 ]);
+export const hasTerm=has;
 const THEME_BY_ID=new Map(REQUIREMENT_THEMES.map(t=>[t.id,t]));
 export const themeLabel=id=>THEME_BY_ID.get(id)?.label||id;
 // Theme ids whose phrases appear in the text, in vocabulary order.
 export function themesIn(text){const t=clean(text);if(!t)return [];return REQUIREMENT_THEMES.filter(theme=>theme.terms.some(term=>has(t,term))).map(theme=>theme.id);}
 // Owner tags: a comma, semicolon or line separated list of theme names or ids ("RAID", "Budget and cost control").
-export function parseThemeTags(text){const known=[],unknown=[];for(const raw of String(text||'').split(/[,;\n]+/)){const tag=lower(raw);if(!tag)continue;const theme=REQUIREMENT_THEMES.find(t=>t.id===tag||lower(t.label)===tag||lower(t.label).startsWith(tag+' '));if(theme){if(!known.includes(theme.id))known.push(theme.id);}else if(!unknown.includes(raw.trim()))unknown.push(raw.trim());}return {known,unknown};}
+export function parseThemeTags(text){
+ // Full theme names first, wherever they appear, because two names contain commas ("Governance, quality gates and
+ // compliance", "Delivery methods (SAFe, Scrum, PRINCE2)"). Then the remaining comma/semicolon/line pieces as ids or short names.
+ let rest=String(text||'');const found=[],unknown=[];
+ for(const theme of REQUIREMENT_THEMES){const at=rest.toLocaleLowerCase('en').indexOf(theme.label.toLocaleLowerCase('en'));if(at<0)continue;found.push({id:theme.id,at});rest=rest.slice(0,at)+';'.repeat(theme.label.length)+rest.slice(at+theme.label.length);}
+ let offset=0;for(const raw of rest.split(/([,;\n]+)/)){const at=offset;offset+=raw.length;if(/^[,;\n]*$/.test(raw)||!raw.trim())continue;const tag=lower(raw);const theme=REQUIREMENT_THEMES.find(t=>t.id===tag||lower(t.label)===tag||lower(t.label).startsWith(tag+' '));if(theme)found.push({id:theme.id,at});else if(!unknown.includes(raw.trim()))unknown.push(raw.trim());}
+ const known=[];for(const x of found.sort((a,b)=>a.at-b.at))if(!known.includes(x.id))known.push(x.id);
+ return {known,unknown};}
 // The themes a scenario proves: your tags first, then suggestions from its wording for letters.
 export function scenarioThemes(data={}){const tagged=parseThemeTags(data.themes).known,suggested=themesIn(data.approvedWording).filter(id=>!tagged.includes(id));return {tagged,suggested,all:[...tagged,...suggested]};}
 // Wording with [bracket] placeholders is a template, not evidence, and must never reach a letter.
