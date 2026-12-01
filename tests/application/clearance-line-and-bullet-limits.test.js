@@ -82,3 +82,12 @@ test('the picker says when a saved selection differs from the suggestion, and ne
   const same = await picker([ref(0), ref(1)]);
   assert.doesNotMatch(text(same.box), /differs from this suggestion/);
 });
+
+test('an organisation name the AI wrote in capitals is put back to the application\'s spelling', async () => {
+  const {restoreOrganisationCase} = await import('../../src/application/compose-outreach-letter.js');
+  assert.equal(restoreOrganisationCase('ROLLS-ROYCE’s value and ROLLS ROYCE work at Rolls-Royce.', 'Rolls-Royce'), 'Rolls-Royce’s value and ROLLS ROYCE work at Rolls-Royce.');
+  assert.equal(restoreOrganisationCase('EXAMPLE ENGINEERING LTD-ish, EXAMPLE ENGINEERINGS and Example engineering.', 'Example Engineering'), 'Example Engineering LTD-ish, EXAMPLE ENGINEERINGS and Example engineering.');
+  assert.equal(restoreOrganisationCase('Work at BP.', 'BP'), 'Work at BP.');
+  assert.equal(restoreOrganisationCase('Text.', ''), 'Text.');
+  assert.match(letter({draft: 'EXAMPLE ENGINEERING’s values fit.\n\nI am a strong fit for the role.'}), /Example Engineering’s values fit\./);
+});
