@@ -113,6 +113,10 @@ export function phraseSpans(text, patterns, {maxWords = 14, perBlock = 2} = {}) 
 }
 
 const BLOCK = 'p,li,div,h1,h2,h3,h4,h5,h6,blockquote';
+export const MAX_KEYWORD_HIGHLIGHTS = 5;
+// A requirement that is a job title ("Senior Project Manager") says nothing about fit, so it is never highlighted.
+const TITLE_TERM = /\b(?:manager|director|lead|officer|head|consultant|analyst|owner|specialist|coach|master)(?:\s+role)?$/i;
+const LONE_WORD_OK = new Set(['certification', 'tool', 'method', 'qualification']);
 // Marks, as automatic highlights (the kind "Clear automatic highlights" removes), the phrase around the first use of
 // each term. Text already highlighted or linked is left alone. Returns the number of phrases highlighted.
 export function markKeywordPhrases(editor, terms) {
@@ -135,17 +139,25 @@ export function markKeywordPhrases(editor, terms) {
     entry.segs.push({node, start: entry.text.length, end: entry.text.length + node.data.length, skip: Boolean(node.parentElement?.closest('mark,a,[data-highlight-origin]'))});
     entry.text += node.data;
   }
-  let remaining = (terms || []).map(t => termPattern(t.stems)).filter(Boolean);
+  // Not overdone: at most MAX_KEYWORD_HIGHLIGHTS in the letter (highlights already there count), one per paragraph or
+  // bullet, Essential requirements first, never the job title, and a lone word only for a credential, tool or method.
+  const existing = new Set([...editor.querySelectorAll('mark[data-highlight-origin]')].map(m => m.dataset.highlightId || m.dataset.highlightQuote || m.textContent)).size;
+  let room = MAX_KEYWORD_HIGHLIGHTS - existing;
+  let remaining = (terms || []).filter(t => t && !(TITLE_TERM.test(String(t.term || '').trim()) && !LONE_WORD_OK.has(t.category)))
+    .sort((a, b) => (a.priority === 'essential' ? 0 : 1) - (b.priority === 'essential' ? 0 : 1))
+    .map(t => ({t, p: termPattern(t.stems)})).filter(x => x.p);
   const jobs = [];
   for (const entry of blocks.values()) {
-    if (!remaining.length) break;
+    if (!remaining.length || room <= 0) break;
+    if (entry.segs.some(s => s.skip && s.node.parentElement?.closest('mark,[data-highlight-origin]'))) continue;
     let text = entry.text;
     for (const s of entry.segs) if (s.skip) text = text.slice(0, s.start) + ' '.repeat(s.end - s.start) + text.slice(s.end);
-    const spans = phraseSpans(text, remaining);
+    const spans = phraseSpans(text, remaining.map(x => x.p), {perBlock: 3}).filter(s => (text.slice(s.start, s.end).match(WORD) || []).length > 1
+      || s.terms.every(i => LONE_WORD_OK.has(remaining[i].t.category)));
     if (!spans.length) continue;
-    const used = new Set(spans.flatMap(s => s.terms));
-    remaining = remaining.filter((_, i) => !used.has(i));
-    for (const span of spans) jobs.push({entry, span});
+    const span = spans.sort((x, y) => y.terms.length - x.terms.length)[0];
+    remaining = remaining.filter((_, i) => !span.terms.includes(i));
+    jobs.push({entry, span}); room--;
   }
   let marked = 0;
   for (const {entry, span} of jobs.reverse()) {
