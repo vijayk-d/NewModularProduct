@@ -37,6 +37,12 @@ const orgKey = name => String(name || '').toLowerCase().replace(/[^a-z0-9 ]+/g, 
 // choices: [{key, organisation, approvedWording, themes (owner tags), sectors (ids)}]. Your tags decide a scenario's themes;
 // only an untagged scenario falls back to themes suggested by its wording. Advert themes come from each requirement's own words. Returns a score, reasons and a
 // suggested flag per choice (at most max, one per organisation), plus what the advert asks for that no choice covers.
+// Closeness to the advert, relative to the best scenario for it, so the ranking reads at a glance.
+export function closenessLabel(score, top) {
+  if (!(score > 0) || !(top > 0)) return 'Not a match';
+  const r = score / top;
+  return r >= 0.85 ? 'Extremely close' : r >= 0.6 ? 'Very close' : r >= 0.35 ? 'Close' : 'Loosely related';
+}
 export function matchEvidenceToAdvert({choices = [], jobDescriptionText = '', jobTitle = '', max = 4} = {}) {
   const jd = String(jobDescriptionText || '').slice(0, 30000);
   const empty = {available: false, role: null, sectors: [], clearanceRequired: false, ranked: choices.map(c => ({key: c.key, score: 0, reasons: [], suggested: false})), uncovered: []};
@@ -67,13 +73,23 @@ export function matchEvidenceToAdvert({choices = [], jobDescriptionText = '', jo
   });
   const order = scored.slice().sort((a, b) => b.score - a.score || a.index - b.index), picked = new Set(), orgs = new Set();
   for (const s of order) { if (picked.size >= max) break; if (s.score <= 0 || !s.matched || !s.org || orgs.has(s.org)) continue; picked.add(s.key); orgs.add(s.org); }
+  // Too strict on its own: when fewer than max employers match the advert directly, the next best from other employers
+  // make up the list: only scenarios with some match (score above zero), and AI work for an advert that does not ask
+  // for AI only when nothing else is left.
+  const offTopic = s => s.reasons.some(r => /does not ask for AI/.test(r));
+  for (const lastResort of [false, true]) for (const s of order) {
+    if (picked.size >= max) break;
+    if (s.score <= 0 || !s.org || orgs.has(s.org) || offTopic(s) !== lastResort) continue;
+    picked.add(s.key); orgs.add(s.org); s.reasons.push('Next best match, added so you have ' + max + ' employers to choose from');
+  }
+  const top = order[0]?.score || 0;
   const covered = new Set(scored.flatMap(s => s.themes));
   return {
     available: true,
     role: role ? {id: role.id, label: role.label} : null,
     sectors: advertSectors.map(id => SECTOR_BY_ID.get(id).label),
     clearanceRequired,
-    ranked: order.map(s => ({key: s.key, score: s.score, reasons: s.reasons, suggested: picked.has(s.key)})),
+    ranked: order.map(s => ({key: s.key, score: s.score, closeness: closenessLabel(s.score, top), reasons: s.reasons, suggested: picked.has(s.key)})),
     uncovered: [...wanted].filter(([id]) => !covered.has(id)).sort((a, b) => b[1] - a[1]).map(([id, weight]) => ({label: themeLabel(id), essential: weight === 3}))
   };
 }

@@ -48,7 +48,19 @@ test('suggests the best match per employer, explains why, and lists what nothing
   assert.match(r.ranked.find(x => x.key === 'ai').reasons.join(' '), /does not ask for AI/);
   assert.ok(!r.ranked.find(x => x.key === 'tagged').reasons.join(' ').includes('Supplier'), 'your tags override themes suggested by words such as consultants');
   assert.ok(r.uncovered.some(u => u.label === 'Supplier and contract management'));
-  assert.ok(!suggested.includes('tagged'), 'a figure alone, with no match to the advert, is not suggested');
+  assert.equal(suggested.length, 4, 'four employers are suggested even when only two match the advert directly');
+  assert.ok(!suggested.includes('coach'), 'a scenario with no match at all is never suggested');
+  const more = matchEvidenceToAdvert({choices: [...choices, c('retail', 'Retail Co', 'I planned releases and managed RAID for live services.')], jobDescriptionText: ADVERT, jobTitle: 'IT Delivery Manager'});
+  assert.ok(!more.ranked.find(x => x.key === 'tagged').suggested, 'a scenario with no direct match is added only when fewer than four employers match');
+  assert.equal(more.ranked.filter(x => x.suggested).length, 4);
+  const topUp = r.ranked.find(x => x.suggested && x.reasons.some(y => /^Next best match/.test(y)));
+  assert.ok(topUp && !['public', 'portfolio'].includes(topUp.key));
+  assert.equal(r.ranked[0].closeness, 'Extremely close');
+});
+
+test('closeness reads the score against the best scenario for the advert', async () => {
+  const {closenessLabel} = await import('../../src/domain/evidence/advert-evidence-match.js');
+  assert.deepEqual([10, 7, 4, 1, 0, -2].map(s => closenessLabel(s, 10)), ['Extremely close', 'Very close', 'Close', 'Loosely related', 'Not a match', 'Not a match']);
 });
 
 test('no advert means no ranking and nothing suggested', () => {
