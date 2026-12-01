@@ -1,12 +1,16 @@
 // Career-portal version of a reviewed letter. Pure string rules: the saved letter is never changed.
 export const PORTAL_GREETING = 'Dear Hiring Manager/Talent Recruiter,';
-const REDIRECTION_START = 'I appreciate the convenience of ATS-based applications';
+import {REDIRECTION_CLOSING_STARTS} from './outreach-closing.js';
+// The career-portal copy drops any closing that asks to go round the process; the public-sector closing stays.
+const STARTS = REDIRECTION_CLOSING_STARTS;
+const firstStart = text => { const at = STARTS.map(s => text.indexOf(s)).filter(i => i >= 0); return at.length ? Math.min(...at) : -1; };
+const hasStart = text => firstStart(text) >= 0;
 const GREETING_LINE = /^[ \t]*Dear\b[^\n]*$/m;
 const GREETING_HTML = /Dear(?:\s|&nbsp;)+[^<\n]{0,120}?,/;
 const BLOCK = /<(p|div|li)\b[^>]*>((?:(?!<\/?(?:p|div|li)\b)[\s\S])*?)<\/\1>/g;
 
 const textOf = html => String(html).replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
-const startsRedirection = text => text.replace(/\s+/g, ' ').trim().startsWith(REDIRECTION_START);
+const startsRedirection = text => { const t = text.replace(/\s+/g, ' ').trim(); return STARTS.some(s => t.startsWith(s)); };
 
 function portalPlain(plain) {
   let greeting = false;
@@ -28,7 +32,7 @@ function portalHtml(html) {
   });
   if (!removed) {
     // Letters saved as <br>-separated lines: drop the paragraph line and one following blank line.
-    const at = textOf(out).includes(REDIRECTION_START) ? out.indexOf(REDIRECTION_START) : -1;
+    const at = hasStart(textOf(out)) ? firstStart(out) : -1;
     if (at >= 0) {
       const rest = out.slice(at);
       const end = /<br\s*\/?>(?:\s*<br\s*\/?>)?|<\/(?:p|div|li)>/i.exec(rest);
@@ -44,6 +48,6 @@ function portalHtml(html) {
 export function toPortalLetter({plain, html}) {
   const p = portalPlain(plain), h = portalHtml(html);
   if (p.greeting !== h.greeting) return {ok: false, reason: 'greeting'};
-  if (p.removed !== h.removed || textOf(h.html).includes(REDIRECTION_START) || p.text.includes(REDIRECTION_START)) return {ok: false, reason: 'closing'};
+  if (p.removed !== h.removed || hasStart(textOf(h.html)) || hasStart(p.text)) return {ok: false, reason: 'closing'};
   return {ok: true, plain: p.text, html: h.html, greetingReplaced: p.greeting, closingRemoved: p.removed};
 }

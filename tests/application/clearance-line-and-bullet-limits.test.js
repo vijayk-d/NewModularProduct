@@ -26,7 +26,7 @@ test('the line sits after the strong-fit paragraph, before the closing, is never
   const parts = text.split('\n\n'), at = parts.indexOf(LINE);
   assert.match(parts[1], /^I am applying for the Delivery Manager opportunity at Example Engineering\./);
   assert.equal(parts[at - 1], 'I am a strong fit for the role.');
-  assert.match(parts[at + 1], /^I appreciate the convenience of ATS-based applications/);
+  assert.match(parts[at + 1], /^I would value twenty minutes/);
   assert.equal(text.split('Security clearance:').length, 2);
   const again = composeOutreachLetter({draft: text, jobTitle: 'Delivery Manager', organisationName: 'Example Engineering', advertUrl: 'https://fixture.test/job', candidateName: 'Test Person', clearanceLine: LINE});
   assert.equal(again.split('Security clearance:').length, 2, 're-polishing an earlier letter does not repeat the line');
