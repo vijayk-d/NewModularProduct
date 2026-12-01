@@ -27,8 +27,9 @@ export function composeOutreachLetter({ draft, jobTitle, organisationName, adver
   return [
     'Dear {{firstname}},',
     `I am applying for the ${title} opportunity${organisation?(advertiserRelationship==='direct-employer'?' at '+organisation:advertiserRelationship==='recruitment-intermediary'?' advertised by '+organisation:''):''}.\nRole details: ${parsed.href}`,
-    ...(clearance ? [clearance] : []),
     bodyText,
+    // After the strong-fit paragraph (the last body paragraph), before the closing: Vijay's chosen place, 1 Dec 2026.
+    ...(clearance ? [clearance] : []),
     outreachRedirection(advertiserRelationship),
     `Warm regards,\n${name}`
   ].join('\n\n');
