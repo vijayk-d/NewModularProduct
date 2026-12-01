@@ -3,6 +3,9 @@
 export const MAX_EVIDENCE_BULLETS=4;
 // At most two scenarios per employer, so one bullet stays short: the two that fit the advert best.
 export const MAX_SCENARIOS_PER_ORGANISATION=2;
+// The prompt asks for about 40 words a bullet; anything over this is flagged so it can be shortened before sending.
+export const MAX_BULLET_WORDS=45;
+export const bulletWordCount=line=>(String(line).replace(/^\s*•\s*/,'').match(/\S+/g)||[]).length;
 const STOP=new Set('about above after again also and any are been being both but can could does doing each from have having into its more most other our ours over same should some such than that their them then there these they this those through under very was were what when where which while who will with within would your you'.split(' '));
 const AI=/\b(?:AI|ML|LLM|GenAI|machine learning|artificial intelligence|copilot|agents?)\b/i;
 const METRIC=/[£$€]\s?\d|\d[\d,.]*\s?(?:%|k\b|m\b|bn\b|x\b)|\d[\d,.]*\s?(?:per cent|percent)/i;
@@ -48,7 +51,7 @@ export function evidenceBulletWarnings(draft='',scenarios=[],evidenceText=''){
  for(const k of new Set(scenarios.map(orgKey).filter(Boolean)))if(!ev.some(l=>orgOf(l)===k))w.push('Selected '+k+' scenario is missing from the letter.');
  const seen=new Map();for(const l of ev){const o=orgOf(l);if(o)seen.set(o,(seen.get(o)||0)+1);}
  for(const [o,n]of seen)if(n>1)w.push(o+' appears in '+n+' evidence items; use one per organisation.');
- for(const l of ev){const o=orgOf(l)||l.slice(0,30);if(WEAK.test(l))w.push('Weak verb in '+o+' evidence ("'+WEAK.exec(l)[0]+'"); state the owned action or outcome if the source supports it.');
+ for(const l of ev){const o=orgOf(l)||l.slice(0,30),n=bulletWordCount(l);if(n>MAX_BULLET_WORDS)w.push((/^(?:•\s*)?At ([^,]{1,80}),/.exec(l)?.[1]||o)+' bullet is '+n+' words; keep each to about 40 (at most '+MAX_BULLET_WORDS+'). Shorten it, or keep one scenario for that employer.');if(WEAK.test(l))w.push('Weak verb in '+o+' evidence ("'+WEAK.exec(l)[0]+'"); state the owned action or outcome if the source supports it.');
   if(!METRIC.test(l)&&scenarios.some(s=>s.organisation&&orgOf(l)&&orgKey(s)===orgOf(l)&&METRIC.test(s.approvedWording)))w.push(o+' evidence is activity-only although its approved scenario states a metric.');}
  const ps=/\bmy (?:[\w-]+ )?(?:public[- ]sector|government)\b|\b(?:public[- ]sector|government) (?:delivery )?(?:background|experience)\b/i;
  if(ps.test(draft)&&!/\b(?:public[- ]sector|government|council|NHS|HMRC|DWP|civil service|ministry)\b/i.test([evidenceText,...scenarios.map(s=>s.approvedWording)].join(' ')))w.push('The letter claims public-sector or government experience that the supplied evidence does not state; remove it or add evidence.');
