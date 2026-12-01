@@ -147,17 +147,24 @@ export function markKeywordPhrases(editor, terms) {
     .sort((a, b) => (a.priority === 'essential' ? 0 : 1) - (b.priority === 'essential' ? 0 : 1))
     .map(t => ({t, p: termPattern(t.stems)})).filter(x => x.p);
   const jobs = [];
+  // A paragraph is a line of text: letters saved with <br> line breaks keep every paragraph in one block.
   for (const entry of blocks.values()) {
     if (!remaining.length || room <= 0) break;
-    if (entry.segs.some(s => s.skip && s.node.parentElement?.closest('mark,[data-highlight-origin]'))) continue;
     let text = entry.text;
     for (const s of entry.segs) if (s.skip) text = text.slice(0, s.start) + ' '.repeat(s.end - s.start) + text.slice(s.end);
-    const spans = phraseSpans(text, remaining.map(x => x.p), {perBlock: 3}).filter(s => (text.slice(s.start, s.end).match(WORD) || []).length > 1
-      || s.terms.every(i => LONE_WORD_OK.has(remaining[i].t.category)));
-    if (!spans.length) continue;
-    const span = spans.sort((x, y) => y.terms.length - x.terms.length)[0];
-    remaining = remaining.filter((_, i) => !span.terms.includes(i));
-    jobs.push({entry, span}); room--;
+    for (let a = 0; a < text.length && remaining.length && room > 0;) {
+      const nl = text.indexOf('\n', a), b = nl < 0 ? text.length : nl;
+      const line = [a, b]; a = b + 1;
+      if (!text.slice(line[0], line[1]).trim()) continue;
+      if (entry.segs.some(s => s.skip && s.start < line[1] && s.end > line[0] && s.node.parentElement?.closest('mark,[data-highlight-origin]'))) continue;
+      const only = ' '.repeat(line[0]) + text.slice(line[0], line[1]) + ' '.repeat(text.length - line[1]);
+      const spans = phraseSpans(only, remaining.map(x => x.p), {perBlock: 3}).filter(s => (only.slice(s.start, s.end).match(WORD) || []).length > 1
+        || s.terms.every(i => LONE_WORD_OK.has(remaining[i].t.category)));
+      if (!spans.length) continue;
+      const span = spans.sort((x, y) => y.terms.length - x.terms.length)[0];
+      remaining = remaining.filter((_, i) => !span.terms.includes(i));
+      jobs.push({entry, span}); room--;
+    }
   }
   let marked = 0;
   for (const {entry, span} of jobs.reverse()) {
