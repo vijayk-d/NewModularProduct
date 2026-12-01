@@ -102,3 +102,13 @@ Each scenario now has **What does it prove?**: requirement themes, comma-separat
 - Security clearance (SC, BPSS, DV) is listed in the independent verification checklist, not matched against evidence.
 - **Draft with AI** receives your themes and is told to show them in the wording wherever your sources support them, and to name in its notes any theme it cannot support.
 - Wording for letters that still contains `[bracket]` placeholders can no longer be approved, is not counted as ready, is excluded from ranking and never reaches a letter. A scenario already approved with brackets stays saved: fill the brackets, then **Save and use in letters**.
+
+## Suggested evidence for each application (1 Dec 2026)
+
+On a saved application, **Supporting assignment scenarios** now ranks your ready scenarios against that application's own advert and job title, best match first. Local and free; nothing is polished or saved until you choose.
+
+- A panel shows what the advert asks for: role type (from the job title), sector, whether security clearance is asked for, and the advert themes no ready scenario covers (essential ones marked).
+- Each scenario shows its relevance and why: themes the advert asks for, themes the role type leads with, the same sector, public-sector work when clearance is asked for, and a note when an AI example meets an advert that does not ask for AI.
+- When no selection is saved, the suggested set is ticked: the best-matching scenario from each of up to four employers, and only scenarios that match the advert's themes or sector. **Tick suggested only** returns to it. Without an advert, every ready scenario is ticked as before.
+- Your themes decide what a scenario proves; only untagged scenarios fall back to themes suggested by their wording. Tags containing a theme name with commas ("Governance, quality gates and compliance", "Delivery methods (SAFe, Scrum, PRINCE2)") are now recognised.
+- Role types: Delivery Manager, Agile Delivery Lead / Manager, Programme / Project Manager, Technical Project Manager, Enterprise Delivery Lead, Enterprise Agile Coach, Agile Coach / RTE / Scrum Master, Transformation / Change Lead. Sectors: public sector, defence and aerospace, manufacturing and engineering, banking and payments, insurance, energy and utilities, media and telecoms, betting and gaming.
