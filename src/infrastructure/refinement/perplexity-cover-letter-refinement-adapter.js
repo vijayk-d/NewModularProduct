@@ -250,7 +250,8 @@ function validateProposal(result, request) {
       advertUrl: request.jobAdvertLink,
       candidateName: request.candidateDisplayName,
         excludedEmployers: normalizeExcludedEmployers(request.excludedEmployers),
-      clearanceLine: clearanceLineFor({jobDescriptionText: request.jobDescriptionText, certifications: request.candidateCertifications})
+      clearanceLine: clearanceLineFor({jobDescriptionText: request.jobDescriptionText, certifications: request.candidateCertifications}),
+      jobDescriptionText: request.jobDescriptionText
     });
     if (candidateName && !proposedDraft.endsWith(`Warm regards,\n${candidateName}`)) {
       throw new Error('Cover-letter proposal does not end with the configured candidate name.');

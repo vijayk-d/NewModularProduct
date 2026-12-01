@@ -1,13 +1,15 @@
 import { assertLetterBodySafe } from './cover-letter-controls.js';
+import { outreachClosing, isClosingParagraph } from '../domain/cover-letter/outreach-closing.js';
 
+// The closing used before 1 Dec 2026. Kept so older letters are still recognised; no new letter uses it.
 export const OUTREACH_REDIRECTION = "I appreciate the convenience of ATS-based applications, but I believe strong talent is often best understood through a direct conversation. If you are not the direct contact for this position and feel my profile may align with the client's needs, I would be grateful for any redirection to the appropriate hiring manager or colleague.";
 
-export function outreachRedirection(relationship='direct-employer'){
- if(relationship==='recruitment-intermediary')return OUTREACH_REDIRECTION;
- return OUTREACH_REDIRECTION.replace("the client's needs",relationship==='direct-employer'?"your organisation's needs":'the requirements of this opportunity');
+// One closing per audience: direct employer, recruitment agency, or public-sector employer.
+export function outreachRedirection(relationship='direct-employer',{organisationName='',jobDescriptionText=''}={}){
+ return outreachClosing({relationship,organisationName,jobDescriptionText});
 }
 
-export function composeOutreachLetter({ draft, jobTitle, organisationName, advertUrl, candidateName, allowUnknownOrganisation = false, advertiserRelationship = 'direct-employer', excludedEmployers = ['micro1'], clearanceLine = '' }) {
+export function composeOutreachLetter({ draft, jobTitle, organisationName, advertUrl, candidateName, allowUnknownOrganisation = false, advertiserRelationship = 'direct-employer', excludedEmployers = ['micro1'], clearanceLine = '', jobDescriptionText = '' }) {
   const singleLine = (value, label) => {
     const text = String(value || '').trim();
     if (!text || /[\r\n{}]/.test(text)) throw new Error(`${label} must be supplied as plain single-line text.`);
@@ -30,7 +32,7 @@ export function composeOutreachLetter({ draft, jobTitle, organisationName, adver
     bodyText,
     // After the strong-fit paragraph (the last body paragraph), before the closing: Vijay's chosen place, 1 Dec 2026.
     ...(clearance ? [clearance] : []),
-    outreachRedirection(advertiserRelationship),
+    outreachRedirection(advertiserRelationship, { organisationName: organisation, jobDescriptionText }),
     `Warm regards,\n${name}`
   ].join('\n\n');
 }
@@ -52,7 +54,7 @@ export function extractOutreachExperienceBody(draft, excludedEmployers = ['micro
   if (paragraphs.length && /^(?:I am applying\b|I would like to apply\b|I am writing to (?:apply|express my interest)\b)/i.test(paragraphs[0])) {
     paragraphs.shift();
   }
-  paragraphs = paragraphs.filter(p => !/^I appreciate the convenience of ATS-based applications\b/i.test(p)
+  paragraphs = paragraphs.filter(p => !isClosingParagraph(p)
     && !/^(?:LinkedIn(?: job advert)?|Job advert|Role details|Security clearance)\s*:/i.test(p));
   if (!paragraphs.length) throw new Error('The proposal needs substantive experience paragraphs.');
   const bodyText = paragraphs.join('\n\n');

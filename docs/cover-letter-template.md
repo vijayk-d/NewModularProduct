@@ -10,7 +10,7 @@ Export pack builds a ZIP for applying through a career portal. It works in devel
 
 ## How the letter differs from the Gmail letter
 - The greeting line becomes "Dear Hiring Manager/Talent Recruiter,".
-- The "I appreciate the convenience of ATS-based applications…" paragraph is removed.
+- A closing that asks to be redirected round the process is removed: the direct-employer one ("I would value twenty minutes…"), the agency one ("Even if this role is not the right match…") and the older "I appreciate the convenience of ATS-based applications…". The public-sector closing ("I look forward to the next stage of the process…") stays.
 - Each top-level bullet list has one empty line before and after it.
 - Bullets, numbering, bold, italic, underline, highlights and links are kept.
 - Only the exported copy changes. The saved letter and the Gmail letter are not changed.
