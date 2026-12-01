@@ -21,6 +21,14 @@ export function visibleLetterText(text='',{advertUrl=''}={}){
  if(m&&m[1]===url){const start=m.index+m[0].indexOf('\nRole details:');value=value.slice(0,start)+value.slice(m.index+m[0].length);}}
  return value.trim();
 }
+// Evidence bullets ('At EMPLOYER, I …') should be about 40 words; over this is flagged, live in the editor and after polishing.
+export const MAX_BULLET_WORDS=45;
+export const bulletWordCount=line=>(String(line).replace(/^\s*[•*]\s*/,'').match(/\S+/g)||[]).length;
+const EVIDENCE_LINE=/^(?:[•*]\s*)?At ([^,\n]{1,80}),\s*I\b/;
+export function longBulletWarnings(text=''){
+ return String(text||'').split(/\r?\n/).map(l=>l.trim()).filter(l=>EVIDENCE_LINE.test(l)).filter(l=>bulletWordCount(l)>MAX_BULLET_WORDS)
+  .map(l=>EVIDENCE_LINE.exec(l)[1].trim()+' bullet is '+bulletWordCount(l)+' words; keep each to about 40 (at most '+MAX_BULLET_WORDS+'). Shorten it, or keep one scenario for that employer.');
+}
 export const letterWordCount=(text='',options={})=>visibleLetterText(text,options).split(/\s+/u).filter(Boolean).length;
 export function assessLetterQuality(text='',{mode='standard',maxWords=500,advertUrl=''}={}){
  const policy=lengthPolicy(mode,maxWords),visible=visibleLetterText(text,{advertUrl}),wordCount=letterWordCount(visible);
@@ -29,6 +37,7 @@ export function assessLetterQuality(text='',{mode='standard',maxWords=500,advert
  if(wordCount<policy.targetMinimum)warnings.push('Below target: do not pad with filler or unsupported claims.');
  if(wordCount>policy.maximumWords)warnings.push(`Above the ${policy.maximumWords}-word ${policy.mode} limit. Revise or choose an appropriate mode explicitly; nothing is truncated.`);
  if(paragraphs.length<3||paragraphs.length>4)warnings.push('Aim for 3–4 narrative paragraphs; greeting and closing are separate.');
+ warnings.push(...longBulletWarnings(visible));
  return {...policy,wordCount,narrativeParagraphs:paragraphs.length,withinLimit:wordCount<=policy.maximumWords,warnings,pageFit:'not_checked'};
 }
 export function assertLetterLength(text,options={}){

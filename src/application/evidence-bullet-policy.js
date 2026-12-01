@@ -3,9 +3,9 @@
 export const MAX_EVIDENCE_BULLETS=4;
 // At most two scenarios per employer, so one bullet stays short: the two that fit the advert best.
 export const MAX_SCENARIOS_PER_ORGANISATION=2;
-// The prompt asks for about 40 words a bullet; anything over this is flagged so it can be shortened before sending.
-export const MAX_BULLET_WORDS=45;
-export const bulletWordCount=line=>(String(line).replace(/^\s*•\s*/,'').match(/\S+/g)||[]).length;
+// The bullet word limit lives in the domain so the live editor check and this post-polish check agree.
+import {MAX_BULLET_WORDS,bulletWordCount} from '../domain/cover-letter/letter-quality-policy.js';
+export {MAX_BULLET_WORDS,bulletWordCount};
 const STOP=new Set('about above after again also and any are been being both but can could does doing each from have having into its more most other our ours over same should some such than that their them then there these they this those through under very was were what when where which while who will with within would your you'.split(' '));
 const AI=/\b(?:AI|ML|LLM|GenAI|machine learning|artificial intelligence|copilot|agents?)\b/i;
 const METRIC=/[£$€]\s?\d|\d[\d,.]*\s?(?:%|k\b|m\b|bn\b|x\b)|\d[\d,.]*\s?(?:per cent|percent)/i;
