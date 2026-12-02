@@ -52,6 +52,7 @@ import { createApplicationOutcomesHandler } from "./application-outcomes-http.js
 import { createApplicationQuestionsHandler } from "./application-questions-http.js";
 import { createRecruiterReplyHandler } from "./recruiter-reply-http.js";
 import { createLetterKeywordsHandler } from "./letter-keywords-http.js";
+import { startingEmailTheme } from "../../application/email-theme.js";
 import { createLetterKeywordService } from "../../application/letter-keywords.js";
 import { factLinesWithCertifications } from "../../domain/cv/cv-facts.js";
 import { normaliseCertifications } from "../../domain/cv/owner-certifications.js";
@@ -244,6 +245,7 @@ export function createLocalServer({
   systemCheck = null,
   insightsStore = null,
   relationshipMemory = null,
+  emailThemeDefault = null,
   answersStore = null,
   questionWriter = null,
   replyWriter = null,
@@ -502,7 +504,7 @@ export function createLocalServer({
   const handleSavedDelete=createSavedApplicationDeleteHandler({store:reviewStore,contactStore:recruiterContactStore,outreachRepository,sendJson,sendText});
   const handleOrganisationContacts=createOrganisationContactHandler({contactStore:recruiterContactStore,outreachRepository,getReview:id=>reviewStore.get(id),sendJson});
   const letterUpdates=outreachRepository?createUnsentLetterUpdateService({getReview:id=>reviewStore.get(id),repository:outreachRepository,draftUpdates:gmailDraftUpdatePort||createGmailDraftUpdatePort({linkTracker})}):null;
-  const handleApplications=createApplicationReviewHandler({outcomeFor:insightsStore?id=>{const o=currentOutcome(insightsStore.history(id));return o?{label:outcomeLabel(o.outcome),occurredOn:o.occurredOn}:null;}:null,store:reviewStore,renderReview:renderCompleteReview,sendJson,sendHtml,sendText,applicationPackExporter,letterUpdates,outputFolder:applicationOutputFolder});
+  const handleApplications=createApplicationReviewHandler({onThemeSaved:emailThemeDefault?id=>emailThemeDefault.record(id):null,outcomeFor:insightsStore?id=>{const o=currentOutcome(insightsStore.history(id));return o?{label:outcomeLabel(o.outcome),occurredOn:o.occurredOn}:null;}:null,store:reviewStore,renderReview:renderCompleteReview,sendJson,sendHtml,sendText,applicationPackExporter,letterUpdates,outputFolder:applicationOutputFolder});
   const handleSystemCheck=createSystemCheckHandler({runCheck:systemCheck,sendJson,sendHtml});
   // The owner's saved certifications (maintenance command), used by polishing and application answers.
   const savedCertifications=()=>{try{return normaliseCertifications(typeof ownerCertifications==='function'?ownerCertifications():[]);}catch{return [];}};
@@ -724,7 +726,8 @@ export function createLocalServer({
         polishingModel:newApplicationPolishingModel(POLISHING_MODELS),
         selectedCvRoleCode: prepared.recommendation?.bestCv?.role_code || '',
         cvSelectionMessage: '',
-        createdAt: Date.now()
+        createdAt: Date.now(),
+        ...(()=>{try{const t=startingEmailTheme(emailThemeDefault?.get());return t?{emailTheme:t}:{};}catch{return {};}})()
       });
       if(applicationIntelligence){try{await applicationIntelligence.capture(reviewId);}catch{console.warn('[APPLICATION_INTELLIGENCE] ASSESSMENT_NOT_RECORDED');}}
       // Research the organisation once for its first application, or reuse a recent copy. Never retried automatically.

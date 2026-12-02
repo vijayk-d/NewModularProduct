@@ -17,7 +17,8 @@ INSERT OR IGNORE INTO workflow_automation_meta VALUES('schema','1');
 CREATE TABLE IF NOT EXISTS organisation_research(organisation_key TEXT PRIMARY KEY,organisation_name TEXT NOT NULL,research_json TEXT NOT NULL,researched_at INTEGER NOT NULL,origin TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS automatic_research_calls(day TEXT PRIMARY KEY,calls INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS portal_exports(id INTEGER PRIMARY KEY AUTOINCREMENT,review_id TEXT NOT NULL,job_advert_link TEXT NOT NULL,exported_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS advertiser_relationships(advertiser_key TEXT PRIMARY KEY,advertiser_name TEXT NOT NULL,relationship TEXT NOT NULL,chosen_at INTEGER NOT NULL);`);
+CREATE TABLE IF NOT EXISTS advertiser_relationships(advertiser_key TEXT PRIMARY KEY,advertiser_name TEXT NOT NULL,relationship TEXT NOT NULL,chosen_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS owner_preferences(preference_key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at INTEGER NOT NULL);`);
   const day = () => new Date(clock()).toISOString().slice(0, 10);
   return {
     getResearch(key) {
@@ -35,6 +36,9 @@ CREATE TABLE IF NOT EXISTS advertiser_relationships(advertiser_key TEXT PRIMARY 
     portalExports() { return db.prepare('SELECT review_id AS reviewId,job_advert_link AS jobAdvertLink,exported_at AS exportedAt FROM portal_exports ORDER BY id').all().map(r => ({...r})); },
     // The relationship last used in a polish for this advertiser, to suggest it next time.
     relationshipChoice(key) { const r = db.prepare('SELECT advertiser_name,relationship,chosen_at FROM advertiser_relationships WHERE advertiser_key=?').get(String(key)); return r ? {name: r.advertiser_name, relationship: r.relationship, chosenAt: r.chosen_at} : null; },
+    // Small owner preferences, such as the email background new applications start with.
+    preference(key) { return db.prepare('SELECT value FROM owner_preferences WHERE preference_key=?').get(String(key))?.value ?? null; },
+    setPreference(key, value) { db.prepare('INSERT INTO owner_preferences VALUES(?,?,?) ON CONFLICT(preference_key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at').run(String(key), String(value), clock()); },
     recordRelationshipChoice(key, name, relationship) {
       db.prepare('INSERT INTO advertiser_relationships VALUES(?,?,?,?) ON CONFLICT(advertiser_key) DO UPDATE SET advertiser_name=excluded.advertiser_name,relationship=excluded.relationship,chosen_at=excluded.chosen_at')
         .run(String(key), String(name), String(relationship), clock());
