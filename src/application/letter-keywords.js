@@ -5,7 +5,7 @@
 // Matching, evidence and highlighting are free and local. The AI reading is one paid request per advert, saved, and a
 // failed reading is never retried automatically.
 import {createHash} from 'node:crypto';
-import {localAdvertRequirements, normaliseRequirements, textIndex, findRequirement, compileVariant, relatedFor} from '../domain/keywords/advert-requirements.js';
+import {localAdvertRequirements, normaliseRequirements, textIndex, findRequirement, findRequirementAnyOrder, compileVariant, relatedFor} from '../domain/keywords/advert-requirements.js';
 import {cvEvidenceLines} from '../domain/cv/cv-facts.js';
 
 export const PRIORITY_KEYWORD_LIMIT = 5;
@@ -19,7 +19,10 @@ const LETTER_FACING = c => c !== 'eligibility';
 export function keywordReport({requirements = [], letterText = '', evidence = [], source = 'local'}) {
   const letter = textIndex(letterText);
   const lines = (Array.isArray(evidence) ? evidence : []).filter(e => e && e.text).map(e => ({...e, index: textIndex(e.text)}));
-  const lineFor = r => lines.find(e => findRequirement(r, e.index)) || null;
+  // The advert's own wording first; otherwise a line holding all its key words in any order. Claims (certifications,
+  // sectors, eligibility, qualifications) still need the exact wording.
+  const lineFor = r => lines.find(e => findRequirement(r, e.index))
+    || (CLAIM.has(r.category) ? null : lines.find(e => findRequirementAnyOrder(r, e.index))) || null;
   const asEvidence = line => line ? {text: String(line.text), source: String(line.source || '')} : null;
   const terms = requirements.map(r => {
     const base = {term: r.term, category: r.category, priority: r.priority, aliases: r.aliases || [], ...(r.guessed ? {guessed: true} : {})};

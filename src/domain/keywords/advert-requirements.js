@@ -199,6 +199,23 @@ export function findRequirement(requirement, index) {
   }
   return null;
 }
+// Looser test for evidence only: one line holds every key word of the requirement, in any order ("manage delivery
+// risks" is backed by "delivered ... through structured RAID management, proactive risk mitigation"). Needs at least
+// two key words, so a single word ("Agile") or a short credential never matches this way; filler words are ignored.
+const MATCH_FILLER = new Set(['and', 'or', 'the', 'of', 'in', 'to', 'for', 'a', 'an', 'with', 'across', 'within', 'on', 'at', 'by',
+  'environment', 'environments', 'experience', 'practice', 'practices', 'initiative', 'initiatives'].map(w => stem(w)));
+export function findRequirementAnyOrder(requirement, index) {
+  const have = new Set(index.stems.map((s, i) => s + '|' + index.raw[i]));
+  const stems = new Set(index.stems);
+  for (const text of [requirement.term, ...(requirement.aliases || [])]) {
+    const v = compileVariant(text);
+    if (!v) continue;
+    const keys = v.stems.map((s, k) => ({s, exact: v.exact[k]})).filter(x => !MATCH_FILLER.has(x.s));
+    if (keys.length < 2) continue;
+    if (keys.every(x => x.exact ? have.has(x.s + '|' + x.exact) : stems.has(x.s))) return v;
+  }
+  return null;
+}
 // Every place in the text where the requirement appears, as [start, end) word positions.
 export function requirementSpans(requirement, index) {
   const spans = [];
