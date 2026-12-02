@@ -15,7 +15,7 @@ if(picker){
  }
  function advertPanel(advert,suggested,selected=[],saved=false){const panel=node('div');panel.dataset.scenarioAdvert='';panel.style.border='1px solid #ccd6e2';panel.style.padding='8px 12px';panel.style.margin='8px 0';
   const facts=[advert.role?'role: '+advert.role.label:'',advert.sectors?.length?'sector: '+advert.sectors.join(', '):'',advert.clearanceRequired?'security clearance asked for':''].filter(Boolean);
-  panel.append(node('p','Suggested for this advert'+(facts.length?' ('+facts.join(' · ')+')':'')+': '+(suggested.length?'the best-matching scenario from each of up to '+suggested.length+' employer(s), best match first. Review the reasons, change the ticks, then save or polish. Suggestions are a local guide, not proof.':'no scenario matches this advert yet.')));
+  panel.append(node('p','Suggested for this advert'+(facts.length?' ('+facts.join(' · ')+')':'')+': '+(suggested.length?suggested.length+' closest match(es), from up to 4 employers and at most 2 from each, best match first. Review the reasons, change the ticks, then save or polish. Suggestions are a local guide, not proof.':'no scenario matches this advert yet.')));
   if(advert.uncovered?.length)panel.append(node('p','No ready evidence for: '+advert.uncovered.map(u=>u.label+(u.essential?' (essential)':'')).join(', ')+'. Add true evidence in the evidence library, or leave it out of the letter.'));
   // A saved selection is never replaced automatically; say so when it differs from the suggestion.
   const same=selected.length===suggested.length&&suggested.every(x=>selected.some(r=>r.scenarioId===x.scenarioId&&r.proof===x.proof));

@@ -125,7 +125,8 @@ export function attachReplyControls(doc = document, fetchImpl = fetch, clipboard
   const status = el(doc, 'p', {role: 'status', 'aria-live': 'polite', 'data-reply-status': ''});
   const step3 = el(doc, 'fieldset', {class: 'reply-step'}, [el(doc, 'legend', {text: '3. Draft'}), el(doc, 'div', {class: 'reply-actions'}, [estimate]), aiLine, status, result]);
 
-  const OPEN_KEY = 'jobapp.replyOpen';
+  // Remembered per application, so opening it for one reply does not open it on every new application.
+  const OPEN_KEY = 'jobapp.replyOpen.' + reviewId;
   try { panel.open = doc.defaultView?.localStorage?.getItem(OPEN_KEY) === 'true'; } catch {}
   panel.addEventListener('toggle', () => { try { doc.defaultView?.localStorage?.setItem(OPEN_KEY, String(panel.open)); } catch {} });
   panel.append(el(doc, 'summary', {}, [el(doc, 'h2', {id: 'recruiter-reply-title', text: 'Reply assistant'})]), intro, patternsLine, step1, step2, step3);

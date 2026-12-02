@@ -17,6 +17,8 @@ test('record an outcome with a date and note, see it on the saved list, and remo
   await page.goto(app.url + '/applications/r1');
   const section = page.locator('#application-outcome');
   await expect(section.getByRole('heading', {name: 'Outcome'})).toBeVisible();
+  await expect(section.locator('details[data-outcome-panel]')).not.toHaveAttribute('open', '');
+  await section.getByRole('heading', {name: 'Outcome'}).click();
   await expect(section.locator('[data-outcome-current]')).toHaveText('No outcome recorded yet.');
   await section.getByLabel('Outcome', {exact: true}).selectOption('interview');
   await section.getByLabel('Date').fill('2026-11-17');
@@ -27,6 +29,7 @@ test('record an outcome with a date and note, see it on the saved list, and remo
   await page.goto(app.url + '/applications');
   await expect(page.locator('[data-outcome-cell]').first()).toHaveText('Interview (2026-11-17)');
   await page.goto(app.url + '/applications/r1');
+  await expect(page.locator('#application-outcome details[data-outcome-panel]')).toHaveAttribute('open', '');
   const remove = page.locator('#application-outcome').getByRole('button', {name: 'Remove'});
   await remove.click();
   await expect(page.locator('#application-outcome').getByRole('button', {name: 'Click again to remove'})).toBeVisible();
@@ -44,6 +47,7 @@ test('email opens are read from tracker alerts in Gmail and shown per contact on
   try {
     await page.goto('http://127.0.0.1:' + server.address().port + '/applications/r1');
     const section = page.locator('#application-outcome');
+    await section.getByRole('heading', {name: 'Outcome'}).click();
     await expect(section.locator('[data-email-opens]')).toHaveText('Not checked yet.');
     expect(reads.length).toBe(0);
     await section.getByRole('button', {name: 'Check email opens (read-only)'}).click();
@@ -73,6 +77,7 @@ test('link clicks are read from the link tracker and shown per contact, leaving 
   try {
     await page.goto('http://127.0.0.1:' + server.address().port + '/applications/r1');
     const section = page.locator('#application-outcome');
+    await section.getByRole('heading', {name: 'Outcome'}).click();
     await expect(section.locator('[data-link-clicks]')).toHaveText('Not checked yet.');
     expect(reads.length).toBe(0);
     await section.getByRole('button', {name: 'Check link clicks (read-only)'}).click();
@@ -104,6 +109,7 @@ test('someone who asks not to be tracked is added under Not counted, their click
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   try {
     await page.goto('http://127.0.0.1:' + server.address().port + '/applications/r1');
+    await page.locator('#application-outcome').getByRole('heading', {name: 'Outcome'}).click();
     const box = page.locator('#application-outcome .link-clicks');
     await box.getByRole('button', {name: 'Check link clicks (read-only)'}).click();
     await expect(box.locator('[data-link-clicks]')).toContainText('advert once');
