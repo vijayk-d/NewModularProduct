@@ -20,7 +20,10 @@ export function attachOutcomeControls(doc = document, fetchImpl = fetch) {
   const record = el(doc, 'button', {type: 'button', text: 'Record outcome'});
   const message = el(doc, 'p', {role: 'status', 'aria-live': 'polite', 'data-outcome-message': ''});
   const list = el(doc, 'ul', {'data-outcome-history': ''});
-  section.append(el(doc, 'h2', {id: 'application-outcome-title', text: 'Outcome'}),
+  // Collapsed for a new application (nothing recorded yet); open once there is an outcome to show.
+  const panel = el(doc, 'details', {class: 'questions-panel', 'data-outcome-panel': ''});
+  section.append(panel);
+  panel.append(el(doc, 'summary', {}, [el(doc, 'h2', {id: 'application-outcome-title', text: 'Outcome'})]),
     el(doc, 'p', {class: 'outcome-note', text: 'What happened after you applied. Recorded only here, on this PC, to show what works over time; nothing is sent.'}), current,
     el(doc, 'div', {class: 'outcome-form'}, [
       el(doc, 'label', {for: select.id, text: 'Outcome'}), select,
@@ -41,6 +44,7 @@ export function attachOutcomeControls(doc = document, fetchImpl = fetch) {
     if (!select.options.length) for (const o of state.options) select.append(el(doc, 'option', {value: o.id, text: o.label}));
     current.textContent = state.current ? `Current outcome: ${state.current.label}, ${shortDate(state.current.occurredOn)}.` : 'No outcome recorded yet.';
     section.dataset.outcome = state.current?.outcome || '';
+    if (state.history.length) panel.open = true;
     list.replaceChildren();
     for (const e of [...state.history].reverse()) {
       const remove = el(doc, 'button', {type: 'button', class: 'outcome-remove', text: 'Remove'});
@@ -68,7 +72,7 @@ export function attachOutcomeControls(doc = document, fetchImpl = fetch) {
   const checkOpens = el(doc, 'button', {type: 'button', text: 'Check email opens (read-only)', hidden: ''});
   const opensBox = el(doc, 'div', {class: 'email-opens', hidden: ''}, [el(doc, 'h3', {text: 'Email opens'}), opensLine, opensList,
     el(doc, 'p', {class: 'outcome-note', text: 'From the alerts and daily reports Mailsuite sends to your Gmail. Mailsuite tracks only emails you send one at a time from Gmail, not this app’s bulk sends. A hint, not proof: images can be blocked or pre-loaded, and a forward shows only as an open somewhere new.'}), checkOpens]);
-  section.append(opensBox);
+  panel.append(opensBox);
   const times = n => n === 1 ? 'once' : n + ' times';
   function renderOpens(o, fresh = false) {
     opensBox.hidden = false; checkOpens.hidden = !o.available;
@@ -94,7 +98,7 @@ export function attachOutcomeControls(doc = document, fetchImpl = fetch) {
   const checkClicks = el(doc, 'button', {type: 'button', text: 'Check link clicks (read-only)', hidden: ''});
   const clicksBox = el(doc, 'div', {class: 'link-clicks', hidden: ''}, [el(doc, 'h3', {text: 'Link clicks'}), clicksLine, clicksList,
     el(doc, 'p', {class: 'outcome-note', text: 'Clicks on the LinkedIn advert and profile links in emails this app sent. Email security scanners and clicks within a minute of sending are left out. A hint, not proof: a forwarded email counts too.'}), checkClicks]);
-  section.append(clicksBox);
+  panel.append(clicksBox);
   function renderClicks(c, fresh = false) {
     const noClicks = !c.available && !c.review && !c.checkedAt;
     clicksLine.hidden = noClicks; clicksList.hidden = noClicks;

@@ -36,7 +36,7 @@ const orgKey = name => String(name || '').toLowerCase().replace(/[^a-z0-9 ]+/g, 
 
 // choices: [{key, organisation, approvedWording, themes (owner tags), sectors (ids)}]. Your tags decide a scenario's themes;
 // only an untagged scenario falls back to themes suggested by its wording. Advert themes come from each requirement's own words. Returns a score, reasons and a
-// suggested flag per choice (at most max, one per organisation), plus what the advert asks for that no choice covers.
+// suggested flag per choice (up to max employers, at most two scenarios each), plus what the advert asks for that no choice covers.
 // Closeness to the advert, relative to the best scenario for it, so the ranking reads at a glance.
 export function closenessLabel(score, top) {
   if (!(score > 0) || !(top > 0)) return 'Not a match';
@@ -83,6 +83,20 @@ export function matchEvidenceToAdvert({choices = [], jobDescriptionText = '', jo
     picked.add(s.key); orgs.add(s.org); s.reasons.push('Next best match, added so you have ' + max + ' employers to choose from');
   }
   const top = order[0]?.score || 0;
+  // A letter combines up to two scenarios per employer, so a second one that is Extremely or Very close is suggested too,
+  // and the list is made up to at least max scenarios from the next best, never more than max employers.
+  const PER_EMPLOYER = 2, perOrg = new Map();
+  for (const s of order) if (picked.has(s.key)) perOrg.set(s.org, (perOrg.get(s.org) || 0) + 1);
+  const add = (s, reason) => { picked.add(s.key); orgs.add(s.org); perOrg.set(s.org, (perOrg.get(s.org) || 0) + 1); s.reasons.push(reason); };
+  for (const s of order) {
+    if (picked.has(s.key) || !s.org || !orgs.has(s.org) || (perOrg.get(s.org) || 0) >= PER_EMPLOYER || !(s.score >= 0.6 * top && s.score > 0)) continue;
+    add(s, 'Also ' + closenessLabel(s.score, top).toLowerCase() + '; the letter combines up to two scenarios per employer');
+  }
+  for (const s of order) {
+    if (picked.size >= max) break;
+    if (picked.has(s.key) || s.score <= 0 || !s.org || (perOrg.get(s.org) || 0) >= PER_EMPLOYER || (!orgs.has(s.org) && orgs.size >= max)) continue;
+    add(s, 'Next best match, added so you have at least ' + max + ' to choose from');
+  }
   const covered = new Set(scored.flatMap(s => s.themes));
   return {
     available: true,

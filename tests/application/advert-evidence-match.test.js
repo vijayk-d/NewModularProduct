@@ -43,19 +43,28 @@ test('suggests the best match per employer, explains why, and lists what nothing
   assert.ok(r.ranked[0].reasons.includes('Public-sector work, and the advert asks for security clearance'));
   const suggested = r.ranked.filter(x => x.suggested).map(x => x.key);
   assert.ok(suggested.includes('public') && suggested.includes('portfolio'));
-  assert.ok(!suggested.includes('portfolio-2'), 'one scenario per employer');
-  assert.ok(suggested.length <= 4);
+  assert.ok(suggested.includes('portfolio-2'), 'a second very close scenario from the same employer is suggested too');
+  assert.match(r.ranked.find(x => x.key === 'portfolio-2').reasons.join(' '), /Also very close; the letter combines up to two scenarios per employer/);
   assert.match(r.ranked.find(x => x.key === 'ai').reasons.join(' '), /does not ask for AI/);
   assert.ok(!r.ranked.find(x => x.key === 'tagged').reasons.join(' ').includes('Supplier'), 'your tags override themes suggested by words such as consultants');
   assert.ok(r.uncovered.some(u => u.label === 'Supplier and contract management'));
-  assert.equal(suggested.length, 4, 'four employers are suggested even when only two match the advert directly');
+  assert.ok(suggested.length >= 4, 'at least four are suggested even when only two employers match the advert directly');
   assert.ok(!suggested.includes('coach'), 'a scenario with no match at all is never suggested');
   const more = matchEvidenceToAdvert({choices: [...choices, c('retail', 'Retail Co', 'I planned releases and managed RAID for live services.')], jobDescriptionText: ADVERT, jobTitle: 'IT Delivery Manager'});
   assert.ok(!more.ranked.find(x => x.key === 'tagged').suggested, 'a scenario with no direct match is added only when fewer than four employers match');
-  assert.equal(more.ranked.filter(x => x.suggested).length, 4);
+  assert.deepEqual(more.ranked.filter(x => x.suggested).map(x => x.key).sort(), ['ai', 'portfolio', 'portfolio-2', 'public', 'retail']);
   const topUp = r.ranked.find(x => x.suggested && x.reasons.some(y => /^Next best match/.test(y)));
   assert.ok(topUp && !['public', 'portfolio'].includes(topUp.key));
   assert.equal(r.ranked[0].closeness, 'Extremely close');
+});
+
+test('never more than two scenarios from one employer, and never more than four employers', () => {
+  const many = [1, 2, 3].map(i => c('bank-' + i, 'Example Bank', 'I delivered a £' + i + 'M portfolio through structured RAID management and budget control.', {sectors: ['banking']}))
+    .concat(['A', 'B', 'C', 'D', 'E'].map(x => c('org-' + x, 'Org ' + x, 'I managed RAID and project costs monthly.')));
+  const r = matchEvidenceToAdvert({choices: many, jobDescriptionText: ADVERT, jobTitle: 'IT Delivery Manager'});
+  const picked = r.ranked.filter(x => x.suggested).map(x => x.key);
+  assert.ok(picked.filter(k => k.startsWith('bank-')).length <= 2);
+  assert.ok(new Set(picked.map(k => k.startsWith('bank-') ? 'bank' : k)).size <= 4);
 });
 
 test('closeness reads the score against the best scenario for the advert', async () => {
