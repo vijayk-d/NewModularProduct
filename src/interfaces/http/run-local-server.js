@@ -238,6 +238,7 @@ const server = createLocalServer({
   evidenceDraftWriter:createEvidenceDraftWriter({apiKey:config.integrations.perplexity.apiKey,enabled:config.features.enableCoverLetterRefinement}),
   evidenceCvChoices:async()=>{const data=await cvInventoryRepository.load();return (data?.cv_inventory?.cvs||data?.cvs||[]).map(c=>({code:c.role_code,name:c.role_name||c.role_code}));},
   tailoredCvLatest:cvTailoringStore?id=>cvTailoringStore.latest(id):null,
+  emailThemeDefault:workflowAutomationStore?{get:()=>workflowAutomationStore.preference('emailTheme'),record:id=>workflowAutomationStore.setPreference('emailTheme',id)}:null,
   relationshipMemory:workflowAutomationStore?{get:key=>workflowAutomationStore.relationshipChoice(key),record:(key,name,relationship)=>workflowAutomationStore.recordRelationshipChoice(key,name,relationship)}:null,
   // Read-only System check page: data files, CV library and files, documents, services and this PC.
   systemCheck:()=>runSystemCheck(createSystemCheckProbes({stateDirectory:deployment.state,cvFolder:config.storage.cvFolder||'',outputFolder:process.env.APPLICATION_OUTPUT_FOLDER||'',outputForbidden:[projectRoot,deployment.state,config.storage.cvFolder,'D:\\NewModularProduct-Production'],cvTailoringService,
