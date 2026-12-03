@@ -13,10 +13,10 @@ const test = base.extend({app: async ({}, use) => {
   finally { server.closeAllConnections(); await new Promise(res => server.close(res)); }
 }});
 
-test('Keywords highlights at most five phrases, one per paragraph, never the job title or a lone ordinary word', async ({page, app}) => {
+test('Keywords highlights the first use of every requirement, with no limit, and leaves existing highlights alone', async ({page, app}) => {
   await page.goto(app.url + '/applications/r1');
   const result = await page.evaluate(async () => {
-    const {markKeywordPhrases, MAX_KEYWORD_HIGHLIGHTS} = await import('/letter-keyword-controls.js');
+    const {markKeywordPhrases} = await import('/letter-keyword-controls.js');
     const editor = document.createElement('div');
     editor.innerHTML = [
       '<p>The Senior Project Manager role appeals to me for clear governance and benefits realisation.</p>',
@@ -37,17 +37,16 @@ test('Keywords highlights at most five phrases, one per paragraph, never the job
       t('Jira', ['jira'], 'tool'), t('PRINCE2', ['prince2'], 'certification', 'desirable')]);
     const marks = [...editor.querySelectorAll('mark[data-highlight-origin]')];
     const perBlock = [...editor.querySelectorAll('p,li')].map(b => new Set([...b.querySelectorAll('mark')].map(m => m.dataset.highlightId || m.dataset.highlightQuote)).size);
-    return {max: MAX_KEYWORD_HIGHLIGHTS, marked, total: new Set(marks.map(m => m.dataset.highlightId || m.dataset.highlightQuote)).size, texts: marks.map(m => m.textContent), perBlock};
+    return {marked, total: new Set(marks.map(m => m.dataset.highlightId || m.dataset.highlightQuote)).size, texts: marks.map(m => m.textContent), perBlock};
   });
-  expect(result.max).toBe(5);
-  expect(result.total).toBeLessThanOrEqual(5);
-  expect(result.marked).toBe(4);
-  expect(result.perBlock.every(n => n <= 1)).toBe(true);
-  expect(result.texts.join(' | ')).not.toMatch(/Senior Project Manager/);
-  expect(result.texts).not.toContain('budget');
+  expect(result.marked).toBeGreaterThan(5);
+  expect(result.total).toBe(result.marked + 1);
+  expect(result.texts).toContain('consistent governance');
+  for (const words of [/RAID management/, /stakeholder engagement/, /release planning/, /Jira/, /PRINCE2/]) expect(result.texts.join(' | ')).toMatch(words);
+  expect(result.perBlock.every(n => n <= 2)).toBe(true);
 });
 
-test('a letter whose paragraphs are separated by line breaks gets one highlight per paragraph, not one in all', async ({page, app}) => {
+test('a letter whose paragraphs are separated by line breaks is highlighted throughout, not only in its first lines', async ({page, app}) => {
   await page.goto(app.url + '/applications/r1');
   const result = await page.evaluate(async () => {
     const {markKeywordPhrases} = await import('/letter-keyword-controls.js');
