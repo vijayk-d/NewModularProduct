@@ -8,6 +8,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
+export const DRAFT_DELETIONS_FILE = 'gmail-draft-deletions-v1.db';
 export function createOutreachRepository({ filePath }) {
   if (typeof filePath !== 'string' || !filePath.trim()) {
     throw new Error('An explicit outreach database path is required.');
@@ -31,6 +32,9 @@ export function createOutreachRepository({ filePath }) {
       UNIQUE(sending_account, message_id)
     );
   `);
+  // Draft deletions live in their own file beside outreach.db, so the outreach.db schema is unchanged (storage contract).
+  const deletionsPath = filePath === ':memory:' ? ':memory:' : path.join(path.dirname(filePath), DRAFT_DELETIONS_FILE);
+  db.exec(`ATTACH DATABASE '${deletionsPath.replaceAll("'", "''")}' AS draft_deletions`);
   const letterUpdates=createUnsentLetterUpdateStore(db);
  const sendLedger=createSendLedger(db,{additionalBlocker:item=>letterUpdates.isBlocked(item)});
   const draftLedger = createDraftAttemptLedger(db, (operation) => {
@@ -46,7 +50,7 @@ export function createOutreachRepository({ filePath }) {
         operation.status==='unknown'?'Draft outcome uncertain. Check Gmail before retrying.':
         operation.status==='failed'?'Draft creation failed; no automatic retry.':'Draft creation reserved; do not duplicate.'};
     db.prepare('UPDATE outreach_queue SET payload = ? WHERE id = ?').run(JSON.stringify(updated),operation.queueId);
-  },{releaseQueue:(operation,deletion)=>{
+  },{deletionTable:'draft_deletions.outreach_gmail_draft_deletions',releaseQueue:(operation,deletion)=>{
     // The Gmail draft is gone: the row goes back to new so it can be drafted again. Nothing was sent.
     const row=db.prepare('SELECT payload FROM outreach_queue WHERE id = ?').get(operation.queueId);
     if(!row)return;
