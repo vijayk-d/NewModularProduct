@@ -1,45 +1,41 @@
 # Automated application workflow (proposal)
 
-Status: proposal for review, not built. Written 2026-12-03.
+Status: agreed design, not built. Written 2026-12-03, updated the same day with Vijay's answers.
 
-Goal: one **Automate** button takes an imported advert from "Needs attention" through every step we do by hand for each
-application, and **stops before sending**. Sending stays a manual click on **Send emails**.
+Goal: one **Automate** button takes one imported advert from "Needs attention" through every step we do by hand for
+each application, and **stops before sending**. Sending stays a manual click on **Send emails**.
+
+## Decisions
+
+| Question | Decision |
+|---|---|
+| Pause to read the polished letter? | No. The run only pauses before sending. |
+| Who gets emails drafted? | The job poster and the organisation contacts. |
+| Polish scenarios? | No. Scenarios are ticked, not reworded (to explore later). |
+| Tailored CV? | Not automated. The run chooses the relevant existing CV and attaches it. |
+| How many adverts per run? | One. You choose the advert and press **Automate**. |
 
 ## Ground rules
 
 - **Never sends.** The run ends with Gmail drafts ready for review. Nothing is sent or scheduled automatically.
-- **No automatic retries.** If a step fails, the run stops at that step, says why, and leaves everything done so far
-  saved. You fix it or carry on by hand, then press **Continue automation** to resume from that step.
-- **Paid steps need your approval up front.** Before the run starts, it shows one estimate for all paid steps
-  (organisation research, letter polishing, scenario polishing, CV drafting). You approve that total once. Any step
-  whose real estimate is higher than the approved amount stops the run instead of spending more.
-- **Evidence-led.** Automation only selects and orders your own evidence (scenarios, achievements, CV lines). It never
-  invents employers, metrics, sectors or clearance claims, and it never rewrites scenario wording in the library.
+- **No automatic retries of external operations.** If research, the domain lookup, polishing or a Gmail draft fails,
+  the run stops at that step, says why, and keeps everything done so far. You fix it or carry on by hand, then press
+  **Continue automation** to resume from that step.
+- **One cost approval.** Before the run starts, it shows one estimate for the paid steps (organisation research and
+  letter polishing). You approve it once. If a step's real estimate is higher than the approved amount, the run stops
+  instead of spending more.
+- **Evidence-led.** Automation only selects and orders your own evidence. It never invents employers, metrics, sectors
+  or clearance claims, and it never changes scenario wording in the library.
 - **You can stop at any time.** A **Stop** button ends the run after the current step. Nothing done is undone.
 - **Visible progress.** A step list on the page shows each step as waiting, running, done, skipped or stopped, with the
   reason.
-
-## Before the run: choices you make once
-
-These are remembered and used for every automated run until you change them.
-
-| Setting | Default |
-|---|---|
-| Role codes to tick when the advert does not suggest any | Your last choice |
-| CV for evidence and attachment | The best-ranked CV among the ticked role codes |
-| Import/link explicit job poster(s) as unverified contacts | On |
-| Polish the cover letter with AI | On (paid; uses your polishing model) |
-| Polish selected scenarios | Off (paid) |
-| Build a tailored CV | On, with Make PDF |
-| Queue organisation contacts as well as the job poster | Off |
-| Spending limit for one run | Set per run on the approval screen |
 
 ## The workflow
 
 ### Stage 1. Choose the advert (manual)
 
 1. Open the dashboard and choose **Needs attention**.
-2. Choose an imported advert (the first selection).
+2. Choose one imported advert.
 3. Press **Automate**. The run starts here.
 
 ### Stage 2. Prepare the application form (automatic, free)
@@ -48,55 +44,83 @@ These are remembered and used for every automated run until you change them.
    poster.
 5. **Repeat check:** if the advert looks like a role you saved before (same company, title or advert text, same
    location), the run **stops** and shows the earlier application. You choose **Continue anyway** or **Cancel**.
-6. Tick the relevant **role codes**: those the ATS comparison ranks as a match for the advert, otherwise your saved
-   default.
-7. Choose the relevant **CV for evidence and attachment**: the best-ranked CV among the ticked role codes.
+6. Tick the relevant **role codes**: those the ATS comparison ranks as a match for the advert, otherwise your last
+   choice.
+7. Choose the relevant **CV for evidence and attachment**: the best-ranked existing CV among the ticked role codes. No
+   CV is tailored or rebuilt.
 8. Tick **Import/link explicit job poster(s) as unverified contacts when generating**.
-9. Show the **cost approval** for the whole run (all paid steps, with the spending limit). The run continues only after
-   you approve. Cancelling here leaves nothing saved.
+9. Show the **cost approval** for the run. The run continues only after you approve. Cancelling here saves nothing.
 10. Press **Generate application**.
 
-### Stage 3. Research (automatic, paid)
+### Stage 3. Research and email domain (automatic, paid)
 
 11. When the application page loads, run **Organisation research** (organisation values, recent news, relationship).
-12. Find the **Email domain** for the organisation and save it.
-13. Refresh the **organisation contacts** and link the imported job poster as an unverified contact.
+12. Find the **Email domain** and save it. This must finish before stage 4: the contact bridge uses the saved domain
+    to build contact emails, and skips automatic import without it.
 
-### Stage 4. Evidence and cover letter (automatic, partly paid)
+### Stage 4. Organisation contacts from LinkedIn tabs (automatic, free)
 
-14. **Scenarios:** run **Find and rank evidence for this application**, then **Tick suggested only** (at least the top
-    four closest scenarios).
-15. If scenario polishing is on: **Polish wording (optional, paid)** for the ticked scenarios and use the polished
-    wording for this application only. The library keeps your original wording.
-16. **Polish cover letter** with the application's evidence, then **Use proposal as current draft**.
-17. Run the **letter quality check**: bullet length, repeated phrases, certification wording and closing. Any warning
-    is listed for your review at the end. Automation does not rewrite the letter to clear warnings.
-18. Run **Keywords**: highlight the requirements the letter covers and list the essential requirements it misses.
-    Missing essentials are listed for your review; they are not added automatically.
-19. Save the letter and subject.
+13. Make sure **Import contacts automatically from these tabs** is ticked.
+14. Open the LinkedIn search tabs: **Company People tab** first, then **LinkedIn people search** (Directors, Heads of
+    function, Talent and recruitment).
+15. The Tampermonkey contact bridge in each tab waits for the page's results to settle, reads that one page (no
+    scrolling, paging or clicking) and imports the clean contacts into the app automatically.
+16. The app waits up to about 2 minutes, checking its own contact list (a local check, not a LinkedIn request), until
+    the number of imported contacts stops changing.
+17. Refresh the **Organisation contacts** table and link the job poster.
 
-### Stage 5. Tailored CV (automatic, paid draft)
+#### Verified: how the contact tabs behave today
 
-20. **Draft tailored CV** from the chosen CV, ranked against the advert.
-21. **Check ATS match (free)**.
-22. **Build tailored CV (DOCX)**, then **Make PDF**.
-23. Set the tailored CV as the **CV attached to recruiter emails**.
+Checked against `src/interfaces/http/review-page.js` (`openSearchTabsStep`) and
+`tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.8.0-dual-port.user.js`.
+
+- **The bridge registers tabs on the button click.** It listens for a click on the app's search-tab button and
+  remembers those LinkedIn addresses for **3 minutes**, so only tabs the app opened import automatically. An automated
+  click on the same button registers them in the same way.
+- **The domain comes from the app.** The bridge copies the domain saved on the application. With no saved domain, it
+  skips automatic import, which is why step 12 must come first.
+- **Pop-up blocker.** A browser allows a new tab only from a real click. Today, when tabs are blocked, the button opens
+  what it can and asks you to click again. For an automated run, **allow pop-ups for 127.0.0.1:3100** (and :3000 for
+  development) in the browser once. Otherwise the run stops at step 14 and asks you to click **Open tabs**, and the
+  rest then continues.
+- **Timing.** The bridge waits up to 25 seconds of the tab being visible, or stops sooner once the contact count is
+  the same twice in a row. Background tabs can be slow, because browsers slow down hidden tabs, so 60 seconds or more
+  is normal. That is why step 16 waits on the app's contact count rather than a fixed time.
+- **Tampermonkey must be installed and on.** If no contacts arrive within the wait, the run does not retry. It
+  continues with the job poster only and lists "No organisation contacts imported" for your review.
+- **LinkedIn use stays light.** The bridge reads one page per tab, at most 12 tabs per click, and only when you are
+  signed in to LinkedIn in that browser.
+
+### Stage 5. Evidence and cover letter (automatic, partly paid)
+
+18. **Scenarios:** run **Find and rank evidence for this application**, then **Tick suggested only** (at least the top
+    four closest scenarios). Scenarios are not polished.
+19. **Polish cover letter** with the application's evidence, then **Use proposal as current draft**. No pause for
+    reading.
+20. Run the **letter quality check**: bullet length, repeated phrases, certification wording and closing. Warnings are
+    listed for review at the end. Automation does not rewrite the letter to clear them.
+21. Run **Keywords**: highlight the requirements the letter covers and list the essential requirements it misses.
+    Missing essentials are listed for review, not added automatically.
+22. Save the letter and subject.
 
 ### Stage 6. Outreach (automatic, free, no sending)
 
-24. **Queue selected linked contacts**: the job poster, plus organisation contacts if that setting is on.
-25. **Draft selected eligible recipients**: create Gmail drafts with the letter, subject, email background and tailored
-    CV attached.
-26. Show the **Approved Gmail draft preview** for each recipient.
+23. Set the chosen CV (step 7) as the **CV attached to recruiter emails**.
+24. **Queue selected linked contacts**: the job poster.
+25. **Queue organisation contacts**: the imported organisation contacts that have an email address.
+26. **Draft selected eligible recipients**: create Gmail drafts with the letter, subject, email background and CV
+    attached.
+27. Show the **Approved Gmail draft preview** for each recipient.
 
 ### Stage 7. Pause for you (manual)
 
-27. The run **stops** with a summary:
+28. The run **stops** with a summary:
     - what was done and what it cost, against the approved estimate;
-    - warnings to review (letter quality, missing essential keywords, unverified contacts, a possible repeat);
+    - warnings to review (letter quality, missing essential keywords, unverified contacts, no organisation contacts
+      imported, a possible repeat);
     - the drafts ready to send.
-28. You review the drafts and click **Send emails** yourself (or **Schedule**). Automation never does this step.
-29. Optional afterwards: **Save pack to folder** and record the **Outcome** when you hear back.
+29. You review the drafts and click **Send emails** yourself (or **Schedule**). Automation never does this step.
+30. Optional afterwards: **Save pack to folder**, and record the **Outcome** when you hear back.
 
 ## When the run stops early
 
@@ -104,28 +128,20 @@ These are remembered and used for every automated run until you change them.
 |---|---|
 | Possible repeat application | Stops at step 5; you continue or cancel |
 | You decline the cost approval | Stops at step 9; nothing saved |
-| An estimate is above the spending limit | Stops before that step; nothing spent on it |
-| Organisation research or domain lookup fails | Stops; the application is saved; carry on by hand or press **Continue automation** |
-| No email domain or no contact found | Stops at Stage 6; add a contact by hand, then continue |
+| An estimate is above the approved amount | Stops before that step; nothing spent on it |
+| Organisation research fails | Stops; the application is saved; carry on by hand or press **Continue automation** |
+| No email domain found | Stops at step 12; enter the domain by hand, then continue |
+| The browser blocks the LinkedIn tabs | Stops at step 14; click **Open tabs**, then the run continues |
+| No contacts arrive from the tabs | Continues with the job poster only; listed for review |
 | Polishing fails | Stops; the unpolished draft stays as the current letter |
-| CV build or PDF fails | Stops; the original CV can still be attached by hand |
-| Gmail draft fails | Stops; nothing is sent; use **Retry draft** by hand |
+| A Gmail draft fails | Stops; nothing is sent; use **Retry draft** by hand |
 | The page is closed or the app restarts | The run ends; completed steps stay saved; **Continue automation** resumes |
-
-## Open questions for you
-
-1. Should the run pause for you to read the polished letter before building the CV and drafting emails, or only at
-   the end?
-2. Organisation contacts: queue the job poster only, or always also the top organisation contacts?
-3. Scenario polishing: off by default (to keep cost down), or on?
-4. If several adverts are selected in "Needs attention", should Automate run them one after another, each stopping
-   before sending?
 
 ## Build outline (for later)
 
 - A local run planner (application layer) that runs the existing services in this order and records each step's
-  state. It does not use new paid services or new Gmail actions.
-- A progress panel on the application page with **Stop** and **Continue automation** buttons.
-- Remembered settings stored in the existing owner preferences table.
-- Tests with fake adapters for each stop rule, and a Playwright spec that runs the whole flow up to the pause before
-  **Send emails**.
+  state. It adds no new paid services and no new Gmail actions.
+- A progress panel on the application page with **Stop** and **Continue automation**.
+- The run's choices (role codes, CV) stored in the existing owner preferences table.
+- Tests with fake adapters for each stop rule, a fake contact bridge for stage 4, and a Playwright spec that runs the
+  whole flow up to the pause before **Send emails**.
