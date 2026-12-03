@@ -15,6 +15,15 @@ export const REPLY_STATUSES = Object.freeze({
   'not-yet': 'I have not applied online yet; ask how they prefer to receive it',
   none: 'Not part of this reply (do not mention the online application)'
 });
+// What the email is for. Only a reply needs their message; the others are your own follow-ups, with your details in ownerNote.
+export const REPLY_PURPOSES = Object.freeze({
+  reply: 'Reply to their message',
+  'interview-thanks': 'Thank you after an interview',
+  'interview-follow-up': 'Follow up after an interview (no decision yet)',
+  'application-follow-up': 'Follow up on my application (no reply yet)',
+  'feedback-request': 'Ask for feedback after a rejection',
+  'keep-in-touch': 'Keep in touch for future roles'
+});
 const OFF = 'Writing replies with AI is off. It uses the same setting as letter polishing: ENABLE_COVER_LETTER_REFINEMENT=true and PERPLEXITY_API_KEY in .env, then restart.';
 const fail = (message, statusCode = 400, code = 'REPLY_BLOCKED') => { throw Object.assign(new Error(message), {statusCode, code}); };
 const sha = v => createHash('sha256').update(v).digest('hex');
@@ -39,9 +48,13 @@ export function respondentAddresses(value) {
 }
 
 export function validateReplyRequest(body = {}) {
-  const status = String(body.applicationStatus || '');
+  const purpose = String(body.purpose || 'reply');
+  if (!REPLY_PURPOSES[purpose]) fail('Choose what this email is for.');
+  const isReply = purpose === 'reply';
+  // A follow-up does not answer an online-application question unless you choose one.
+  const status = String(body.applicationStatus || (isReply ? '' : 'none'));
   if (!REPLY_STATUSES[status]) fail('Choose where your online application stands.');
-  return {theirMessage: text(body.theirMessage, 8000, 'Their message', {required: true, min: 20}), applicationStatus: status,
+  return {purpose, theirMessage: text(body.theirMessage, 8000, isReply ? 'Their message' : 'Their last message', {required: isReply, min: isReply ? 20 : 0}), applicationStatus: status,
     recipientName: text(body.recipientName, 80, 'Their name'), ownerNote: text(body.ownerNote, 2000, 'Your own message'), topics: replyTopics(body.topics)};
 }
 
@@ -102,7 +115,7 @@ export function createRecruiterReplyService({reviews, evidence = async () => [],
   async function target(reviewId, body) {
     if (!writer || typeof writer.buildRequest !== 'function') fail(OFF, 503, 'REPLY_DISABLED');
     const r = review(reviewId), v = validateReplyRequest(body), ev = await evidence(reviewId), form = r.formData || {};
-    const request = {...v, applicationStatusText: REPLY_STATUSES[v.applicationStatus], topics: v.topics.map(t => ({topic: topicById(t.id).label, yourAnswer: t.answer})), candidateName: String(candidateName || ''),
+    const request = {...v, purposeText: REPLY_PURPOSES[v.purpose], applicationStatusText: REPLY_STATUSES[v.applicationStatus], topics: v.topics.map(t => ({topic: topicById(t.id).label, yourAnswer: t.answer})), candidateName: String(candidateName || ''),
       jobTitle: String(form.jobTitle || ''), organisationName: String(form.organisationName || ''), evidence: ev.slice(0, 40)};
     const model = normalizePolishingModel(body.model || r.polishingModel || DEFAULT_POLISHING_MODEL);
     const apiBody = writer.buildRequest(request, model);
@@ -115,7 +128,7 @@ export function createRecruiterReplyService({reviews, evidence = async () => [],
       const sent = sends(reviewId), {addresses} = contacts(reviewId, sent);
       let patterns = {total: 0, topics: []};
       try { patterns = responsePatterns(replyStore?.allTexts ? replyStore.allTexts() : []); } catch {}
-      return {topics: RESPONSE_TOPICS.map(t => ({id: t.id, label: t.label, answer: t.answer})), patterns, evidenceCount: ev.length, aiAvailable: Boolean(writer?.available), statuses: REPLY_STATUSES, gmailReadAvailable: Boolean(replyReader), gmailDraftAvailable: Boolean(draftWriter && replyStore), savedReplies: replyStore ? replyStore.list(reviewId) : [], sentCount: sent.length, contactCount: addresses.length, contactAddresses: addresses};
+      return {purposes: REPLY_PURPOSES, topics: RESPONSE_TOPICS.map(t => ({id: t.id, label: t.label, answer: t.answer})), patterns, evidenceCount: ev.length, aiAvailable: Boolean(writer?.available), statuses: REPLY_STATUSES, gmailReadAvailable: Boolean(replyReader), gmailDraftAvailable: Boolean(draftWriter && replyStore), savedReplies: replyStore ? replyStore.list(reviewId) : [], sentCount: sent.length, contactCount: addresses.length, contactAddresses: addresses};
     },
     // Free and local: what their message is about (salary, notice, a call...), so the page can tick those topics.
     topics(reviewId, body = {}) { review(reviewId); return {topics: detectTopics(String(body?.theirMessage ?? '').slice(0, 20000))}; },
@@ -195,7 +208,8 @@ export function createRecruiterReplyService({reviews, evidence = async () => [],
         if (!out.reply) fail('The reply service returned an empty reply, so nothing changed.', 502, 'REPLY_INVALID_RESPONSE');
         const check = checkAnswer({answer: out.reply, unit: 'words', limit: 1000, evidence: t.ev});
         // A pasted reply (not found in Gmail) updates the Outcome here; one found in Gmail already did when it was found.
-        const outcome = body.messageId ? null : recordReplyOutcome(reviewId, {message: t.request.theirMessage, from: t.request.recipientName});
+        // Only their own words can move the Outcome: never one of your follow-ups.
+        const outcome = body.messageId || t.request.purpose !== 'reply' || !t.request.theirMessage ? null : recordReplyOutcome(reviewId, {message: t.request.theirMessage, from: t.request.recipientName});
         return {reply: out.reply, notes: out.notes, model: out.model, unsupportedFigures: check.unsupportedFigures || [], outcome};
       } finally { writing = false; }
     }

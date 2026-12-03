@@ -106,3 +106,21 @@ test('a reply found in Gmail updates the Outcome section straight away', async (
   await expect(page.locator('[data-outcome-current]')).toContainText('Current outcome: Recruiter replied');
   await expect(page.locator('[data-outcome-history]')).toContainText('Reply assistant: Sam Recruiter replied (Asked you to apply online)');
 });
+
+test('a follow-up after an interview needs no message from them and is written once after the estimate', async ({page, app}) => {
+  await page.goto(app.url + '/applications/r1');
+  const section = page.locator('#recruiter-reply');
+  await section.getByRole('heading', {name: 'Reply assistant'}).click();
+  await expect(section.locator('[data-reply-intro]')).toContainText('1 line');
+  await section.getByLabel('What is this email?').selectOption('interview-thanks');
+  await expect(section.locator('legend', {hasText: '1. Their last message (optional)'})).toBeVisible();
+  await expect(section.locator('[data-reply-topics]')).toBeHidden();
+  await expect(section.getByLabel('Your online application')).toHaveValue('none');
+  await section.getByLabel('Their first name (optional)').fill('Sam');
+  await section.getByLabel('Your own message (optional)').fill('Met Sam and Priya on Tuesday; we discussed PI planning.');
+  await section.getByRole('button', {name: 'Estimate: draft this email with AI'}).click();
+  await section.getByRole('button', {name: 'Write reply with AI (paid, one request)'}).click();
+  await expect(section.getByRole('textbox', {name: 'Suggested reply (editable)'})).not.toBeEmpty();
+  expect(app.calls.length).toBe(1);
+  expect([app.calls[0].purpose, app.calls[0].topics, app.calls[0].ownerNote]).toEqual(['interview-thanks', [], 'Met Sam and Priya on Tuesday; we discussed PI planning.']);
+});
