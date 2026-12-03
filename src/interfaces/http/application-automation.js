@@ -6,18 +6,29 @@ import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, continueRun, 
 export const RUN_KEY = 'jobapp.automation.run';
 const DEFAULT_LIMIT_KEY = 'jobapp.automation.limitUsd';
 
-export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(...a), wait = ms => new Promise(r => setTimeout(r, ms)), now = () => Date.now(), reload = () => doc.defaultView.location.reload()} = {}) {
+export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(...a), wait = ms => new Promise(r => setTimeout(r, ms)), now = () => Date.now()} = {}) {
   const store = doc.defaultView.localStorage;
   const read = () => { try { return JSON.parse(store.getItem(RUN_KEY) || 'null'); } catch { return null; } };
-  const write = run => { try { if (run) store.setItem(RUN_KEY, JSON.stringify(run)); else store.removeItem(RUN_KEY); } catch {} render(); return run; };
+  const write = run => { if (run) run = {...run, updatedAt: now()}; try { if (run) store.setItem(RUN_KEY, JSON.stringify(run)); else store.removeItem(RUN_KEY); } catch {} render(); return run; };
   const $ = s => doc.querySelector(s);
   const reviewId = () => $('input[name="reviewId"]')?.value || '';
   const form = () => doc.getElementById('application-form');
   async function api(url, body) {
-    const r = await fetchImpl(url, body === undefined ? {cache: 'no-store'} : {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
+    const r = await withTimeout(fetchImpl(url, body === undefined ? {cache: 'no-store'} : {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)}), 90000, 'A local request took more than 90 seconds.');
     const d = await r.json(); if (!r.ok || d.ok === false) throw new Error(d.error || 'Local request failed.'); return d;
   }
-  async function until(test, ms, step = 500) { const end = now() + ms; while (now() < end) { const v = test(); if (v) return v; if (read()?.status !== 'running') return null; await wait(step); } return test(); }
+  // A promise that gives up after ms, so no step can hang the run silently.
+  function withTimeout(promise, ms, message) { let t; return Promise.race([promise, new Promise((_, reject) => { t = setTimeout(() => reject(new Error(message)), ms); })]).finally(() => clearTimeout(t)); }
+  // The editor counts as changed after other page features touch it; save first so leaving the page never waits on the
+  // browser's "Leave site?" question, which would freeze the run.
+  async function saveIfUnsaved() {
+    const b = [...doc.querySelectorAll('.application-save-bar button')].find(x => /^Save application$/i.test(x.textContent.trim()));
+    const status = () => b?.closest('.application-save-bar')?.querySelector('[role="status"]')?.textContent || '';
+    if (!b || !/Unsaved/.test(status())) return true;
+    b.click(); await wait(300);
+    return Boolean(await until(() => !b.disabled && !/Saving application|Unsaved|Local edits remain/.test(status()), 20000));
+  }
+  async function until(test, ms, step = 500) { const g = generation, end = now() + ms; while (now() < end) { const v = test(); if (v) return v; if (read()?.status !== 'running' || g !== generation) return null; await wait(step); } return test(); }
   const changed = el => el.dispatchEvent(new (doc.defaultView.Event)('change', {bubbles: true}));
 
   // ---- Progress panel: every step with its state, the reason for a stop, and Stop / Continue automation.
@@ -44,7 +55,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     const head = doc.createElement('strong'); head.textContent = run.status === 'finished' ? 'Automation finished: nothing has been sent' : run.status === 'stopped' ? 'Automation stopped' : 'Automation running';
     const message = doc.createElement('p'); message.dataset.automationMessage = ''; message.setAttribute('role', 'status'); message.style.margin = '4px 0';
     message.textContent = run.message || (run.status === 'running' ? 'Working on: ' + stepLabel(run.step) + '. You can stop after this step.' : '');
-    const cost = doc.createElement('p'); cost.style.margin = '4px 0'; cost.textContent = `Approved for paid steps: $${run.maxUsd.toFixed(2)} · estimated so far: $${run.spentUsd.toFixed(4)}`;
+    const cost = doc.createElement('p'); cost.style.margin = '4px 0'; cost.textContent = `Approved for paid steps: $${run.maxUsd.toFixed(2)} · estimated so far: $${run.spentUsd.toFixed(4)} · last update ${new Date(run.updatedAt || now()).toLocaleTimeString('en-GB')}`;
     const children = [head, message, list, cost];
     if (run.warnings.length) { const w = doc.createElement('ul'); w.dataset.automationWarnings = ''; for (const t of run.warnings) { const li = doc.createElement('li'); li.textContent = t; w.append(li); } children.push(doc.createTextNode('To review:'), w); }
     const actions = doc.createElement('div'); actions.style.display = 'flex'; actions.style.gap = '6px'; actions.style.flexWrap = 'wrap';
@@ -136,16 +147,19 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
         const blocked = buttons.some(b => b.dataset.openSearchTabsNext && b.dataset.openSearchTabsNext !== '0');
         if (blocked) return stop('The browser blocked some LinkedIn tabs. Click the tab buttons on this page to open the rest (or allow pop-ups for this site), then Continue automation.');
       }
-      const startedAt = now(), counts = [];
+      const startedAt = now(), counts = [], mine = generation;
       write({...read(), message: 'LinkedIn tabs are open. Waiting for the contact bridge to import contacts (up to 2 minutes)…'});
       for (;;) {
-        if (read()?.status !== 'running') return 'stopped';
+        if (read()?.status !== 'running' || generation !== mine) return 'stopped';
         try { const d = await api('/api/recruiter-contacts/linking?reviewId=' + encodeURIComponent(reviewId())); counts.push((d.linked || d.linkedContacts || []).length + (d.unlinked || d.unlinkedContacts || d.contacts || []).length); } catch { counts.push(counts.at(-1) || 0); }
         const s = contactsSettled(counts, startedAt, now());
         if (s.settled) {
           const total = counts.at(-1) || 0;
           const next = s.timedOut && !total ? skipStep(read(), 'contacts', 'No organisation contacts arrived from the LinkedIn tabs (is the Tampermonkey contact bridge on?). Only the job poster is used.', {now: now()}) : completeStep(read(), 'contacts', {now: now()});
-          write(next); reload(); return 'navigating';
+          write(next);
+          doc.querySelector('.refresh-imported-contacts-button')?.click();
+          await wait(1500);
+          return 'next';
         }
         await wait(5000);
       }
@@ -154,6 +168,8 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       const only = await until(() => [...doc.querySelectorAll('[data-scenario-picker] button')].find(b => b.textContent.trim() === 'Tick suggested only'), 20000);
       if (!only) return skip(run, 'scenarios', 'No suggested scenarios for this advert; the letter uses your CV evidence.');
       only.click();
+      const settled = await until(() => (only.closest('form')?.dataset.scenarioSelectionState || 'ready') !== 'loading', 20000);
+      if (!settled) return stop('The scenario selection is still loading. Wait a moment, then Continue automation.');
       return done(read(), 'scenarios');
     },
     async polish(run) {
@@ -166,6 +182,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       const model = (est.models || []).find(m => m.id === chosen) || (est.models || []).find(m => m.id === select?.value);
       const allowed = costAllowed(read(), model?.estimatedTokenCostUsd);
       if (!allowed.ok) return stop(allowed.reason + ' Polish by hand, or raise the amount with a new run.');
+      if (!(await saveIfUnsaved())) return stop('The letter has unsaved changes that did not save. Save the application, then Continue automation.');
       const button = f.querySelector('button[type="submit"]');
       write(completeStep(read(), 'polish', {now: now(), spentUsd: model.estimatedTokenCostUsd}));
       write({...read(), message: 'Polishing with ' + (model.label || model.id) + '. This can take up to a minute; the page will reload.'});
@@ -175,6 +192,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     async apply(run) {
       const f = await until(() => doc.getElementById('apply-refinement-form'), 5000);
       if (!f) return stop($('[data-rejected-quality-proposal]') ? 'The polished letter was over the length limit and was not applied. Review it on this page, then Continue automation.' : 'Polishing did not return a proposal to use. Check the message on this page, then Continue automation.');
+      if (!(await saveIfUnsaved())) return stop('The letter has unsaved changes that did not save. Save the application, then Continue automation.');
       write(completeStep(read(), 'apply', {now: now()}));
       f.requestSubmit(f.querySelector('button[type="submit"]'));
       return 'navigating';
@@ -233,21 +251,24 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
   const done = (run, id, options = {}) => { write(completeStep(read(), id, {now: now(), ...options})); return 'next'; };
   const skip = (run, id, reason) => { write(skipStep(read(), id, reason, {now: now()})); return 'next'; };
 
-  let running = false;
+  // Each go() has its own generation; Continue automation starts a new one and any older loop ends at its next check.
+  let generation = 0;
+  const STEP_LIMIT_MS = {prepare: 120000, contacts: 180000, keywords: 120000, draft: 300000};
   async function go() {
-    if (running) return; running = true;
-    try {
+    const mine = ++generation;
+    {
       for (;;) {
         const run = read();
-        if (!isLive(run, now()) || run.status !== 'running') break;
+        if (mine !== generation || !isLive(run, now()) || run.status !== 'running') break;
         if (run.reviewId && reviewId() && run.reviewId !== reviewId()) break; // another application's page: leave it alone
         const step = steps[run.step]; if (!step) break;
         write({...run, message: ''});
         let outcome;
-        try { outcome = await step(run); } catch (e) { outcome = stop(e.message + ' Nothing was retried; Continue automation tries this step once more when you are ready.'); }
+        try { outcome = await withTimeout(step(run), STEP_LIMIT_MS[run.step] || 60000, 'This step took longer than expected.'); }
+        catch (e) { outcome = mine === generation ? stop(e.message + ' Nothing was retried; Continue automation tries this step once more when you are ready.') : 'stopped'; }
         if (outcome !== 'next') break;
       }
-    } finally { running = false; }
+    }
   }
 
   return {attachStart, render, go, read, write, steps};

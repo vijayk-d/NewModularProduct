@@ -68,3 +68,30 @@ test('a possible repeat stops the run until you choose to continue', async ({pag
   await expect(panel.locator('[data-automation-message]')).toHaveText(/looks like a role you saved before/, {timeout: 15000});
   await expect(panel.locator('[data-automation-step="repeat"]')).toHaveAttribute('data-state', 'stopped');
 });
+
+test('after contacts the run carries on in place, even when the letter has unsaved changes, with no Leave site question', async ({page, app}) => {
+  test.setTimeout(90000);
+  const dialogs = [];
+  page.on('dialog', d => { dialogs.push(d.type()); d.dismiss(); });
+  await page.route('**/api/recruiter-contacts/linking**', route => route.fulfill({json: {ok: true, linked: [{id: 1}], unlinked: []}}));
+  await seed(page, run('contacts', {maxUsd: 0, acknowledged: 'contacts', done: ['prepare', 'generate', 'repeat']}));
+  await page.goto(app.url + '/applications/r1');
+  // Another page feature touching the letter makes it count as unsaved, as it did in the live run.
+  await page.locator('#cover-letter-draft').evaluate(e => e.append(' '));
+  const panel = page.locator('#automation-panel');
+  await expect(panel.locator('[data-automation-step="scenarios"]')).toHaveAttribute('data-state', 'done', {timeout: 60000});
+  await expect(panel.locator('[data-automation-message]')).toHaveText(/above what is left of your approved \$0\.00/, {timeout: 30000});
+  await expect(panel).toContainText('last update');
+  expect(dialogs).toEqual([]);
+});
+
+test('Continue automation restarts a stopped step straight away', async ({page, app}) => {
+  page.on('dialog', d => { throw new Error('No browser dialog expected: ' + d.message()); });
+  await seed(page, run('keywords', {status: 'stopped', message: 'Stopped by you.', done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply']}));
+  await page.goto(app.url + '/applications/r1');
+  const panel = page.locator('#automation-panel');
+  await expect(panel).toContainText('Automation stopped');
+  await panel.getByRole('button', {name: 'Continue automation'}).click();
+  await expect(panel.locator('[data-automation-step="keywords"]')).toHaveAttribute('data-state', 'done', {timeout: 30000});
+  await expect(panel.locator('[data-automation-message]')).toHaveText(/No contact with an email address to queue/, {timeout: 30000});
+});
