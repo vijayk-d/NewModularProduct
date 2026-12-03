@@ -1,0 +1,404 @@
+// Automate: one advert from the form to Gmail drafts, using the page's own controls, and a pause before sending.
+// It never sends, never retries an external step, and stops (keeping what is done) whenever something needs you.
+// The run is remembered in this browser so it carries on across the page loads that Generate and Polish cause.
+import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
+
+export const RUN_KEY = 'jobapp.automation.run';
+const DEFAULT_LIMIT_KEY = 'jobapp.automation.limitUsd';
+
+export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(...a), wait = ms => new Promise(r => setTimeout(r, ms)), now = () => Date.now()} = {}) {
+  const store = doc.defaultView.localStorage;
+  const read = () => { try { return JSON.parse(store.getItem(RUN_KEY) || 'null'); } catch { return null; } };
+  const write = run => { if (run) run = {...run, updatedAt: now()}; try { if (run) store.setItem(RUN_KEY, JSON.stringify(run)); else store.removeItem(RUN_KEY); } catch {} render(); return run; };
+  const $ = s => doc.querySelector(s);
+  const note = (kind, text) => { const r = read(); if (r) write(logEvent(r, {kind, text}, now())); };
+  const live = () => { const r = read(); return Boolean(r && isLive(r, now()) && r.status === 'running'); };
+  const reviewId = () => $('input[name="reviewId"]')?.value || '';
+  const form = () => doc.getElementById('application-form');
+  async function api(url, body) {
+    const r = await withTimeout(fetchImpl(url, body === undefined ? {cache: 'no-store'} : {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)}), 90000, 'A local request took more than 90 seconds.');
+    const d = await r.json(); if (!r.ok || d.ok === false) throw new Error(d.error || 'Local request failed.'); return d;
+  }
+  // A promise that gives up after ms, so no step can hang the run silently.
+  function withTimeout(promise, ms, message) { let t; return Promise.race([promise, new Promise((_, reject) => { t = setTimeout(() => reject(new Error(message)), ms); })]).finally(() => clearTimeout(t)); }
+  // The editor counts as changed after other page features touch it; save first so leaving the page never waits on the
+  // browser's "Leave site?" question, which would freeze the run.
+  async function saveIfUnsaved() {
+    const b = [...doc.querySelectorAll('.application-save-bar button')].find(x => /^Save application$/i.test(x.textContent.trim()));
+    const status = () => b?.closest('.application-save-bar')?.querySelector('[role="status"]')?.textContent || '';
+    if (!b || !/Unsaved/.test(status())) return true;
+    b.click(); await wait(300);
+    return Boolean(await until(() => !b.disabled && !/Saving application|Unsaved|Local edits remain/.test(status()), 20000));
+  }
+  async function until(test, ms, step = 500) { const g = generation, end = now() + ms; while (now() < end) { const v = test(); if (v) return v; if (read()?.status !== 'running' || g !== generation) return null; await wait(step); } return test(); }
+  const changed = el => el.dispatchEvent(new (doc.defaultView.Event)('change', {bubbles: true}));
+
+  // ---- Progress panel: every step with its state, the reason for a stop, and Stop / Continue automation.
+  let panel;
+  function render() {
+    const run = read();
+    if (!isLive(run, now()) && run?.status !== 'finished') { panel?.remove(); panel = null; return; }
+    if (!panel) {
+      panel = doc.createElement('aside'); panel.id = 'automation-panel'; panel.setAttribute('role', 'region'); panel.setAttribute('aria-label', 'Automation progress');
+      Object.assign(panel.style, {position: 'fixed', right: '16px', bottom: '16px', zIndex: '2147483000', width: 'min(380px,92vw)', maxHeight: '70vh', overflowY: 'auto',
+        background: '#fff', border: '2px solid #1e40af', borderRadius: '10px', padding: '10px 12px', boxShadow: '0 6px 20px rgba(0,0,0,.2)', font: '13px/1.4 system-ui,sans-serif'});
+      doc.body.append(panel);
+    }
+    const index = AUTOMATION_STEPS.findIndex(s => s.id === run.step);
+    const list = doc.createElement('ol'); list.style.margin = '6px 0'; list.style.paddingLeft = '20px';
+    AUTOMATION_STEPS.forEach((s, i) => {
+      const li = doc.createElement('li'), state = run.done.includes(s.id) ? 'done' : s.id === run.step ? (run.status === 'stopped' ? 'stopped' : run.status === 'finished' ? 'done' : 'running') : i > index ? 'waiting' : 'skipped';
+      li.dataset.automationStep = s.id; li.dataset.state = state;
+      li.textContent = ({done: '✓ ', running: '▶ ', stopped: '■ ', waiting: '', skipped: '– '})[state] + s.label;
+      if (state === 'running' || state === 'stopped') li.style.fontWeight = '600';
+      if (state === 'done') li.style.color = '#166534';
+      list.append(li);
+    });
+    const head = doc.createElement('strong'); head.textContent = run.status === 'finished' ? 'Automation finished: nothing has been sent' : run.status === 'stopped' ? 'Automation stopped' : 'Automation running';
+    const message = doc.createElement('p'); message.dataset.automationMessage = ''; message.setAttribute('role', 'status'); message.style.margin = '4px 0';
+    message.textContent = run.message || (run.status === 'running' ? 'Working on: ' + stepLabel(run.step) + '. You can stop after this step.' : '');
+    const cost = doc.createElement('p'); cost.style.margin = '4px 0'; cost.textContent = `Approved for paid steps: $${run.maxUsd.toFixed(2)} · estimated so far: $${run.spentUsd.toFixed(4)} · last update ${new Date(run.updatedAt || now()).toLocaleTimeString('en-GB')}`;
+    const children = [head, message, list, cost];
+    if (run.warnings.length) { const w = doc.createElement('ul'); w.dataset.automationWarnings = ''; for (const t of run.warnings) { const li = doc.createElement('li'); li.textContent = t; w.append(li); } children.push(doc.createTextNode('To review:'), w); }
+    const actions = doc.createElement('div'); actions.style.display = 'flex'; actions.style.gap = '6px'; actions.style.flexWrap = 'wrap';
+    const button = (text, fn) => { const b = doc.createElement('button'); b.type = 'button'; b.textContent = text; b.addEventListener('click', fn); actions.append(b); return b; };
+    if (run.status === 'running') button('Stop', () => write(stopRun(read(), 'Stopped by you. Everything done so far is kept; Continue automation carries on from this step.', {now: now()})));
+    if (run.status === 'stopped') { button('Continue automation', () => { const r = read(); write({...continueRun(r, {now: now()}), acknowledged: r.step}); go(); }); button('End automation', () => write(null)); }
+    if (run.status === 'finished') button('Close', () => write(null));
+    const report = () => diagnosticsReport(read(), {page: doc.defaultView.location.pathname, userAgent: doc.defaultView.navigator.userAgent});
+    const copy = button('Copy diagnostics', async () => {
+      try { await doc.defaultView.navigator.clipboard.writeText(report()); copy.textContent = 'Diagnostics copied'; }
+      catch { const area = doc.createElement('textarea'); area.value = report(); area.rows = 8; area.style.width = '100%'; area.readOnly = true; panel.append(area); area.select(); }
+    });
+    copy.dataset.automationDiagnostics = '';
+    children.push(actions);
+    if (run.log?.length) {
+      const what = doc.createElement('details'); what.dataset.automationLog = '';
+      const sum = doc.createElement('summary'); sum.textContent = 'What happened (latest ' + Math.min(8, run.log.length) + ')';
+      const ul = doc.createElement('ul'); ul.style.paddingLeft = '18px';
+      for (const e of run.log.slice(-8)) { const li = doc.createElement('li'); li.textContent = new Date(e.t).toLocaleTimeString('en-GB') + ' ' + e.kind + ': ' + e.text; ul.append(li); }
+      what.append(sum, ul); children.push(what);
+    }
+    panel.replaceChildren(...children);
+  }
+
+  // ---- The Automate button on the application form.
+  function attachStart() {
+    const f = form(); if (!f || f.dataset.automationAttached) return; f.dataset.automationAttached = 'true';
+    const actions = f.querySelector('.form-actions'); if (!actions) return;
+    const automate = doc.createElement('button'); automate.type = 'button'; automate.textContent = 'Automate'; automate.dataset.automate = '';
+    automate.title = 'Prepare and generate this application, polish the letter, find contacts and create Gmail drafts. Stops before sending.';
+    const box = doc.createElement('div'); box.hidden = true; box.dataset.automationApproval = ''; box.className = 'notice';
+    const limit = doc.createElement('input'); limit.type = 'number'; limit.min = '0'; limit.max = '5'; limit.step = '0.01'; limit.id = 'automation-limit';
+    try { limit.value = store.getItem(DEFAULT_LIMIT_KEY) || '0.10'; } catch { limit.value = '0.10'; }
+    const label = doc.createElement('label'); label.htmlFor = 'automation-limit'; label.textContent = 'Approve up to (USD) for paid steps in this run: ';
+    const explain = doc.createElement('p');
+    explain.textContent = 'Paid step: Polish cover letter, using the model and estimate shown on the application page. Organisation research runs as it does today when the application is generated. If an estimate is above this amount, automation stops and nothing more is spent. Nothing is sent: it ends with Gmail drafts for you to review.';
+    const start = doc.createElement('button'); start.type = 'button'; start.textContent = 'Start automation'; start.dataset.automationStart = '';
+    const status = doc.createElement('p'); status.setAttribute('role', 'status');
+    box.append(explain, label, limit, start, status);
+    actions.append(automate); actions.after(box);
+    automate.addEventListener('click', () => { box.hidden = false; limit.focus(); });
+    start.addEventListener('click', () => {
+      const jobImportId = f.elements.namedItem('jobImportId')?.value || '';
+      if (!jobImportId || f.dataset.pendingReviewedAdvert) { status.textContent = 'Choose an imported advert first, and wait until its details are applied to the form.'; return; }
+      try {
+        const run = startRun({jobImportId, jobTitle: f.elements.namedItem('jobTitle')?.value || '', maxUsd: limit.value, now: now()});
+        try { store.setItem(DEFAULT_LIMIT_KEY, String(limit.value)); } catch {}
+        box.hidden = true; write(run); go();
+      } catch (e) { status.textContent = e.message; }
+    });
+  }
+
+  // ---- Steps. Each returns nothing when done (the run moves on) and stops the run itself when it needs you.
+  const steps = {
+    async prepare(run) {
+      const f = form(); if (!f) return stop('The application form is not on this page.');
+      const jd = f.elements.namedItem('jobDescriptionText')?.value || '';
+      if (!jd.trim()) return stop('The advert has no job description, so the CV cannot be chosen.');
+      const {roles} = await api('/api/preparation/options');
+      const scores = [];
+      const usable = (roles || []).filter(r => r.hasDocument !== false);
+      note('info', usable.length + ' CV(s) to compare' + ((roles || []).length > usable.length ? ' (' + ((roles || []).length - usable.length) + ' without a document skipped)' : ''));
+      for (const [i, role] of usable.entries()) {
+        write({...read(), message: 'Reading CV ' + (i + 1) + ' of ' + usable.length + ' (' + role.roleCode + ') to choose the best match…'});
+        const t0 = now();
+        try { const {catalogue} = await api('/api/preparation/achievements', {roleCode: role.roleCode, jobDescriptionText: jd}); const rel = (catalogue.candidates || []).map(c => c.relevance || 0); scores.push({roleCode: role.roleCode, relevance: rel}); note('info', role.roleCode + ': ' + rel.length + ' statement(s) read in ' + (now() - t0) + 'ms'); }
+        catch (e) { note('warning', role.roleCode + ' could not be read: ' + e.message); }
+      }
+      const choice = chooseCvs(scores);
+      note('info', 'Chosen: evidence CV ' + (choice.evidenceCv || 'none') + '; role codes ' + (choice.roleCodes.join(', ') || 'none') + '; top scores ' + choice.ranked.slice(0, 4).map(r => r.roleCode + '=' + r.score).join(', '));
+      if (!choice.evidenceCv) return stop('No CV matches this advert well enough to choose one. Choose the role codes and CV yourself, then Continue automation.');
+      const list = doc.getElementById('preferred-role-list');
+      for (const box of list?.querySelectorAll('input[type="checkbox"]') || []) { const want = choice.roleCodes.includes(box.value); if (box.checked !== want) { box.checked = want; changed(box); } }
+      const cv = doc.getElementById('achievement-cv');
+      if (!cv) return stop('The evidence CV choice is not on this page.');
+      // Loaded means the form holds this CV's code and source hash. When the box already shows the CV (the form remembers
+      // your last choice) a change event does nothing and Load achievements can be disabled, so it is chosen again.
+      const code = f.elements.namedItem('achievementCvRoleCode'), hash = f.elements.namedItem('achievementSourceHash');
+      const loaded = () => code?.value === choice.evidenceCv && Boolean(hash?.value) && Boolean(doc.querySelector('#achievement-options input[type="checkbox"], #achievement-options p'));
+      write({...read(), message: 'Loading the evidence statements from ' + choice.evidenceCv + '…'});
+      if (cv.value !== choice.evidenceCv) { cv.value = choice.evidenceCv; changed(cv); note('info', 'Evidence CV set to ' + choice.evidenceCv); }
+      else if (!loaded()) { cv.value = ''; changed(cv); cv.value = choice.evidenceCv; changed(cv); note('info', 'Evidence CV already chosen; loading its statements'); }
+      else note('info', 'Evidence CV already loaded');
+      const ready = await until(loaded, 30000);
+      if (!ready) return stop('The chosen CV (' + choice.evidenceCv + ') did not finish loading its evidence: ' + (doc.getElementById('achievement-status')?.textContent || 'no message') + ' Check the CV, then Continue automation.');
+      note('info', (doc.getElementById('achievement-status')?.textContent || '').slice(0, 120));
+      const poster = f.elements.namedItem('importJobPosters');
+      if (poster && !poster.disabled) poster.checked = true;
+      return done(run, 'prepare');
+    },
+    async generate(run) {
+      const f = form();
+      if (f) {
+        // Back on the form after a submit means it did not generate (for example a field needs attention): never submit twice.
+        if (run.generateSubmittedAt) return stop('Generate application did not complete. Check the form, then press Generate application yourself, or End automation.');
+        const submit = f.querySelector('button[type="submit"]');
+        write({...read(), generateSubmittedAt: now(), message: 'Generating the application. This page will reload.'});
+        f.requestSubmit(submit);
+        // A real submit leaves this page; still here after 15 seconds means the form refused it (for example evidence still loading).
+        await wait(15000);
+        if (doc.getElementById('application-form') === f) { const why = [doc.getElementById('achievement-status')?.textContent, f.querySelector('.stored-advert-pending-notice:not([hidden])')?.textContent].filter(Boolean).join(' '); write({...read(), generateSubmittedAt: 0}); return stop('Generate application did not start. ' + (why ? 'The form says: ' + why.slice(0, 200) + ' ' : '') + 'Check the form, then Continue automation.'); }
+        return 'navigating';
+      }
+      if (!reviewId()) return stop('The application page did not load after Generate application.');
+      write({...read(), reviewId: reviewId()});
+      return done(read(), 'generate');
+    },
+    async repeat(run) {
+      const role = roleNeeded();
+      if (role) return ask(ROLE_REASON, role);
+      if (run.acknowledged === 'repeat') return done(run, 'repeat');
+      const d = await api('/api/reviews/' + encodeURIComponent(reviewId()) + '/repeats');
+      if (d.repeats?.length) return ask('this looks like a role you saved before (see the highlighted warning). To apply anyway, carry on; otherwise click End automation.', $('#repeat-application-warning'));
+      return done(run, 'repeat');
+    },
+    async contacts(run) {
+      const buttons = [...doc.querySelectorAll('[data-open-search-tabs]')].sort((a, b) => (/Company People/i.test(b.textContent) ? 1 : 0) - (/Company People/i.test(a.textContent) ? 1 : 0));
+      if (!buttons.length) return skip(run, 'contacts', 'No LinkedIn search tabs for this organisation; only the job poster is used.');
+      if (run.acknowledged !== 'contacts') {
+        for (const box of doc.querySelectorAll('[data-auto-import-tabs]')) if (!box.checked) { box.checked = true; changed(box); }
+        for (const b of buttons) b.click();
+        const blocked = buttons.some(b => b.dataset.openSearchTabsNext && b.dataset.openSearchTabsNext !== '0');
+        if (blocked) return stop('The browser blocked some LinkedIn tabs. Click the tab buttons on this page to open the rest (or allow pop-ups for this site), then Continue automation.');
+      }
+      const startedAt = now(), counts = [], mine = generation;
+      write({...read(), message: 'LinkedIn tabs are open. Waiting for the contact bridge to import contacts (up to 2 minutes)…'});
+      for (;;) {
+        if (read()?.status !== 'running' || generation !== mine) return 'stopped';
+        try { const d = await api('/api/recruiter-contacts/linking?reviewId=' + encodeURIComponent(reviewId())); counts.push((d.linked || d.linkedContacts || []).length + (d.unlinked || d.unlinkedContacts || d.contacts || []).length); } catch { counts.push(counts.at(-1) || 0); }
+        const s = contactsSettled(counts, startedAt, now());
+        if (s.settled) {
+          const total = counts.at(-1) || 0;
+          const next = s.timedOut && !total ? skipStep(read(), 'contacts', 'No organisation contacts arrived from the LinkedIn tabs (is the Tampermonkey contact bridge on?). Only the job poster is used.', {now: now()}) : completeStep(read(), 'contacts', {now: now()});
+          write(next);
+          doc.querySelector('.refresh-imported-contacts-button')?.click();
+          await wait(1500);
+          return 'next';
+        }
+        await wait(5000);
+      }
+    },
+    async scenarios(run) {
+      const only = await until(() => [...doc.querySelectorAll('[data-scenario-picker] button')].find(b => b.textContent.trim() === 'Tick suggested only'), 20000);
+      if (!only) return skip(run, 'scenarios', 'No suggested scenarios for this advert; the letter uses your CV evidence.');
+      only.click();
+      const settled = await until(() => (only.closest('form')?.dataset.scenarioSelectionState || 'ready') !== 'loading', 20000);
+      if (!settled) return stop('The scenario selection is still loading. Wait a moment, then Continue automation.');
+      return done(read(), 'scenarios');
+    },
+    async polish(run) {
+      const role = roleNeeded();
+      if (role) return ask(ROLE_REASON, role);
+      const f = $('form[action="/cover-letter-refinement"]');
+      if (!f) return stop('Polish cover letter is not available on this page.');
+      const r = await fetchImpl('/cover-letter-refinement/estimate', {method: 'POST', headers: {'content-type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams(new FormData(f)).toString()});
+      const est = await r.json();
+      if (r.status === 409 && /APPLICATION_ROLE_CONFIRMATION_REQUIRED|Confirm the application role/i.test((est.code || '') + ' ' + (est.error || ''))) return ask(ROLE_REASON, roleNeeded() || $('details.application-role-title-review'));
+      if (!r.ok || !est.ok) return stop((est.error || 'The polishing cost estimate failed.') + ' Nothing was spent.');
+      const select = f.querySelector('[name="polishingModel"]'), chosen = select?.dataset.selectionExplicit === 'true' ? select.value : est.recommendedModel;
+      const model = (est.models || []).find(m => m.id === chosen) || (est.models || []).find(m => m.id === select?.value);
+      const allowed = costAllowed(read(), model?.estimatedTokenCostUsd);
+      if (!allowed.ok) return stop(allowed.reason + ' Polish by hand, or raise the amount with a new run.');
+      if (!(await saveIfUnsaved())) return stop('The letter has unsaved changes that did not save. Save the application, then Continue automation.');
+      const button = f.querySelector('button[type="submit"]');
+      // The page checks the cost itself (on load and after the scenario ticks); a Polish click during that check is refused.
+      if (!(await until(() => !button.disabled, 30000))) return stop('The page is still checking the polishing cost. Wait a moment, then Continue automation.');
+      await wait(400);
+      if (!(await until(() => !button.disabled, 30000))) return stop('The page is still checking the polishing cost. Wait a moment, then Continue automation.');
+      const before = read();
+      write(completeStep(read(), 'polish', {now: now(), spentUsd: model.estimatedTokenCostUsd}));
+      write({...read(), message: 'Polishing with ' + (model.label || model.id) + '. This can take up to a minute; the page will reload.'});
+      f.requestSubmit(button);
+      const beside = () => f.querySelector('[data-polishing-run-summary]')?.textContent || '';
+      const started = await until(() => /^Polishing with/.test(beside()) ? 'started' : /Still checking|No polishing call was made|Cancelled/.test(beside()) ? 'refused' : '', 30000, 250);
+      if (started === 'started') return 'navigating';
+      write({...read(), step: 'polish', done: before.done, spentUsd: before.spentUsd, status: 'running'});
+      note('warning', 'Polish was not started by the page: ' + (beside() || 'no response within 30s'));
+      return stop('Polishing did not start: ' + (beside().replace(/\s+/g, ' ').trim().slice(0, 200) || 'the page did not respond.') + ' Nothing was spent. Continue automation to try the Polish click again.');
+    },
+    async apply(run) {
+      const f = await until(() => doc.getElementById('apply-refinement-form'), 5000);
+      if (!f) return stop($('[data-rejected-quality-proposal]') ? 'The polished letter was over the length limit and was not applied. Review it on this page, then Continue automation.' : 'Polishing did not return a proposal to use. Check the message on this page, then Continue automation.');
+      if (!(await saveIfUnsaved())) return stop('The letter has unsaved changes that did not save. Save the application, then Continue automation.');
+      write(completeStep(read(), 'apply', {now: now()}));
+      f.requestSubmit(f.querySelector('button[type="submit"]'));
+      return 'navigating';
+    },
+    async keywords(run) {
+      const b = await until(() => $('[data-keyword-check]'), 10000);
+      if (!b) return skip(run, 'keywords', 'The Keywords check was not available.');
+      b.click();
+      const panelEl = () => doc.querySelector('[data-keyword-panel]');
+      const finished = await until(() => { const t = panelEl()?.textContent || ''; return t && !/Reading what the advert asks for/.test(t) ? t : null; }, 90000, 1000);
+      if (!finished) return stop('The Keywords check did not finish. Run it yourself, then Continue automation.');
+      return done(read(), 'keywords', {warning: 'Check the Keywords list for essential requirements the letter does not mention.'});
+    },
+    async save(run) {
+      const b = [...doc.querySelectorAll('.application-save-bar button')].find(x => /^Save application$/i.test(x.textContent.trim()));
+      if (!b) return stop('Save application is not on this page.');
+      b.click();
+      const status = () => b.closest('.application-save-bar')?.querySelector('[role="status"]')?.textContent || '';
+      // Nothing to save leaves the status as it was; a save in progress, unsaved edits or an error are not done.
+      await wait(300);
+      const ok = await until(() => !b.disabled && !/Saving application|Unsaved|Local edits remain/.test(status()), 20000);
+      if (!ok) return stop('Saving did not confirm. Save the application yourself, then Continue automation.');
+      return done(read(), 'save');
+    },
+    async queue(run) {
+      // tickAll: every row with an email (contacts linked to this application). Otherwise only the page's own ticks are kept.
+      const pick = (body, tickAll = true) => { let n = 0; for (const tr of body?.rows || []) { const box = tr.querySelector('[type="checkbox"]'), email = tr.querySelector('.candidate-email')?.value || ''; if (!box) continue; const want = /@/.test(email) && (tickAll || box.checked); if (box.checked !== want) { box.checked = want; changed(box); } if (want) n++; } return n; };
+      const refresh = $('.refresh-imported-contacts-button');
+      if (refresh) {
+        write({...read(), message: 'Refreshing contacts…'});
+        refresh.click(); await wait(500);
+        await until(() => !refresh.disabled, 30000); await wait(1000);
+      }
+      let queued = 0;
+      // New contacts from the LinkedIn tabs are in the available table; the page ticks decision-makers and recruiters for you.
+      const linkForm = $('form[action="/recruiter-contacts/link"]'), linkButton = linkForm?.querySelector('[type="submit"]');
+      const available = [...($('.available-imported-contacts-body')?.rows || [])].filter(tr => tr.querySelector('[type="checkbox"]')?.checked);
+      if (linkButton && available.length) {
+        for (const tr of available) { const box = tr.querySelector('[type="checkbox"]'); if (!/@/.test(tr.querySelector('.candidate-email')?.value || '')) { box.checked = false; changed(box); } }
+        if (available.some(tr => tr.querySelector('[type="checkbox"]').checked)) {
+          const status = () => linkForm.parentElement?.querySelector('.simple-contact-status')?.textContent || '';
+          write({...read(), message: 'Linking selected contacts and adding them to the queue…'});
+          linkForm.requestSubmit(linkButton); queued++;
+          await wait(500);
+          await until(() => !linkButton.disabled && !/^Saving/.test(status()), 60000);
+          note('info', 'Link and add selected to queue: ' + status().slice(0, 200));
+          await wait(1000);
+        }
+      } else note('info', 'No ticked contacts in the available table to link.');
+      const linked = $('.linked-imported-contacts-body'), organisation = $('.organisation-contact-summary-body');
+      const press = async (button, body, tickAll) => {
+        if (!button || !pick(body, tickAll)) return;
+        const status = (body.closest('section')?.querySelector('.organisation-contact-status')) || null;
+        button.click(); queued++;
+        await until(() => !button.disabled && !/Saving/.test(status?.textContent || ''), 30000);
+      };
+      await press([...doc.querySelectorAll('.linked-contact-actions button')].find(b => b.textContent.trim() === 'Queue selected linked contacts'), linked);
+      // Organisation contacts can be dozens of company people with guessed addresses: only those the page ticked are queued.
+      await press($('[data-org-queue]'), organisation, false);
+      if (!queued) return stop('No contact with an email address to queue. Add or check a contact email on this page, then Continue automation.');
+      return done(read(), 'queue');
+    },
+    async draft(run) {
+      const all = await until(() => $('.queue-select-all'), 15000);
+      const draft = $('[data-queue-action="draft-direct"]');
+      if (!all || !draft) return stop('The outreach queue is not on this page.');
+      try { draft.closest('section')?.scrollIntoView({block: 'start'}); } catch {}
+      const rows = section => section?.querySelectorAll('.outreach-queue-checkbox').length || 0;
+      const queueSection = draft.closest('section');
+      if (rows(queueSection) > DRAFT_LIMIT && run.acknowledged !== 'draft') return ask('the outreach queue for this application has ' + rows(queueSection) + ' rows, more than ' + DRAFT_LIMIT + '. Remove the rows you do not want (or tick only the ones to draft and click Draft yourself). To draft every row on this page, carry on.', queueSection);
+      if (!all.checked) { all.checked = true; changed(all); }
+      await wait(300);
+      draft.click();
+      const section = draft.closest('section');
+      const statusText = () => (section?.querySelector('.outreach-queue-status') || section?.querySelector('[role="status"]'))?.textContent || '';
+      await until(() => /Creating draft/.test(statusText()), 5000);
+      const finished = await until(() => !/Creating draft/.test(statusText()) && !draft.disabled, 180000, 1000);
+      if (!finished) return stop('Gmail drafts are still being created. Check the outreach queue, then Continue automation.');
+      // The queue reports "N draft(s) created; M error(s)" with a line per row; anything else is an error message.
+      const result = statusText(), counts = /(\d+) draft\(s\) created; (\d+) error\(s\)/.exec(result);
+      if (!counts) return stop('Gmail drafts were not created: ' + result.replace(/\s+/g, ' ').trim().slice(0, 300) + ' Nothing was sent.');
+      if (Number(counts[2]) > 0) {
+        const first = result.split('\n').slice(1).find(line => !/: draft /.test(line)) || '';
+        return stop(`${counts[1]} draft(s) created, ${counts[2]} failed: ${first.replace(/^[^:]+:\s*/, '').slice(0, 250)} Nothing was sent. Fix this, then use Retry draft in the queue (automation does not retry).`);
+      }
+      return done(read(), 'draft', {warning: 'Review each Gmail draft (recipient, subject, CV) before you click Send emails.'});
+    }
+  };
+  const stop = reason => { write(logEvent(stopRun(read(), reason, {now: now()}), {kind: 'stop', text: reason}, now())); return 'stopped'; };
+  // A decision only you can make: stop, open and point at the control, and say what to do. Continue automation resumes.
+  const ask = (reason, el) => {
+    if (el) { if (el.tagName === 'DETAILS') el.open = true; el.style.outline = '3px solid #d97706'; el.style.outlineOffset = '4px'; try { el.scrollIntoView({block: 'center'}); } catch {} }
+    return stop('Your decision is needed: ' + reason + ' Then click Continue automation.');
+  };
+  const roleNeeded = () => [...doc.querySelectorAll('details.application-role-title-review')].find(d => /confirmation required/i.test(d.querySelector('summary')?.textContent || ''));
+  const ROLE_REASON = 'the saved job title and the advert title differ. Choose the title to use and click Confirm application role (highlighted on this page).';
+  const done = (run, id, options = {}) => { write(completeStep(read(), id, {now: now(), ...options})); return 'next'; };
+  const skip = (run, id, reason) => { write(skipStep(read(), id, reason, {now: now()})); return 'next'; };
+
+  // Each go() has its own generation; Continue automation starts a new one and any older loop ends at its next check.
+  let generation = 0;
+  const STEP_LIMIT_MS = {prepare: 120000, contacts: 180000, keywords: 120000, draft: 300000};
+  async function go() {
+    const mine = ++generation;
+    {
+      for (;;) {
+        const run = read();
+        if (mine !== generation || !isLive(run, now()) || run.status !== 'running') break;
+        if (run.reviewId && reviewId() && run.reviewId !== reviewId()) break; // another application's page: leave it alone
+        const step = steps[run.step]; if (!step) break;
+        write(logEvent({...run, message: ''}, {kind: 'start', text: stepLabel(run.step)}, now()));
+        const began = now();
+        let outcome;
+        try { outcome = await withTimeout(step(run), STEP_LIMIT_MS[run.step] || 60000, 'This step took longer than expected.'); }
+        catch (e) { note('error', (e?.message || String(e)) + (e?.stack ? ' | ' + String(e.stack).split('\n').slice(1, 3).join(' ') : '')); outcome = mine === generation ? stop(e.message + ' Nothing was retried; Continue automation tries this step once more when you are ready.') : 'stopped'; }
+        note('end', run.step + ' → ' + outcome + ' after ' + Math.round((now() - began) / 1000) + 's');
+        if (outcome !== 'next') break;
+      }
+    }
+  }
+
+  return {attachStart, render, go, read, write, steps};
+}
+
+// Watches the page while a run is going: script errors, unhandled failures, and app requests that fail or are slow.
+// Only the request method, path, status and error text are kept (no letter text or query strings); emails are masked.
+export function observePage(doc, automation, {now = () => Date.now()} = {}) {
+  const win = doc.defaultView;
+  if (!win || win.__automationObserver) return; win.__automationObserver = true;
+  const live = () => { const r = automation.read(); return Boolean(r && r.status === 'running'); };
+  const note = (kind, text) => { if (live()) { const r = automation.read(); automation.write(logEvent(r, {kind, text}, now())); } };
+  win.addEventListener('error', e => note('page-error', (e.message || 'Script error') + (e.filename ? ' at ' + String(e.filename).replace(/^https?:\/\/[^/]+/, '') + ':' + e.lineno : '')));
+  win.addEventListener('unhandledrejection', e => note('page-error', 'Unhandled: ' + (e.reason?.message || String(e.reason))));
+  const original = win.fetch?.bind(win);
+  if (original) win.fetch = async (input, init = {}) => {
+    const url = String(input?.url || input), method = (init.method || input?.method || 'GET').toUpperCase(), started = now();
+    let path = url; try { path = new URL(url, win.location.href).pathname; } catch {}
+    try {
+      const r = await original(input, init), took = now() - started;
+      if (!r.ok && live()) { let message = ''; try { message = (await r.clone().json()).error || ''; } catch {} note('request', method + ' ' + path + ' → ' + r.status + (message ? ' ' + message : '')); }
+      else if (took > 10000) note('slow', method + ' ' + path + ' took ' + Math.round(took / 1000) + 's');
+      return r;
+    } catch (e) { note('request', method + ' ' + path + ' failed: ' + e.message); throw e; }
+  };
+}
+
+const DRAFT_LIMIT = 10;
+
+export function attachAutomation(doc = document, options) {
+  const automation = createAutomation(doc, options);
+  observePage(doc, automation);
+  automation.attachStart();
+  automation.render();
+  const run = automation.read();
+  if (run && run.status === 'running') automation.go();
+  return automation;
+}
+if (typeof document !== 'undefined') {
+  const start = () => attachAutomation();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once: true}); else start();
+}
