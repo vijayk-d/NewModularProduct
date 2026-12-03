@@ -46,7 +46,17 @@ export function createOutreachRepository({ filePath }) {
         operation.status==='unknown'?'Draft outcome uncertain. Check Gmail before retrying.':
         operation.status==='failed'?'Draft creation failed; no automatic retry.':'Draft creation reserved; do not duplicate.'};
     db.prepare('UPDATE outreach_queue SET payload = ? WHERE id = ?').run(JSON.stringify(updated),operation.queueId);
-  });
+  },{releaseQueue:(operation,deletion)=>{
+    // The Gmail draft is gone: the row goes back to new so it can be drafted again. Nothing was sent.
+    const row=db.prepare('SELECT payload FROM outreach_queue WHERE id = ?').get(operation.queueId);
+    if(!row)return;
+    const item=JSON.parse(row.payload);
+    if(item.draftOperationId!==operation.id||item.status!=='drafted')return;
+    const updated={...item,status:'new',draftId:null,messageId:null,updatedAt:deletion.deletedAt,
+      lastOutcome:deletion.outcome==='already_gone'?`Gmail draft ${deletion.draftId} was already gone; recorded as deleted. Nothing was sent.`:
+        `Gmail draft ${deletion.draftId} deleted. Nothing was sent.`};
+    db.prepare('UPDATE outreach_queue SET payload = ? WHERE id = ?').run(JSON.stringify(updated),operation.queueId);
+  }});
   const decode = (row) => row ? JSON.parse(row.payload) : null;
   const required = (value, label) => {
     if (typeof value !== 'string' || !value.trim()) throw new Error(`${label} is required.`);
@@ -163,6 +173,7 @@ export function createOutreachRepository({ filePath }) {
     getDraftOperationById: draftLedger.getById,
     findDraftOperation: draftLedger.find,
     listDraftOperations: draftLedger.list,
+    recordDraftDeletion: draftLedger.recordDeletion,
     recordConfirmedSend({ queueId, sendingAccount, messageId, threadId = '', sentAt }) {
       const item = get(required(queueId, 'Queue ID'));
       if (!item) throw new Error('Queue item not found.');

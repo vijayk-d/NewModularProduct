@@ -4,6 +4,7 @@ import {createQueueRole} from './review-flow-view.js';
 import {runSendInBackground,partitionQueueSelection,skipSummary,executeBulkSend,showBulkConfirmation,executeOneClickBulkSend,executeOneClickSend,shortSendLabel,saveWithOffPageRows} from './outreach-bulk.js';
 import { createQueueMessageControl, saveQueuedMessageBeforeDraft, queueSendIntentItem } from './queue-message-editor.js';
 import { attachSimpleContacts } from './outreach-simple-contacts.js';
+import { deletableDraft, draftDeleteLabel, confirmDraftDeletion, draftDeleteSummary } from './outreach-draft-delete.js';
 function startOutreachQueue() {
   const scopeReviewId=document.querySelector('input[name="reviewId"]')?.value||'';
   const standalone=window.location.pathname==='/outreach-queue';
@@ -26,7 +27,7 @@ function startOutreachQueue() {
     <p>Queued messages are snapshots. Later cover-letter edits do not change them.
     Draft and Send use separate controls. Sending starts disabled until explicitly configured. <a href="/outreach-queue">Open standalone queue</a></p>
     <div class="outreach-bulk-toolbar" role="group" aria-label="Queue actions"><button type="button" data-queue-action="refresh">Refresh</button>
-    <button type="button" data-queue-action="draft-direct">Draft (0)</button><button type="button" data-queue-action="send-selected">Send (0)</button>
+    <button type="button" data-queue-action="draft-direct">Draft (0)</button><button type="button" data-queue-action="send-selected">Send (0)</button><button type="button" data-queue-action="delete-drafts">Delete drafts (0)</button>
     <pre class="prepared-draft-payloads" hidden></pre>
     <button type="button" data-queue-action="delete">Remove (0)</button>
     <button type="button" data-queue-action="clear">Clear</button></div>
@@ -162,6 +163,12 @@ function startOutreachQueue() {
       sendButton.disabled=directBusy||!sendConfiguration?.sendingEnabled||!item.sendAction?.eligible;
       sendButton.title=item.sendAction?.reason||sendConfiguration?.reason||'Sending starts disabled.';
       sendButton.addEventListener('click',()=>sendOne(item));actionCell.appendChild(sendButton);
+      if(deletableDraft(item)){
+        const deleteButton=document.createElement('button');deleteButton.type='button';deleteButton.dataset.deleteDraftQueueId=item.id;deleteButton.textContent='Delete draft';
+        deleteButton.setAttribute('aria-label','Delete draft for '+(item.fullName||item.email));deleteButton.title='Delete this Gmail draft. Nothing is sent; the row can be drafted again.';
+        deleteButton.disabled=directBusy||!liveDraftConfig?.draftCreationEnabled||!liveDraftConfig?.configurationReady;
+        deleteButton.addEventListener('click',()=>deleteDrafts([item.id]));actionCell.appendChild(deleteButton);
+      }
 
     }
     if (!items.length) { const td = tbody.insertRow().insertCell(); td.colSpan = 8; td.textContent = view.total||view.q||view.status||section.querySelector('[data-queue-filter="schedulable"]')?.checked?'No queued recipients match these filters.':'No recipients queued.'; }
@@ -226,7 +233,7 @@ function startOutreachQueue() {
     directConfig.textContent=liveDraftConfig.configurationReady&&liveDraftConfig.draftCreationEnabled?
       `Drafting ready for ${liveDraftConfig.configuredMailbox}. Nothing will be sent.`:
       `Drafting blocked: ${(liveDraftConfig.blockedReasons||[]).join(' ')||'Check configuration.'}`;
-    section.querySelectorAll('[data-direct-queue-id]').forEach(button=>button.disabled=directBusy||!liveDraftConfig.draftCreationEnabled||!liveDraftConfig.configurationReady);
+    section.querySelectorAll('[data-direct-queue-id],[data-delete-draft-queue-id]').forEach(button=>button.disabled=directBusy||!liveDraftConfig.draftCreationEnabled||!liveDraftConfig.configurationReady);
     syncBulkControls();const buttonState=gmailDraftButtonState({busy:draftBusy,configuration:liveDraftConfig,preview:approvedDraftPreview});
     reviewDraftButton.disabled=buttonState.previewDisabled;
     createDraftButton.disabled=buttonState.createDisabled;
@@ -362,6 +369,9 @@ function startOutreachQueue() {
     sendButton.textContent=`Send ${send.eligible.length} emails`;sendButton.disabled=directBusy||!sendConfiguration?.sendingEnabled||!send.eligible.length;
     const skipped=skipSummary(send);skipNote.hidden=!skipped;skipNote.textContent=skipped?`Not sendable or schedulable: ${skipped}`:'';
     remove.textContent=`Remove (${ids.length})`;remove.disabled=directBusy||!ids.length;
+    const deleteDraftsButton=section.querySelector('[data-queue-action="delete-drafts"]'),deletable=bulkQueueItems.filter(i=>ids.includes(i.id)&&deletableDraft(i)).length;
+    deleteDraftsButton.textContent=draftDeleteLabel(deletable);deleteDraftsButton.disabled=directBusy||!deletable||!liveDraftConfig?.draftCreationEnabled||!liveDraftConfig?.configurationReady;
+    deleteDraftsButton.setAttribute('aria-label',`Delete ${deletable} selected Gmail drafts`);
     draftButton.setAttribute('aria-label',`Draft ${draft.eligible.length} selected eligible recipients`);sendButton.setAttribute('aria-label',`Send ${send.eligible.length} selected eligible recipients`);remove.setAttribute('aria-label',`Remove ${ids.length} selected queue rows`);
     section.querySelector('[data-queue-action="refresh"]').disabled=directBusy;section.querySelector('[data-queue-action="clear"]').disabled=directBusy||!view.total;
     const sameContact=send.eligible.length-new Set(send.eligible.map(i=>i.contactId||i.fullName||i.id)).size;
@@ -372,7 +382,7 @@ function startOutreachQueue() {
     master.checked=total>0&&onPage===total;master.indeterminate=onPage>0&&onPage<total;master.disabled=directBusy||!total;setSendInteractionLocked(directBusy);
   }
   section.addEventListener('change',e=>{if(e.target.matches('.outreach-queue-checkbox,.queue-select-all'))syncBulkControls();});
-  for(const [action,label] of Object.entries({refresh:'Refresh queue','draft-direct':'Draft selected eligible recipients','send-selected':'Send selected eligible recipients','delete':'Remove selected queue rows','clear':'Clear queue; retain Gmail and history'})){
+  for(const [action,label] of Object.entries({refresh:'Refresh queue','draft-direct':'Draft selected eligible recipients','send-selected':'Send selected eligible recipients','delete-drafts':'Delete the Gmail drafts of the selected rows; nothing is sent','delete':'Remove selected queue rows','clear':'Clear queue; retain Gmail and history'})){
     const b=section.querySelector(`[data-queue-action="${action}"]`);if(b){b.title=label;b.setAttribute('aria-label',label);}
   }
   function renderBulkResults(results){
@@ -425,6 +435,25 @@ function startOutreachQueue() {
     }catch(error){status.textContent=error.message+' '+receipts.join(' ');}
     finally{directBusy=false;queueProgress(false);controls.forEach(b=>b.disabled=false);section.querySelectorAll('[data-direct-queue-id]').forEach(b=>b.disabled=!liveDraftConfig?.draftCreationEnabled||!liveDraftConfig?.configurationReady);await refreshSendFeature();}
   }
+  // Delete Gmail drafts JobApp created (one row or the ticked rows). Inline confirmation; nothing is sent; no automatic retry.
+  async function deleteDrafts(ids){
+    if(directBusy||!ids.length)return;
+    if(!await confirmDraftDeletion({anchor:status,count:ids.length})){status.textContent='Delete drafts cancelled. Nothing was changed.';return;}
+    if(directBusy)return;
+    directBusy=true;queueProgress(true);let message='';
+    const controls=[...section.querySelectorAll('[data-queue-action],[data-direct-queue-id],[data-send-queue-id],[data-delete-draft-queue-id]')];controls.forEach(b=>b.disabled=true);
+    try{
+      status.textContent=`Deleting ${ids.length} Gmail draft(s). Do not repeat the action.`;
+      const result=await request('/api/outreach-queue/draft-delete',{queueIds:ids,confirmed:true});
+      const done=new Set(result.results.filter(r=>['deleted','already_gone'].includes(r.outcome)).map(r=>r.queueId));
+      tbody.querySelectorAll('.outreach-queue-checkbox').forEach(b=>{if(done.has(b.value))b.checked=false;});for(const id of done)selected.delete(id);
+      if(ids.length>1||result.failed||result.skipped)renderBulkResults(result.results.map(r=>({email:r.email||r.queueId,kind:r.outcome,message:r.message})));
+      message=draftDeleteSummary(result);
+    }catch(error){message=error.message;}
+    finally{directBusy=false;queueProgress(false);controls.forEach(b=>b.disabled=false);}
+    try{await refresh();}catch{message+=' Refresh failed; click Refresh queue.';}
+    status.textContent=message;
+  }
   section.querySelector('.queue-select-all').addEventListener('change', event => {
     tbody.querySelectorAll('.outreach-queue-checkbox').forEach(box => { box.checked = event.target.checked; });
   });
@@ -437,7 +466,7 @@ function startOutreachQueue() {
       const action = button.dataset.queueAction;
       if (action === 'clear' && !window.confirm(scopeReviewId?'Remove all of this application’s queue rows, on every page? Other applications and sent history will be kept.':'Clear all queue items? Sent-email history will be kept.')) return;
       const ids = selectedIds();
-      if (['delete','prepare-drafts','draft-direct','send-selected'].includes(action) && !ids.length) throw new Error('Select at least one queue item.');
+      if (['delete','prepare-drafts','draft-direct','send-selected','delete-drafts'].includes(action) && !ids.length) throw new Error('Select at least one queue item.');
       if(action==='draft-direct'){
         const items=(await request(queueListUrl)).items;
         const picked=partitionQueueSelection(items,ids,'draft');
@@ -446,6 +475,11 @@ function startOutreachQueue() {
         if(picked.skipped.length){renderBulkResults(picked.skipped);status.textContent+=` ${picked.skipped.length} ineligible/duplicate row(s) skipped.`;}return;
       }
       if(action==='send-selected'){await bulkSendSelected(ids);return;}
+      if(action==='delete-drafts'){
+        const picked=(await request('/api/outreach-queue/items',{ids})).items.filter(deletableDraft).map(item=>item.id);
+        if(!picked.length)throw new Error('No selected rows have a Gmail draft to delete.');
+        await deleteDrafts(picked);return;
+      }
       buttons.forEach(b => { b.disabled = true; });
       if(action==='prepare-drafts') {
         const result=await request('/api/outreach-queue/prepare-drafts',{ids});
