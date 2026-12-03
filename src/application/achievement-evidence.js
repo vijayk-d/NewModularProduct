@@ -1,4 +1,6 @@
 import {createHash} from 'node:crypto';
+import {parseJobDescription} from '../domain/job-description/parse-job-description.js';
+import {rankCvCandidates} from '../domain/cv/select-cv.js';
 const sha=s=>createHash('sha256').update(s).digest('hex');
 export const canonicalCvText=text=>String(text??'').replace(/\r\n?/g,'\n').trim();
 // Common words that say nothing about fit; they would otherwise inflate the job-description match.
@@ -56,7 +58,13 @@ export function createAchievementEvidenceService({inventoryRepository,documentEx
   let extracted;try{extracted=await documentExtractor.extract({relativePath:cv.local_path});}catch{bad('CV extraction failed. Check CV_FOLDER and the selected document. No provider request was made.',422);}
   return achievementCatalogue({text:extracted?.text,roleCode,roleName:cv.role_name||roleCode,jobDescriptionText});
  }
- return {async roles(){return (await cvs()).map(x=>({roleCode:x.role_code,roleName:String(x.role_name||x.role_code),hasDocument:Boolean(x.local_path)}));},load,
+ // The same ATS ranking the review page shows (highest first), so Automation picks the CV ranked first there.
+ async function rank({jobDescriptionText='',jobTitle='',organisationName='',location=''}={}){
+  if([jobDescriptionText,jobTitle,organisationName,location].some(v=>typeof v!=='string')||jobDescriptionText.length>100000||!jobDescriptionText.trim())bad('Invalid CV ranking request.');
+  const provided={...(jobTitle.trim()?{role:jobTitle.trim()}:{}),...(organisationName.trim()?{organisationName:organisationName.trim()}:{}),...(location.trim()?{location:location.trim()}:{})};
+  return rankCvCandidates(parseJobDescription(jobDescriptionText,provided),{cvs:await cvs()}).map(({cv,ats})=>({roleCode:cv.role_code,roleName:String(cv.role_name||cv.role_code),score:Number(ats?.score),hasDocument:Boolean(cv.local_path)}));
+ }
+ return {rank,async roles(){return (await cvs()).map(x=>({roleCode:x.role_code,roleName:String(x.role_name||x.role_code),hasDocument:Boolean(x.local_path)}));},load,
  async resolve({roleCode,sourceHash,ids}={}){
   if(!Array.isArray(ids)||ids.length>12||ids.some(id=>typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id))||new Set(ids).size!==ids.length)bad('Choose at most twelve distinct achievement checkboxes.');
   const catalogue=await load({roleCode});if(catalogue.sourceHash!==sourceHash)bad('CV evidence changed. Reload the checklist and review your choices.',409);

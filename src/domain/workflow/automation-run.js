@@ -64,12 +64,17 @@ export function costAllowed(run, estimateUsd) {
 
 // Evidence CV and role codes: the CV whose best twelve statements share most advert terms, plus any role close to it.
 // scores: [{roleCode, relevance: [numbers per statement]}].
-export function chooseCvs(scores = [], {close = 0.8, max = 3} = {}) {
+// The evidence CV is the highest ATS-scored CV that has evidence statements (the CV the review page ranks first).
+// Without an ATS ranking, the CV whose statements best match the advert is used, as before.
+export function chooseCvs(scores = [], {close = 0.8, max = 3, ats = null} = {}) {
   const ranked = scores.map(s => ({roleCode: s.roleCode, score: [...(s.relevance || [])].map(Number).filter(Number.isFinite).sort((a, b) => b - a).slice(0, 12).reduce((n, x) => n + x, 0)}))
     .filter(s => s.roleCode).sort((a, b) => b.score - a.score);
-  if (!ranked.length || ranked[0].score <= 0) return {evidenceCv: '', roleCodes: [], ranked};
-  const top = ranked[0].score;
-  return {evidenceCv: ranked[0].roleCode, roleCodes: ranked.filter(s => s.score >= top * close).slice(0, max).map(s => s.roleCode), ranked};
+  if (!ranked.length || ranked[0].score <= 0) return {evidenceCv: '', roleCodes: [], ranked, basis: 'none'};
+  const top = ranked[0].score, close_ = ranked.filter(s => s.score >= top * close).map(s => s.roleCode);
+  const withEvidence = new Set(ranked.filter(s => s.score > 0).map(s => s.roleCode));
+  const atsTop = (Array.isArray(ats) ? ats : []).filter(a => Number.isFinite(Number(a?.score))).find(a => withEvidence.has(a.roleCode));
+  if (!atsTop) return {evidenceCv: ranked[0].roleCode, roleCodes: close_.slice(0, max), ranked, basis: 'evidence'};
+  return {evidenceCv: atsTop.roleCode, roleCodes: [atsTop.roleCode, ...close_.filter(c => c !== atsTop.roleCode)].slice(0, max), ranked, basis: 'ats', atsScore: Number(atsTop.score)};
 }
 
 // Contacts are settled once new ones have arrived (more than the first count, which is what was already there) and
