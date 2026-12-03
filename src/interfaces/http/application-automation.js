@@ -240,10 +240,17 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       await wait(300);
       draft.click();
       const section = draft.closest('section');
-      const statusText = () => section?.querySelector('[role="status"]')?.textContent || '';
+      const statusText = () => (section?.querySelector('.outreach-queue-status') || section?.querySelector('[role="status"]'))?.textContent || '';
       await until(() => /Creating draft/.test(statusText()), 5000);
       const finished = await until(() => !/Creating draft/.test(statusText()) && !draft.disabled, 180000, 1000);
       if (!finished) return stop('Gmail drafts are still being created. Check the outreach queue, then Continue automation.');
+      // The queue reports "N draft(s) created; M error(s)" with a line per row; anything else is an error message.
+      const result = statusText(), counts = /(\d+) draft\(s\) created; (\d+) error\(s\)/.exec(result);
+      if (!counts) return stop('Gmail drafts were not created: ' + result.replace(/\s+/g, ' ').trim().slice(0, 300) + ' Nothing was sent.');
+      if (Number(counts[2]) > 0) {
+        const first = result.split('\n').slice(1).find(line => !/: draft /.test(line)) || '';
+        return stop(`${counts[1]} draft(s) created, ${counts[2]} failed: ${first.replace(/^[^:]+:\s*/, '').slice(0, 250)} Nothing was sent. Fix this, then use Retry draft in the queue (automation does not retry).`);
+      }
       return done(read(), 'draft', {warning: 'Review each Gmail draft (recipient, subject, CV) before you click Send emails.'});
     }
   };

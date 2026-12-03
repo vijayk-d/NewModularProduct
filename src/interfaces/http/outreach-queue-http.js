@@ -205,9 +205,12 @@ export function createOutreachHttpHandler({ repository, contactStore, getReview,
         htmlLikeCount:Number.isSafeInteger(error.safeDiagnostics.htmlLikeCount)?Math.max(0,error.safeDiagnostics.htmlLikeCount):0,
         tagCategories:Array.isArray(error.safeDiagnostics.tagCategories)?error.safeDiagnostics.tagCategories.filter(v=>/^(?:a|p|br|div|span|strong|b|em|i|u|mark|ul|ol|li|table|tr|td|th|html|body|font|h1|h2|h3|http|https|other)$/.test(v)).slice(0,10):[]
       }:undefined;
-      json(response,statusCode,{ok:false,code:error.code||'OUTREACH_ERROR',error:contentError||error.statusCode?error.message:'Outreach storage is unavailable. Check the server terminal; do not delete the database.',...(safe?{diagnostics:safe}:{})});
+      // A Gmail draft can fail for reasons that are not storage (Gmail access, the CV attachment): say what happened.
+      const draftFailure=route==='/api/outreach-queue/draft-one'&&!contentError&&!error.statusCode;
+      const reason=String(error.message||error.code||error.name||'unknown error').replace(/\s+/g,' ').slice(0,300);
+      json(response,statusCode,{ok:false,code:error.code||'OUTREACH_ERROR',error:contentError||error.statusCode?error.message:draftFailure?'The Gmail draft could not be created: '+reason+'. Nothing was sent; the queue row is kept.':'Outreach storage is unavailable. Check the server terminal; do not delete the database.',...(safe?{diagnostics:safe}:{})});
       if(contentError)console.warn('[OUTREACH_VALIDATION]\n'+JSON.stringify({route,code:error.code,statusCode,...(safe||{})},null,2));
-      else if(!error.statusCode)console.error('[Outreach queue] Storage request failed:',error.code||error.name);
+      else if(!error.statusCode)console.error('[Outreach queue] Request failed:',route,error.code||error.name,'-',reason);
     }
     return true;
   };
