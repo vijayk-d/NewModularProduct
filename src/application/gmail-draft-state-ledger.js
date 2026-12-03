@@ -4,6 +4,10 @@ export const DRAFT_LEDGER_SCHEMA = `CREATE TABLE IF NOT EXISTS outreach_gmail_dr
   sending_account TEXT NOT NULL, payload TEXT NOT NULL,
   UNIQUE(application_key, recipient_key, sending_account)
 );`;
+// A deleted Gmail draft is recorded in its own table, so the existing draft operations table is unchanged.
+export const DRAFT_DELETION_SCHEMA = `CREATE TABLE IF NOT EXISTS outreach_gmail_draft_deletions (
+  id TEXT PRIMARY KEY, operation_id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL
+);`;
 function conflict(message,code='GMAIL_DRAFT_CONFLICT') {const error=new Error(message);error.code=code;error.statusCode=409;throw error;}
 const required=(value,label)=>{if(typeof value!=='string'||!value.trim())conflict(`${label} is required.`,'GMAIL_DRAFT_INVALID');return value.trim();};
 const address=(value,label)=>{const text=required(value,label);if(!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(text))conflict(`${label} is invalid.`,'GMAIL_DRAFT_INVALID');return text.toLowerCase();};
@@ -11,17 +15,37 @@ export function draftSnapshotFingerprint(item) {
   return createHash('sha256').update(JSON.stringify({subject:item.subject,bodyPlainText:item.bodyPlainText,
     bodyHtml:item.bodyHtml||'',attachment:item.attachment||null,...(item.application?.emailTheme!=null?{emailTheme:item.application.emailTheme}:{})})).digest('hex');
 }
-export function createDraftAttemptLedger(db,mirrorQueue=()=>{}) {
-  db.exec(DRAFT_LEDGER_SCHEMA);
+export function createDraftAttemptLedger(db,mirrorQueue=()=>{},{releaseQueue=()=>{}}={}) {
+  db.exec(DRAFT_LEDGER_SCHEMA);db.exec(DRAFT_DELETION_SCHEMA);
   const decode=row=>row?JSON.parse(row.payload):null;
   const get=id=>decode(db.prepare('SELECT payload FROM outreach_gmail_draft_operations WHERE id = ?').get(id));
   const find=(applicationKey,recipientKey,sendingAccount)=>decode(db.prepare(`SELECT payload FROM outreach_gmail_draft_operations
     WHERE application_key = ? AND recipient_key = ? AND sending_account = ?`).get(applicationKey,recipientKey,sendingAccount));
   const write=record=>db.prepare('UPDATE outreach_gmail_draft_operations SET payload = ? WHERE id = ?').run(JSON.stringify(record),record.id);
+  const deletionFor=operationId=>{const row=db.prepare('SELECT payload FROM outreach_gmail_draft_deletions WHERE operation_id = ?').get(operationId);
+    const value=decode(row);return value&&value.operationId===operationId?value:null;};
+  // A drafted operation whose Gmail draft was deleted is released: the row may be drafted (or sent) afresh.
+  const withDeletion=(record,deletion=record?deletionFor(record.id):null)=>record&&deletion&&record.status==='drafted'?
+    {...record,draftDeleted:true,deletedAt:deletion.deletedAt,deletedDraftId:deletion.draftId,deletionOutcome:deletion.outcome}:record;
   return {
-    find({applicationKey,email,sendingAccount}) {return find(required(applicationKey,'Application key'),address(email,'Recipient email'),address(sendingAccount,'Sending account'));},
-    getById(id){return get(required(id,'Draft operation ID'));},
-    list(){return db.prepare('SELECT payload FROM outreach_gmail_draft_operations ORDER BY rowid').all().map(decode);},
+    find({applicationKey,email,sendingAccount}) {return withDeletion(find(required(applicationKey,'Application key'),address(email,'Recipient email'),address(sendingAccount,'Sending account')));},
+    getById(id){return withDeletion(get(required(id,'Draft operation ID')));},
+    list(){const deletions=new Map(db.prepare('SELECT payload FROM outreach_gmail_draft_deletions ORDER BY rowid').all().map(decode).filter(Boolean).map(d=>[d.operationId,d]));
+      return db.prepare('SELECT payload FROM outreach_gmail_draft_operations ORDER BY rowid').all().map(decode).map(record=>withDeletion(record,deletions.get(record?.id)||null));},
+    // Records that the Gmail draft of a drafted operation is gone (deleted now, or already missing in Gmail).
+    recordDeletion({operationId,draftId,outcome='deleted'}={}) {
+      required(operationId,'Draft operation ID');const deleted=required(draftId,'Gmail draft ID');
+      if(!['deleted','already_gone'].includes(outcome))conflict('Draft deletion outcome must be deleted or already_gone.','GMAIL_DRAFT_INVALID');
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const operation=get(operationId);if(!operation)conflict('Draft operation is missing or no longer current.');
+        if(operation.status!=='drafted')conflict('Only a confirmed Gmail draft can be recorded as deleted.');
+        const previous=deletionFor(operationId);if(previous){db.exec('COMMIT');return structuredClone(previous);}
+        const record={id:randomUUID(),operationId,queueId:operation.queueId,draftId:deleted,sendingAccount:operation.sendingAccount,outcome,deletedAt:new Date().toISOString()};
+        db.prepare('INSERT INTO outreach_gmail_draft_deletions (id, operation_id, payload) VALUES (?, ?, ?)').run(record.id,operationId,JSON.stringify(record));
+        releaseQueue(operation,record);db.exec('COMMIT');return structuredClone(record);
+      } catch(error){db.exec('ROLLBACK');throw error;}
+    },
     claim(item,sendingAccount,{retryFailed=false}={}) {
       const queueId=required(item?.id,'Queue ID'),applicationKey=required(item.applicationKey,'Application key');
       const recipientKey=address(item.email,'Recipient email'),account=address(sendingAccount,'Sending account');
@@ -31,7 +55,8 @@ export function createDraftAttemptLedger(db,mirrorQueue=()=>{}) {
       db.exec('BEGIN IMMEDIATE');
       try {
         const previous=find(applicationKey,recipientKey,account);
-        if(previous && !(retryFailed===true && previous.status==='failed' && previous.safeToRetry===true)) {
+        const released=previous?.status==='drafted'&&Boolean(deletionFor(previous.id));
+        if(previous && !released && !(retryFailed===true && previous.status==='failed' && previous.safeToRetry===true)) {
           conflict('A draft operation already exists for this application, recipient and account. Inspect it before any retry.','GMAIL_DRAFT_ALREADY_RESERVED');
         }
         const now=new Date().toISOString();

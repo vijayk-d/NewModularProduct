@@ -24,7 +24,7 @@ export function createGmailSendService({repository,mailboxPort,env=process.env,r
   }
   if(!['new','send_failed','draft_failed'].includes(item.status))fail('This state is not eligible for sending.');
   const d=repository.findDraftOperation?.({applicationKey:item.applicationKey,email:item.email,sendingAccount:account});
-  if(d&&!(d.status==='failed'&&d.safeToRetry===true))fail('Resolve the existing draft operation before sending a new message.');return {mode:'new',state:s};
+  if(d&&!d.draftDeleted&&!(d.status==='failed'&&d.safeToRetry===true))fail('Resolve the existing draft operation before sending a new message.');return {mode:'new',state:s};
  }
  // ctx (optional): eligibilityContext(account), read once for a whole list; same answers, one pass over history.
  function eligibilityContext(account){try{return account&&typeof repository?.getSendStateContext==='function'?repository.getSendStateContext(account):null;}catch{return null;}}

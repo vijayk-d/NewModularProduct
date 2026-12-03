@@ -8,9 +8,10 @@ import { normalizeSubject } from './review-subject.js';
 import { extractOutreachExperienceBody } from './compose-outreach-letter.js';
 import { draftSnapshotFingerprint } from './gmail-draft-state-ledger.js';
 import { runGmailDraftWorker } from './gmail-draft-worker-runner.js';
+import { runGmailDraftDeleteWorker } from './gmail-draft-delete-worker-runner.js';
 const hash=value=>createHash('sha256').update(value).digest('hex');
 function fail(message,code,statusCode=409){const error=new Error(message);error.code=code;error.statusCode=statusCode;throw error;}
-export function createConfirmedGmailDraftService({repository,mailboxPort,env=process.env,runner=runGmailDraftWorker,clock=()=>Date.now(),signatureReader=readGmailSignature,linkTracker=null}={}) {
+export function createConfirmedGmailDraftService({repository,mailboxPort,env=process.env,runner=runGmailDraftWorker,deleteRunner=runGmailDraftDeleteWorker,clock=()=>Date.now(),signatureReader=readGmailSignature,linkTracker=null}={}) {
   const tickets=new Map();
   function getStatus(){const mailbox=mailboxPort.getStatus();const diagnostics=gmailDraftConfigurationDiagnostics({env,mailbox,repository});return {
     draftCreationEnabled:diagnostics.checks.find(check=>check.name==='draftCreationFlag').ok,
@@ -75,13 +76,45 @@ export function createConfirmedGmailDraftService({repository,mailboxPort,env=pro
   function existing(item,account){return repository.findDraftOperation({applicationKey:item.applicationKey,email:item.email,sendingAccount:account});}
   async function verify(account){const result=await mailboxPort.check({confirmed:true,expectedAddress:account});
     if(result.ok!==true||result.mailboxMatch!==true||result.mailbox.toLowerCase()!==account.toLowerCase())fail('Authenticated mailbox does not match the approved sender.','GMAIL_DRAFT_MAILBOX');}
-  const service={getStatus,async draftOne({queueId,confirmed=false,retryFailed=false}={}) {
+  const reasonText=error=>String(error?.message||error?.code||error?.name||'unknown error').replace(/\s+/g,' ').replace(/[.\s]+$/,'').slice(0,300)||'unknown error';
+  // Deletes Gmail drafts JobApp created, one worker call per 100 rows. Never sends; a failure is reported, never retried.
+  async function deleteDrafts({queueIds,confirmed=false}={}){
+    if(confirmed!==true)fail('Confirm the Delete drafts action.','GMAIL_DRAFT_DELETE_CONFIRMATION',400);
+    if(!Array.isArray(queueIds)||!queueIds.length||queueIds.length>1000||queueIds.some(id=>typeof id!=='string'||!id))fail('Select between 1 and 1000 queue rows.','GMAIL_DRAFT_DELETE_SELECTION',400);
+    if(typeof repository?.recordDraftDeletion!=='function')fail('Draft deletion storage is unavailable.','GMAIL_DRAFT_DELETE_STORAGE',503);
+    const account=gate().configuredMailbox,results=[],targets=[];
+    const row=(item,queueId)=>({queueId,email:item?.email||'',draftId:item?.draftId||null});
+    for(const queueId of new Set(queueIds)){
+      const item=repository.getById(queueId),operation=item?.draftOperationId?repository.getDraftOperationById?.(item.draftOperationId):null;
+      const reason=!item?'This queue row no longer exists.':item.status!=='drafted'||!item.draftId?'This row has no Gmail draft to delete.':
+        !operation||operation.status!=='drafted'||operation.draftDeleted||operation.queueId!==item.id?'The recorded draft does not match this row. Refresh the queue.':
+        String(operation.sendingAccount||'').toLowerCase()!==account.toLowerCase()?'This draft was created in another mailbox ('+operation.sendingAccount+').':'';
+      if(reason)results.push({...row(item,queueId),outcome:'skipped',message:reason});else targets.push({item,operation});
+    }
+    for(let start=0;start<targets.length;start+=100){
+      const chunk=targets.slice(start,start+100);let result;
+      try{result=await deleteRunner({payload:{action:'delete_drafts',expectedAddress:account,drafts:chunk.map(t=>({queueId:t.item.id,draftId:t.item.draftId}))}});}
+      catch(error){const why=reasonText(error);for(const t of chunk)results.push({...row(t.item,t.item.id),outcome:'failed',message:`The Gmail draft could not be deleted: ${why}. Nothing was sent; no automatic retry.`});continue;}
+      const byId=new Map((result?.details||[]).map(d=>[d.queueId,d]));
+      for(const t of chunk){
+        const d=byId.get(t.item.id),base=row(t.item,t.item.id);
+        if(d?.status==='deleted'||d?.status==='already_gone'){
+          try{repository.recordDraftDeletion({operationId:t.operation.id,draftId:t.item.draftId,outcome:d.status});
+            results.push({...base,outcome:d.status,message:d.status==='deleted'?'Gmail draft deleted. Nothing was sent.':'The Gmail draft was already gone; recorded as deleted. Nothing was sent.'});}
+          catch(error){results.push({...base,outcome:'failed',message:`Gmail no longer has this draft, but JobApp could not record it: ${reasonText(error)}. Click Delete draft again to record it. Nothing was sent.`});}
+        }else results.push({...base,outcome:'failed',message:`The Gmail draft could not be deleted: ${d?.reason||'the worker gave no reason'}. Nothing was sent; no automatic retry.`});
+      }
+    }
+    const count=kind=>results.filter(r=>r.outcome===kind).length;
+    return {sent:false,deleted:count('deleted'),alreadyGone:count('already_gone'),failed:count('failed'),skipped:count('skipped'),results};
+  }
+  const service={getStatus,deleteDrafts,async draftOne({queueId,confirmed=false,retryFailed=false}={}) {
     if(confirmed!==true)fail('Confirm the Draft action.','GMAIL_DRAFT_CONFIRMATION',400);
     const preview=await service.preview({queueId,confirmed:true,retryFailed});
     return service.create({ticket:preview.ticket,confirmed:true});
   },async preview({queueId,confirmed=false,retryFailed=false}={}){
     const status=gate();if(confirmed!==true||typeof queueId!=='string'||!queueId)fail('Confirm review of one explicit queue item.','GMAIL_DRAFT_CONFIRMATION',400);
-    const value=await prepared(queueId,retryFailed);const previous=existing(value.item,status.configuredMailbox);if(previous&&!(retryFailed===true&&previous.status==='failed'&&previous.safeToRetry===true))fail('A draft operation already exists for this application, recipient and mailbox.','GMAIL_DRAFT_DUPLICATE');
+    const value=await prepared(queueId,retryFailed);const previous=existing(value.item,status.configuredMailbox);if(previous&&!previous.draftDeleted&&!(retryFailed===true&&previous.status==='failed'&&previous.safeToRetry===true))fail('A draft operation already exists for this application, recipient and mailbox.','GMAIL_DRAFT_DUPLICATE');
     await verify(status.configuredMailbox);
     for(const [key,value] of tickets)if(value.expiresAt<clock())tickets.delete(key);
     if(tickets.size>=100)fail('Too many outstanding previews. Wait for expiry or restart before reviewing again.','GMAIL_DRAFT_PREVIEW_LIMIT');
@@ -95,7 +128,7 @@ export function createConfirmedGmailDraftService({repository,mailboxPort,env=pro
     if(approved.expiresAt<clock()||approved.account.toLowerCase()!==status.configuredMailbox.toLowerCase())fail('Preview expired or sender changed. Review again.','GMAIL_DRAFT_TICKET');
     const value=await prepared(approved.queueId,approved.retryFailed);
     if(value.fingerprint!==approved.fingerprint)fail('Message or CV bytes changed after preview. Review again.','GMAIL_DRAFT_CHANGED');
-    const previous=existing(value.item,approved.account);if(previous&&!(approved.retryFailed===true&&previous.status==='failed'&&previous.safeToRetry===true))fail('Draft creation is already reserved or recorded.','GMAIL_DRAFT_DUPLICATE');
+    const previous=existing(value.item,approved.account);if(previous&&!previous.draftDeleted&&!(approved.retryFailed===true&&previous.status==='failed'&&previous.safeToRetry===true))fail('Draft creation is already reserved or recorded.','GMAIL_DRAFT_DUPLICATE');
     await verify(approved.account);
     const final=await prepared(approved.queueId,approved.retryFailed);if(final.fingerprint!==approved.fingerprint)fail('Message or CV changed during account verification. Review again.','GMAIL_DRAFT_CHANGED');
     if(approved.expiresAt<clock())fail('Preview expired during account verification. Review again.','GMAIL_DRAFT_TICKET');

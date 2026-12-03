@@ -58,8 +58,8 @@ export function createOutreachHttpHandler({ repository, contactStore, getReview,
   return async function handleOutreach(request, response, url) {
     if(await handleScheduling(request,response,url))return true;
     const route = url.pathname;
-    if (!['/outreach-queue', '/outreach-queue.js', '/outreach-simple-contacts.js', '/outreach-workflow.css', '/queue-message-editor.js', '/outreach-bulk.js','/outreach-schedule.js', '/api/outreach-queue',
-      '/api/outreach-queue/items', '/api/outreach-queue/add', '/api/outreach-queue/delete', '/api/outreach-queue/clear', '/api/outreach-queue/prepare-drafts', '/api/outreach-queue/gmail-status', '/api/outreach-queue/check-mailbox', '/api/outreach-queue/gmail-draft-status', '/api/outreach-queue/gmail-draft-preview', '/api/outreach-queue/gmail-draft-create', '/api/outreach-queue/draft-one', '/api/outreach-queue/link-and-add', '/api/outreach-queue/message-save','/api/outreach-queue/send-status','/api/outreach-queue/send-prepare','/api/outreach-queue/send-commit','/api/outreach-queue/send-cancel','/api/outreach-queue/send-history','/api/outreach-queue/send-run','/api/outreach-queue/send-run/stop'].includes(route)) return false;
+    if (!['/outreach-queue', '/outreach-queue.js', '/outreach-simple-contacts.js', '/outreach-workflow.css', '/queue-message-editor.js', '/outreach-bulk.js','/outreach-schedule.js', '/outreach-draft-delete.js', '/api/outreach-queue',
+      '/api/outreach-queue/items', '/api/outreach-queue/add', '/api/outreach-queue/delete', '/api/outreach-queue/clear', '/api/outreach-queue/prepare-drafts', '/api/outreach-queue/gmail-status', '/api/outreach-queue/check-mailbox', '/api/outreach-queue/gmail-draft-status', '/api/outreach-queue/gmail-draft-preview', '/api/outreach-queue/gmail-draft-create', '/api/outreach-queue/draft-one', '/api/outreach-queue/draft-delete', '/api/outreach-queue/link-and-add', '/api/outreach-queue/message-save','/api/outreach-queue/send-status','/api/outreach-queue/send-prepare','/api/outreach-queue/send-commit','/api/outreach-queue/send-cancel','/api/outreach-queue/send-history','/api/outreach-queue/send-run','/api/outreach-queue/send-run/stop'].includes(route)) return false;
     try {
       const origin = request.headers.origin;
       if (origin && origin !== `http://${request.headers.host}` && origin !== `https://${request.headers.host}`) {
@@ -68,7 +68,7 @@ export function createOutreachHttpHandler({ repository, contactStore, getReview,
       if (request.headers['sec-fetch-site'] === 'cross-site') {
         json(response, 403, { ok: false, error: 'Cross-site queue access is not allowed.' }); return true;
       }
-      if(request.method==='GET' && ['/outreach-simple-contacts.js','/outreach-workflow.css','/queue-message-editor.js','/outreach-bulk.js','/outreach-schedule.js'].includes(route)){
+      if(request.method==='GET' && ['/outreach-simple-contacts.js','/outreach-workflow.css','/queue-message-editor.js','/outreach-bulk.js','/outreach-schedule.js','/outreach-draft-delete.js'].includes(route)){
         const file=route.slice(1);
         response.writeHead(200,{'content-type':file.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});
         response.end(await readFile(new URL('./'+file,import.meta.url),'utf8'));return true;
@@ -141,6 +141,14 @@ export function createOutreachHttpHandler({ repository, contactStore, getReview,
         console.info('[OUTREACH_ACTION]\n'+JSON.stringify({event:'draft_result',queueId:values.queueId,created:result.created===true,draftId:result.draftId||null,persistenceConfirmed:result.persistenceConfirmed!==false},null,2));
         json(response,result.error?503:200,{ok:!result.error,...result});return true;
       }
+      // Deletes Gmail drafts JobApp created (per row or in bulk). Nothing is sent; failures are never retried.
+      if(request.method==='POST'&&route==='/api/outreach-queue/draft-delete'){
+        if(typeof confirmedDrafts.deleteDrafts!=='function')throw Object.assign(new Error('Draft deletion is unavailable. Nothing was sent.'),{statusCode:503});
+        const values=await body(request);
+        const result=await confirmedDrafts.deleteDrafts({queueIds:values?.queueIds,confirmed:values?.confirmed});
+        console.info('[OUTREACH_ACTION]\n'+JSON.stringify({event:'draft_delete_result',deleted:result.deleted,alreadyGone:result.alreadyGone,failed:result.failed,skipped:result.skipped},null,2));
+        json(response,200,{ok:true,...result});return true;
+      }
       if (!service) { json(response, 503, { ok: false, error: 'Outreach storage is not configured.' }); return true; }
       // Enrichment context, built once per request: attempted keys, the polish gate per application (light read) and the send history.
       const enrichment=()=>{
@@ -207,6 +215,12 @@ export function createOutreachHttpHandler({ repository, contactStore, getReview,
       }:undefined;
       // A Gmail draft can fail for reasons that are not storage (Gmail access, the CV attachment): say what happened.
       const draftFailure=route==='/api/outreach-queue/draft-one'&&!contentError&&!error.statusCode;
+      if(route==='/api/outreach-queue/draft-delete'){
+        const why=String(error.message||error.code||'unknown error').replace(/\s+/g,' ').replace(/[.\s]+$/,'').slice(0,300);
+        json(response,error.statusCode||503,{ok:false,code:error.code||'GMAIL_DRAFT_DELETE',error:/Nothing was sent/.test(why)?why+'.':'The Gmail drafts could not be deleted: '+why+'. Nothing was sent.'});
+        if(!error.statusCode)console.error('[Outreach queue] Draft delete failed:',error.code||error.name,'-',why);
+        return true;
+      }
       const reason=String(error.message||error.code||error.name||'unknown error').replace(/\s+/g,' ').slice(0,300);
       json(response,statusCode,{ok:false,code:error.code||'OUTREACH_ERROR',error:contentError||error.statusCode?error.message:draftFailure?'The Gmail draft could not be created: '+reason+'. Nothing was sent; the queue row is kept.':'Outreach storage is unavailable. Check the server terminal; do not delete the database.',...(safe?{diagnostics:safe}:{})});
       if(contentError)console.warn('[OUTREACH_VALIDATION]\n'+JSON.stringify({route,code:error.code,statusCode,...(safe||{})},null,2));

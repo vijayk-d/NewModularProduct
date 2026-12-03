@@ -52,3 +52,6 @@
 .outreach-queue-pager input[type="search"]{min-width:16rem}
 .outreach-queue-pager [data-queue-page-info]{min-width:12rem;text-align:center}
 .outreach-queue-page-note{flex-basis:100%;font-size:.9em;color:#4b5563}
+.outreach-draft-delete-confirm{margin:.6rem 0;padding:.6rem .8rem;border:1px solid #b42318;border-radius:6px;background:#fff6f5}
+.outreach-draft-delete-confirm p{margin:0 0 .5rem}
+.outreach-draft-delete-confirm button{margin-right:.5rem}
