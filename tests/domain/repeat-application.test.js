@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {findRepeatApplications, titleKey, advertSimilarity} from '../../src/domain/workflow/repeat-application.js';
+import {findRepeatApplications, titleKey, advertSimilarity, differentPlaces} from '../../src/domain/workflow/repeat-application.js';
 import {savedApplications, createRepeatApplicationHandler} from '../../src/interfaces/http/repeat-application-http.js';
 
 // Synthetic adverts only.
@@ -43,6 +43,19 @@ test('same organisation and title without advert text still warns; a different r
   assert.deepEqual(findRepeatApplications(c, [{id: 'a', organisationName: 'EXAMPLE BANK', jobTitle: 'Delivery Manager (Hybrid)'}]).map(f => f.reasons), [['same organisation', 'same job title']]);
   assert.deepEqual(findRepeatApplications(c, [{id: 'b', organisationName: 'Example Bank', jobTitle: 'Programme Manager'}]), []);
   assert.deepEqual(findRepeatApplications(c, [{id: 'c', organisationName: 'Another Bank', jobTitle: 'Delivery Manager'}]), [], 'a common title alone is not a repeat');
+});
+
+test('the same role in a different location is not a repeat; remote, unknown or the same place still is', () => {
+  assert.equal(differentPlaces('Leeds (Hybrid)', 'Manchester, UK'), true);
+  assert.equal(differentPlaces('Leeds, West Yorkshire - Hybrid', 'leeds'), false);
+  assert.equal(differentPlaces('Remote, UK', 'Leeds'), false, 'remote names no place');
+  assert.equal(differentPlaces('', 'Leeds'), false, 'unknown is not a difference');
+  const c = {...base, jobLocation: 'Leeds (Hybrid)'};
+  const same = {id: 'm', organisationName: 'Example Bank', jobTitle: 'Delivery Manager', jobDescriptionText: advert, jobAdvertLink: 'https://www.linkedin.com/jobs/view/4100000555/'};
+  assert.deepEqual(findRepeatApplications(c, [{...same, jobLocation: 'Manchester'}]), [], 'same company, advert and title but another city');
+  assert.deepEqual(findRepeatApplications(c, [{...same, jobLocation: 'Leeds, England'}])[0].reasons.slice(0, 3), ['same organisation', 'same job title', 'same location']);
+  assert.equal(findRepeatApplications(c, [{...same, jobLocation: ''}]).length, 1, 'no location saved: still warn');
+  assert.equal(findRepeatApplications(c, [{...same, jobLocation: 'Manchester', jobAdvertLink: base.jobAdvertLink}]).length, 1, 'the very same advert link always warns');
 });
 
 test('the endpoint reads every saved application, changes nothing, and adds the outcome', async () => {

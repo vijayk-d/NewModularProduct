@@ -15,14 +15,21 @@ export function advertSimilarity(a, b) {
   return Math.round(jaccard(shingles(a), shingles(b)) * 100) / 100;
 }
 const linkKey = link => { try { const u = new URL(String(link)); const id = /\/jobs\/view\/(?:[^/]*-)?(\d{6,})/.exec(u.pathname)?.[1]; return id ? 'linkedin:' + id : (u.hostname.replace(/^www\./, '') + u.pathname).replace(/\/+$/, '').toLowerCase(); } catch { return ''; } };
+// Place words only: work pattern and country words say nothing about which office the role is in.
+const PLACE_FILLER = new Set(['hybrid', 'remote', 'uk', 'united', 'kingdom', 'england', 'scotland', 'wales', 'gb', 'great', 'britain', 'office', 'onsite', 'on', 'site', 'based', 'home', 'working', 'flexible', 'and', 'or', 'with', 'in', 'the', 'days', 'day', 'week', 'per', 'a']);
+export const placeKey = location => new Set(words(location).filter(w => !PLACE_FILLER.has(w) && !/^\d+$/.test(w)));
+// Different places only when both name one and they share no place word (Leeds vs Manchester); unknown or remote is not a difference.
+export const differentPlaces = (a, b) => { const x = placeKey(a), y = placeKey(b); if (!x.size || !y.size) return false; for (const w of x) if (y.has(w)) return false; return true; };
 const sameOrg = (a, b) => { const x = advertiserKey(a), y = advertiserKey(b); return Boolean(x && y) && (x === y || x.startsWith(y + ' ') || y.startsWith(x + ' ')); };
 
-// candidate and past items: {id, organisationName, jobTitle, jobDescriptionText, jobAdvertLink, savedAt}.
+// candidate and past items: {id, organisationName, jobTitle, jobDescriptionText, jobAdvertLink, jobLocation, savedAt}.
+// The same role in a different location is a different application, unless the advert link is the same.
 export function findRepeatApplications(candidate, past = [], {max = 3} = {}) {
   const t = titleKey(candidate.jobTitle), link = linkKey(candidate.jobAdvertLink), found = [];
   for (const p of past) {
     if (!p || p.id === candidate.id) continue;
     const sameLink = Boolean(link) && link === linkKey(p.jobAdvertLink);
+    if (!sameLink && differentPlaces(candidate.jobLocation, p.jobLocation)) continue;
     const org = sameOrg(candidate.organisationName, p.organisationName);
     const pt = titleKey(p.jobTitle), titleScore = jaccard(new Set(t), new Set(pt)), title = t.length > 0 && titleScore >= 0.75;
     const text = advertSimilarity(candidate.jobDescriptionText, p.jobDescriptionText);
@@ -32,6 +39,7 @@ export function findRepeatApplications(candidate, past = [], {max = 3} = {}) {
     if (sameLink) reasons.push('same advert link');
     if (org) reasons.push('same organisation');
     if (title) reasons.push(titleScore === 1 ? 'same job title' : 'similar job title');
+    if (placeKey(candidate.jobLocation).size && placeKey(p.jobLocation).size && !differentPlaces(candidate.jobLocation, p.jobLocation)) reasons.push('same location');
     if (text >= 0.35) reasons.push(`advert text ${Math.round(text * 100)}% the same`);
     const strength = (sameLink ? 4 : 0) + (text >= 0.6 ? 3 : text >= 0.35 ? 1 : 0) + (org ? 1 : 0) + (title ? 1 : 0);
     found.push({id: p.id, organisationName: String(p.organisationName || ''), jobTitle: String(p.jobTitle || ''), savedAt: p.savedAt || null, reasons, strength});
