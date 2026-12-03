@@ -3,6 +3,7 @@ import {attachUnsentLetterUpdateControls} from './unsent-letter-update-controls.
 import {attachApplicationExportControls} from './application-export-controls.js';
 import './tailored-cv-controls.js';
 import './application-outcome-controls.js';
+import './repeat-application-controls.js';
 import './application-questions-controls.js';
 import './recruiter-reply-controls.js';
 import './letter-keyword-controls.js';
