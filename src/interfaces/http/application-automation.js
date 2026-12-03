@@ -126,8 +126,13 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
         try { const {catalogue} = await api('/api/preparation/achievements', {roleCode: role.roleCode, jobDescriptionText: jd}); const rel = (catalogue.candidates || []).map(c => c.relevance || 0); scores.push({roleCode: role.roleCode, relevance: rel}); note('info', role.roleCode + ': ' + rel.length + ' statement(s) read in ' + (now() - t0) + 'ms'); }
         catch (e) { note('warning', role.roleCode + ' could not be read: ' + e.message); }
       }
-      const choice = chooseCvs(scores);
-      note('info', 'Chosen: evidence CV ' + (choice.evidenceCv || 'none') + '; role codes ' + (choice.roleCodes.join(', ') || 'none') + '; top scores ' + choice.ranked.slice(0, 4).map(r => r.roleCode + '=' + r.score).join(', '));
+      // The evidence CV is the one the review page ranks first by ATS score (among CVs with evidence statements).
+      const value = name => f.elements.namedItem(name)?.value || '';
+      let ats = null;
+      try { ats = (await api('/api/preparation/cv-ranking', {jobDescriptionText: jd, jobTitle: value('jobTitle'), organisationName: value('organisationName'), location: value('jobLocation')})).ranked; note('info', 'ATS ranking: ' + (ats || []).slice(0, 4).map(r => r.roleCode + '=' + r.score).join(', ')); }
+      catch (e) { note('warning', 'ATS ranking unavailable (' + e.message + '); choosing by evidence match instead'); }
+      const choice = chooseCvs(scores, {ats});
+      note('info', 'Chosen: evidence CV ' + (choice.evidenceCv || 'none') + '; role codes ' + (choice.roleCodes.join(', ') || 'none') + '; top scores ' + choice.ranked.slice(0, 4).map(r => r.roleCode + '=' + r.score).join(', ') + (choice.basis === 'ats' ? '; chosen by highest ATS score (' + choice.atsScore + ')' : choice.basis === 'evidence' ? '; chosen by best evidence match' : ''));
       if (!choice.evidenceCv) return stop('No CV matches this advert well enough to choose one. Choose the role codes and CV yourself, then Continue automation.');
       const list = doc.getElementById('preferred-role-list');
       for (const box of list?.querySelectorAll('input[type="checkbox"]') || []) { const want = choice.roleCodes.includes(box.value); if (box.checked !== want) { box.checked = want; changed(box); } }
