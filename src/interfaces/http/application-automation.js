@@ -266,7 +266,8 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       return done(read(), 'save');
     },
     async queue(run) {
-      const pick = body => { let n = 0; for (const tr of body?.rows || []) { const box = tr.querySelector('[type="checkbox"]'), email = tr.querySelector('.candidate-email')?.value || ''; if (!box) continue; const want = /@/.test(email); if (box.checked !== want) { box.checked = want; changed(box); } if (want) n++; } return n; };
+      // tickAll: every row with an email (contacts linked to this application). Otherwise only the page's own ticks are kept.
+      const pick = (body, tickAll = true) => { let n = 0; for (const tr of body?.rows || []) { const box = tr.querySelector('[type="checkbox"]'), email = tr.querySelector('.candidate-email')?.value || ''; if (!box) continue; const want = /@/.test(email) && (tickAll || box.checked); if (box.checked !== want) { box.checked = want; changed(box); } if (want) n++; } return n; };
       const refresh = $('.refresh-imported-contacts-button');
       if (refresh) {
         write({...read(), message: 'Refreshing contacts…'});
@@ -290,14 +291,15 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
         }
       } else note('info', 'No ticked contacts in the available table to link.');
       const linked = $('.linked-imported-contacts-body'), organisation = $('.organisation-contact-summary-body');
-      const press = async (button, body) => {
-        if (!button || !pick(body)) return;
+      const press = async (button, body, tickAll) => {
+        if (!button || !pick(body, tickAll)) return;
         const status = (body.closest('section')?.querySelector('.organisation-contact-status')) || null;
         button.click(); queued++;
         await until(() => !button.disabled && !/Saving/.test(status?.textContent || ''), 30000);
       };
       await press([...doc.querySelectorAll('.linked-contact-actions button')].find(b => b.textContent.trim() === 'Queue selected linked contacts'), linked);
-      await press($('[data-org-queue]'), organisation);
+      // Organisation contacts can be dozens of company people with guessed addresses: only those the page ticked are queued.
+      await press($('[data-org-queue]'), organisation, false);
       if (!queued) return stop('No contact with an email address to queue. Add or check a contact email on this page, then Continue automation.');
       return done(read(), 'queue');
     },
@@ -306,6 +308,9 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       const draft = $('[data-queue-action="draft-direct"]');
       if (!all || !draft) return stop('The outreach queue is not on this page.');
       try { draft.closest('section')?.scrollIntoView({block: 'start'}); } catch {}
+      const rows = section => section?.querySelectorAll('.outreach-queue-checkbox').length || 0;
+      const queueSection = draft.closest('section');
+      if (rows(queueSection) > DRAFT_LIMIT && run.acknowledged !== 'draft') return ask('the outreach queue for this application has ' + rows(queueSection) + ' rows, more than ' + DRAFT_LIMIT + '. Remove the rows you do not want (or tick only the ones to draft and click Draft yourself). To draft every row on this page, carry on.', queueSection);
       if (!all.checked) { all.checked = true; changed(all); }
       await wait(300);
       draft.click();
@@ -381,6 +386,8 @@ export function observePage(doc, automation, {now = () => Date.now()} = {}) {
     } catch (e) { note('request', method + ' ' + path + ' failed: ' + e.message); throw e; }
   };
 }
+
+const DRAFT_LIMIT = 10;
 
 export function attachAutomation(doc = document, options) {
   const automation = createAutomation(doc, options);

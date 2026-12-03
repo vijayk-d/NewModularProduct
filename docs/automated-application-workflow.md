@@ -127,6 +127,7 @@ Checked against `src/interfaces/http/review-page.js` (`openSearchTabsStep`) and
 | Situation | What happens |
 |---|---|
 | Possible repeat application | Stops at step 5; you continue or cancel |
+| More than 10 rows in the outreach queue | Stops before drafting ("Your decision is needed"); remove unwanted rows, or carry on to draft them all |
 | Polish click refused by the page (its cost check still running) | Automate waits for the check first; if the page still refuses, it stops with the page's reason, nothing spent, and Continue tries the click again |
 | Saved job title and advert title differ | Stops after the repeat check (and again before polishing if still open): "Your decision is needed", with the role-title box opened and highlighted. Choose the title, click Confirm application role, then Continue automation |
 | You decline the cost approval | Stops at step 9; nothing saved |
