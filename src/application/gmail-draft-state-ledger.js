@@ -4,8 +4,10 @@ export const DRAFT_LEDGER_SCHEMA = `CREATE TABLE IF NOT EXISTS outreach_gmail_dr
   sending_account TEXT NOT NULL, payload TEXT NOT NULL,
   UNIQUE(application_key, recipient_key, sending_account)
 );`;
-// A deleted Gmail draft is recorded in its own table, so the existing draft operations table is unchanged.
-export const DRAFT_DELETION_SCHEMA = `CREATE TABLE IF NOT EXISTS outreach_gmail_draft_deletions (
+// A deleted Gmail draft is recorded in its own table. The repository keeps that table in a separate database file
+// (attached as draft_deletions), so the schema of the existing outreach database is unchanged.
+export const DRAFT_DELETION_TABLE = 'outreach_gmail_draft_deletions';
+export const draftDeletionSchema = (table = DRAFT_DELETION_TABLE) => `CREATE TABLE IF NOT EXISTS ${table} (
   id TEXT PRIMARY KEY, operation_id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL
 );`;
 function conflict(message,code='GMAIL_DRAFT_CONFLICT') {const error=new Error(message);error.code=code;error.statusCode=409;throw error;}
@@ -15,14 +17,15 @@ export function draftSnapshotFingerprint(item) {
   return createHash('sha256').update(JSON.stringify({subject:item.subject,bodyPlainText:item.bodyPlainText,
     bodyHtml:item.bodyHtml||'',attachment:item.attachment||null,...(item.application?.emailTheme!=null?{emailTheme:item.application.emailTheme}:{})})).digest('hex');
 }
-export function createDraftAttemptLedger(db,mirrorQueue=()=>{},{releaseQueue=()=>{}}={}) {
-  db.exec(DRAFT_LEDGER_SCHEMA);db.exec(DRAFT_DELETION_SCHEMA);
+export function createDraftAttemptLedger(db,mirrorQueue=()=>{},{releaseQueue=()=>{},deletionTable=DRAFT_DELETION_TABLE}={}) {
+  if(!/^(?:[a-z_]+\.)?[a-z_]+$/.test(deletionTable))throw new Error('Invalid draft deletion table name.');
+  db.exec(DRAFT_LEDGER_SCHEMA);db.exec(draftDeletionSchema(deletionTable));
   const decode=row=>row?JSON.parse(row.payload):null;
   const get=id=>decode(db.prepare('SELECT payload FROM outreach_gmail_draft_operations WHERE id = ?').get(id));
   const find=(applicationKey,recipientKey,sendingAccount)=>decode(db.prepare(`SELECT payload FROM outreach_gmail_draft_operations
     WHERE application_key = ? AND recipient_key = ? AND sending_account = ?`).get(applicationKey,recipientKey,sendingAccount));
   const write=record=>db.prepare('UPDATE outreach_gmail_draft_operations SET payload = ? WHERE id = ?').run(JSON.stringify(record),record.id);
-  const deletionFor=operationId=>{const row=db.prepare('SELECT payload FROM outreach_gmail_draft_deletions WHERE operation_id = ?').get(operationId);
+  const deletionFor=operationId=>{const row=db.prepare(`SELECT payload FROM ${deletionTable} WHERE operation_id = ?`).get(operationId);
     const value=decode(row);return value&&value.operationId===operationId?value:null;};
   // A drafted operation whose Gmail draft was deleted is released: the row may be drafted (or sent) afresh.
   const withDeletion=(record,deletion=record?deletionFor(record.id):null)=>record&&deletion&&record.status==='drafted'?
@@ -30,7 +33,7 @@ export function createDraftAttemptLedger(db,mirrorQueue=()=>{},{releaseQueue=()=
   return {
     find({applicationKey,email,sendingAccount}) {return withDeletion(find(required(applicationKey,'Application key'),address(email,'Recipient email'),address(sendingAccount,'Sending account')));},
     getById(id){return withDeletion(get(required(id,'Draft operation ID')));},
-    list(){const deletions=new Map(db.prepare('SELECT payload FROM outreach_gmail_draft_deletions ORDER BY rowid').all().map(decode).filter(Boolean).map(d=>[d.operationId,d]));
+    list(){const deletions=new Map(db.prepare(`SELECT payload FROM ${deletionTable} ORDER BY rowid`).all().map(decode).filter(Boolean).map(d=>[d.operationId,d]));
       return db.prepare('SELECT payload FROM outreach_gmail_draft_operations ORDER BY rowid').all().map(decode).map(record=>withDeletion(record,deletions.get(record?.id)||null));},
     // Records that the Gmail draft of a drafted operation is gone (deleted now, or already missing in Gmail).
     recordDeletion({operationId,draftId,outcome='deleted'}={}) {
@@ -40,9 +43,10 @@ export function createDraftAttemptLedger(db,mirrorQueue=()=>{},{releaseQueue=()=
       try {
         const operation=get(operationId);if(!operation)conflict('Draft operation is missing or no longer current.');
         if(operation.status!=='drafted')conflict('Only a confirmed Gmail draft can be recorded as deleted.');
-        const previous=deletionFor(operationId);if(previous){db.exec('COMMIT');return structuredClone(previous);}
+        // Already recorded: the queue row is released again (idempotent), in case only the deletion was saved.
+        const previous=deletionFor(operationId);if(previous){releaseQueue(operation,previous);db.exec('COMMIT');return structuredClone(previous);}
         const record={id:randomUUID(),operationId,queueId:operation.queueId,draftId:deleted,sendingAccount:operation.sendingAccount,outcome,deletedAt:new Date().toISOString()};
-        db.prepare('INSERT INTO outreach_gmail_draft_deletions (id, operation_id, payload) VALUES (?, ?, ?)').run(record.id,operationId,JSON.stringify(record));
+        db.prepare(`INSERT INTO ${deletionTable} (id, operation_id, payload) VALUES (?, ?, ?)`).run(record.id,operationId,JSON.stringify(record));
         releaseQueue(operation,record);db.exec('COMMIT');return structuredClone(record);
       } catch(error){db.exec('ROLLBACK');throw error;}
     },

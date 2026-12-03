@@ -86,6 +86,13 @@ export function createConfirmedGmailDraftService({repository,mailboxPort,env=pro
     const row=(item,queueId)=>({queueId,email:item?.email||'',draftId:item?.draftId||null});
     for(const queueId of new Set(queueIds)){
       const item=repository.getById(queueId),operation=item?.draftOperationId?repository.getDraftOperationById?.(item.draftOperationId):null;
+      // The deletion was recorded but the row was not released (two database files): finish it without calling Gmail.
+      if(item?.status==='drafted'&&operation?.draftDeleted&&operation.queueId===item.id){
+        try{repository.recordDraftDeletion({operationId:operation.id,draftId:item.draftId||operation.deletedDraftId,outcome:operation.deletionOutcome||'deleted'});
+          results.push({...row(item,queueId),outcome:'already_gone',message:'This Gmail draft was already recorded as deleted; the row is back to new. Nothing was sent.'});}
+        catch(error){results.push({...row(item,queueId),outcome:'failed',message:`The recorded deletion could not be applied to this row: ${reasonText(error)}. Nothing was sent.`});}
+        continue;
+      }
       const reason=!item?'This queue row no longer exists.':item.status!=='drafted'||!item.draftId?'This row has no Gmail draft to delete.':
         !operation||operation.status!=='drafted'||operation.draftDeleted||operation.queueId!==item.id?'The recorded draft does not match this row. Refresh the queue.':
         String(operation.sendingAccount||'').toLowerCase()!==account.toLowerCase()?'This draft was created in another mailbox ('+operation.sendingAccount+').':'';

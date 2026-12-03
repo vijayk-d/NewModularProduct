@@ -158,3 +158,44 @@ test('only drafted rows with a Gmail draft ID are deletable in the browser', () 
   assert.equal(deletableDraft({ status: 'drafted', draftId: null }), false);
   assert.equal(deletableDraft({ status: 'new', draftId: 'd1' }), false);
 });
+
+test('draft deletions are kept in their own file: the outreach.db schema is unchanged', async t => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { DRAFT_DELETIONS_FILE } = await import('../../src/infrastructure/outreach/sqlite-outreach-repository.js');
+  const folder = await mkdtemp(path.join(tmpdir(), 'draft-deletions-file-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const file = path.join(folder, 'outreach.db');
+  const schema = target => { const db = new DatabaseSync(target, { readOnly: true }); try { return db.prepare('SELECT type,name,sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type,name').all(); } finally { db.close(); } };
+  const repository = createOutreachRepository({ filePath: file });
+  const item = drafted(repository, 1);
+  const before = JSON.stringify(schema(file));
+  assert.ok(!before.includes('outreach_gmail_draft_deletions'), 'outreach.db holds no deletions table');
+  const mailboxPort = { getStatus: () => ({ mailboxCheckEnabled: true, configurationReady: true, configuredFromAddress: account }), async check() {} };
+  const service = createConfirmedGmailDraftService({ repository, mailboxPort, env: { ENABLE_GMAIL_DRAFT_CREATION: 'true', CV_FOLDER: folder },
+    deleteRunner: async args => ({ sent: 0, details: args.payload.drafts.map(d => ({ queueId: d.queueId, status: 'deleted' })) }) });
+  assert.equal((await service.deleteDrafts({ queueIds: [item.id], confirmed: true })).deleted, 1);
+  repository.close();
+  assert.equal(JSON.stringify(schema(file)), before, 'deleting a draft does not change the outreach.db schema');
+  assert.ok(JSON.stringify(schema(path.join(folder, DRAFT_DELETIONS_FILE))).includes('outreach_gmail_draft_deletions'));
+  const reopened = createOutreachRepository({ filePath: file });
+  try {
+    assert.equal(reopened.getById(item.id).status, 'new');
+    assert.equal(reopened.getDraftOperationById(item.draftOperationId).draftDeleted, true);
+  } finally { reopened.close(); }
+});
+
+test('a deletion recorded without releasing its row is finished on the next Delete, without calling Gmail', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'draft-delete-repair-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const item = { id: 'q1', email: 'person@example.test', status: 'drafted', draftId: 'draft-1', draftOperationId: 'op1' };
+  const recorded = [], calls = [];
+  const repository = { getById: () => item, findDraftOperation() {}, claimDraftOperation() {}, recordDraftOutcome() {},
+    getDraftOperationById: () => ({ id: 'op1', queueId: 'q1', status: 'drafted', sendingAccount: account, draftDeleted: true, deletedDraftId: 'draft-1', deletionOutcome: 'deleted' }),
+    recordDraftDeletion(value) { recorded.push(value); return value; } };
+  const service = createConfirmedGmailDraftService({ repository, env: { ENABLE_GMAIL_DRAFT_CREATION: 'true', CV_FOLDER: root },
+    mailboxPort: { getStatus: () => ({ mailboxCheckEnabled: true, configurationReady: true, configuredFromAddress: account }) },
+    deleteRunner: async args => { calls.push(args); throw new Error('Gmail must not be called'); } });
+  const result = await service.deleteDrafts({ queueIds: ['q1'], confirmed: true });
+  assert.equal(calls.length, 0); assert.deepEqual(recorded, [{ operationId: 'op1', draftId: 'draft-1', outcome: 'deleted' }]);
+  assert.equal(result.alreadyGone, 1); assert.match(result.results[0].message, /already recorded as deleted; the row is back to new\. Nothing was sent\./);
+});
