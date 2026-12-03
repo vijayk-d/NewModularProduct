@@ -51,19 +51,26 @@ export function createConfirmedGmailDraftService({repository,mailboxPort,env=pro
     if(!draft.attachment?.relativePath)fail('A selected CV attachment is required.','GMAIL_DRAFT_ATTACHMENT');
     const relative=String(draft.attachment.relativePath).replaceAll('\\','/');
     if(/^(?:\/|[A-Za-z]:)/.test(relative))fail('CV attachment must be relative to CV_FOLDER.','GMAIL_DRAFT_ATTACHMENT');
+    const tailored=draft.attachment.root==='tailored',folderName=tailored?'TAILORED_CV_FOLDER':'CV_FOLDER',folder=String(env[folderName]||'').trim();
+    if(!folder)fail(folderName+' is not set for this server, so the selected CV ('+relative+') cannot be attached. Set it in .env and restart.','GMAIL_DRAFT_ATTACHMENT',400);
     try {
-    const tailored=draft.attachment.root==='tailored';
-    const root=await realpath(path.resolve(String((tailored?env.TAILORED_CV_FOLDER:env.CV_FOLDER)||'')));
+    const root=await realpath(path.resolve(folder));
     const file=await realpath(path.resolve(root,relative));
     const within=path.relative(root,file);
     if(!within||within==='..'||within.startsWith('..'+path.sep)||path.isAbsolute(within)||!(tailored?['.pdf']:['.pdf','.docx']).includes(path.extname(file).toLowerCase()))fail('Selected CV is outside CV_FOLDER or is not a PDF/DOCX.','GMAIL_DRAFT_ATTACHMENT');
     const info=await stat(file);if(!info.isFile()||info.size>20*1024*1024)fail('Selected CV is missing or exceeds 20 MiB.','GMAIL_DRAFT_ATTACHMENT');
     const bytes=await readFile(file);if(bytes.length>20*1024*1024)fail('Selected CV exceeds 20 MiB.','GMAIL_DRAFT_ATTACHMENT');if(tailored&&hash(bytes)!==draft.attachment.sha256)fail('The tailored CV PDF changed after it was queued. Remove and requeue.','GMAIL_DRAFT_ATTACHMENT');draft.attachment={...draft.attachment,sha256:hash(bytes),sizeBytes:bytes.length};
-    const signedOnly=await applyGmailSignature(draft,{account:getStatus().configuredMailbox,env,signatureReader});
+    } catch(error){if(error?.statusCode)throw error;
+      // Say which part failed: a missing file and an unreadable folder need different fixes.
+      const why=error?.code==='ENOENT'?(error.path&&path.resolve(error.path)===path.resolve(folder)?'the '+folderName+' folder does not exist':'the file '+relative+' is not in '+folderName):error?.code?error.code:'the file could not be read';
+      fail('Selected CV could not be read or verified: '+why+'. Check '+folderName+' and requeue if needed.','GMAIL_DRAFT_ATTACHMENT',400);}
+    // The signature and link tracking report their own failures (they are not CV problems).
+    let signedOnly;try{signedOnly=await applyGmailSignature(draft,{account:getStatus().configuredMailbox,env,signatureReader});}
+    catch(error){if(error?.statusCode)throw error;fail('The Gmail signature could not be read: '+(error?.message||'unknown error')+'. Nothing was sent.','GMAIL_DRAFT_SIGNATURE',400);}
     // Link-click tracking (off unless ENABLE_LINK_TRACKING=true): same ids every time, so the fingerprint is stable.
-    const signed=linkTracker?await linkTracker.track(signedOnly,item):signedOnly;
+    let signed;try{signed=linkTracker?await linkTracker.track(signedOnly,item):signedOnly;}
+    catch(error){if(error?.statusCode)throw error;fail('Link tracking could not prepare the message: '+(error?.message||'unknown error')+'. Nothing was sent.','GMAIL_DRAFT_TRACKING',400);}
     return {item,draft:signed,fingerprint:hash(JSON.stringify(signed))};
-    } catch(error){if(error?.statusCode)throw error;fail('Selected CV could not be read or verified. Check CV_FOLDER and requeue if needed.','GMAIL_DRAFT_ATTACHMENT',400);}
   }
   function existing(item,account){return repository.findDraftOperation({applicationKey:item.applicationKey,email:item.email,sendingAccount:account});}
   async function verify(account){const result=await mailboxPort.check({confirmed:true,expectedAddress:account});
