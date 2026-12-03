@@ -4,7 +4,7 @@ import {findRepeatApplications} from '../../domain/workflow/repeat-application.j
 
 const ROUTE = /^\/api\/reviews\/([A-Za-z0-9_-]{1,100})\/repeats$/;
 const facts = (id, r) => ({id, organisationName: r?.formData?.organisationName || '', jobTitle: r?.formData?.jobTitle || '', jobDescriptionText: r?.formData?.jobDescriptionText || '',
-  jobAdvertLink: r?.formData?.jobAdvertLink || '', savedAt: savedOn(r?.createdAt ?? r?.updatedAt)});
+  jobAdvertLink: r?.formData?.jobAdvertLink || '', jobLocation: r?.formData?.jobLocation || '', savedAt: savedOn(r?.createdAt ?? r?.updatedAt)});
 const savedOn = v => { const d = new Date(typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v); return v != null && Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : null; };
 
 // Every saved application, read page by page (durable store) or directly (a plain Map in tests).
