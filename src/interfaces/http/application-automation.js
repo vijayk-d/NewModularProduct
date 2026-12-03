@@ -222,10 +222,20 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       if (!allowed.ok) return stop(allowed.reason + ' Polish by hand, or raise the amount with a new run.');
       if (!(await saveIfUnsaved())) return stop('The letter has unsaved changes that did not save. Save the application, then Continue automation.');
       const button = f.querySelector('button[type="submit"]');
+      // The page checks the cost itself (on load and after the scenario ticks); a Polish click during that check is refused.
+      if (!(await until(() => !button.disabled, 30000))) return stop('The page is still checking the polishing cost. Wait a moment, then Continue automation.');
+      await wait(400);
+      if (!(await until(() => !button.disabled, 30000))) return stop('The page is still checking the polishing cost. Wait a moment, then Continue automation.');
+      const before = read();
       write(completeStep(read(), 'polish', {now: now(), spentUsd: model.estimatedTokenCostUsd}));
       write({...read(), message: 'Polishing with ' + (model.label || model.id) + '. This can take up to a minute; the page will reload.'});
       f.requestSubmit(button);
-      return 'navigating';
+      const beside = () => f.querySelector('[data-polishing-run-summary]')?.textContent || '';
+      const started = await until(() => /^Polishing with/.test(beside()) ? 'started' : /Still checking|No polishing call was made|Cancelled/.test(beside()) ? 'refused' : '', 30000, 250);
+      if (started === 'started') return 'navigating';
+      write({...read(), step: 'polish', done: before.done, spentUsd: before.spentUsd, status: 'running'});
+      note('warning', 'Polish was not started by the page: ' + (beside() || 'no response within 30s'));
+      return stop('Polishing did not start: ' + (beside().replace(/\s+/g, ' ').trim().slice(0, 200) || 'the page did not respond.') + ' Nothing was spent. Continue automation to try the Polish click again.');
     },
     async apply(run) {
       const f = await until(() => doc.getElementById('apply-refinement-form'), 5000);
@@ -257,8 +267,29 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     },
     async queue(run) {
       const pick = body => { let n = 0; for (const tr of body?.rows || []) { const box = tr.querySelector('[type="checkbox"]'), email = tr.querySelector('.candidate-email')?.value || ''; if (!box) continue; const want = /@/.test(email); if (box.checked !== want) { box.checked = want; changed(box); } if (want) n++; } return n; };
-      const linked = $('.linked-imported-contacts-body'), organisation = $('.organisation-contact-summary-body');
+      const refresh = $('.refresh-imported-contacts-button');
+      if (refresh) {
+        write({...read(), message: 'Refreshing contacts…'});
+        refresh.click(); await wait(500);
+        await until(() => !refresh.disabled, 30000); await wait(1000);
+      }
       let queued = 0;
+      // New contacts from the LinkedIn tabs are in the available table; the page ticks decision-makers and recruiters for you.
+      const linkForm = $('form[action="/recruiter-contacts/link"]'), linkButton = linkForm?.querySelector('[type="submit"]');
+      const available = [...($('.available-imported-contacts-body')?.rows || [])].filter(tr => tr.querySelector('[type="checkbox"]')?.checked);
+      if (linkButton && available.length) {
+        for (const tr of available) { const box = tr.querySelector('[type="checkbox"]'); if (!/@/.test(tr.querySelector('.candidate-email')?.value || '')) { box.checked = false; changed(box); } }
+        if (available.some(tr => tr.querySelector('[type="checkbox"]').checked)) {
+          const status = () => linkForm.parentElement?.querySelector('.simple-contact-status')?.textContent || '';
+          write({...read(), message: 'Linking selected contacts and adding them to the queue…'});
+          linkForm.requestSubmit(linkButton); queued++;
+          await wait(500);
+          await until(() => !linkButton.disabled && !/^Saving/.test(status()), 60000);
+          note('info', 'Link and add selected to queue: ' + status().slice(0, 200));
+          await wait(1000);
+        }
+      } else note('info', 'No ticked contacts in the available table to link.');
+      const linked = $('.linked-imported-contacts-body'), organisation = $('.organisation-contact-summary-body');
       const press = async (button, body) => {
         if (!button || !pick(body)) return;
         const status = (body.closest('section')?.querySelector('.organisation-contact-status')) || null;
@@ -274,6 +305,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       const all = await until(() => $('.queue-select-all'), 15000);
       const draft = $('[data-queue-action="draft-direct"]');
       if (!all || !draft) return stop('The outreach queue is not on this page.');
+      try { draft.closest('section')?.scrollIntoView({block: 'start'}); } catch {}
       if (!all.checked) { all.checked = true; changed(all); }
       await wait(300);
       draft.click();

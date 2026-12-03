@@ -57,6 +57,36 @@ test('a paid step above the approved amount stops before anything is spent', asy
   expect(posts).toEqual([]);
 });
 
+test('Polish waits for the page cost check, and moves on only once the page has really started polishing', async ({page, app}) => {
+  test.setTimeout(60000);
+  page.on('dialog', d => { throw new Error('No browser dialog expected: ' + d.message()); });
+  const posts = [];
+  // A slow cost check: the page's own check on load is still running when the step begins.
+  await page.route('**/cover-letter-refinement/estimate', async route => { await new Promise(r => setTimeout(r, 2500)); await route.continue(); });
+  await page.route('**/cover-letter-refinement', route => { if (route.request().method() !== 'POST') return route.continue(); posts.push(1); return route.fulfill({contentType: 'text/html', body: '<!doctype html><title>Polished</title><p>Polished (test)</p>'}); });
+  await seed(page, run('polish', {maxUsd: 5, done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios']}));
+  await page.goto(app.url + '/applications/r1');
+  await expect(page.locator('body')).toContainText('Polished (test)', {timeout: 40000});
+  expect(posts).toHaveLength(1);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('jobapp.automation.run')));
+  expect(saved.step).toBe('apply');
+  expect(saved.done).toContain('polish');
+});
+
+test('Queue refreshes contacts, links the ticked new contacts and adds them to the queue', async ({page, app}) => {
+  test.setTimeout(60000);
+  page.on('dialog', d => { throw new Error('No browser dialog expected: ' + d.message()); });
+  const contact = {id: 'c1', fullName: 'Sam Recruiter', firstName: 'Sam', lastName: 'Recruiter', role: 'Talent Acquisition Partner', selectedEmail: 'sam@example.test', emailCandidates: ['sam@example.test'], verified: true};
+  await page.route('**/api/recruiter-contacts/linking**', route => route.fulfill({json: {ok: true, linked: [], unlinked: [contact]}}));
+  const linkPosts = [];
+  await page.route('**/api/outreach-queue/link-and-add', route => { linkPosts.push(route.request().postDataJSON()); return route.fulfill({json: {ok: true, added: 1, items: []}}); });
+  await seed(page, run('queue', {done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply', 'keywords', 'save']}));
+  await page.goto(app.url + '/applications/r1');
+  await expect.poll(() => linkPosts.length, {timeout: 40000}).toBe(1);
+  expect(linkPosts[0].rows.map(r => r.email)).toEqual(['sam@example.test']);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('jobapp.automation.run')).log.map(e => e.text).join(' | ')), {timeout: 20000}).toContain('Link and add selected to queue');
+});
+
 test('a possible repeat stops the run until you choose to continue', async ({page, app}) => {
   await page.goto(app.url + '/applications/r1');
   await page.evaluate(() => fetch('/api/reviews/r1/repeats').then(r => r.json()));
