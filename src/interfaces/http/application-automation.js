@@ -133,9 +133,17 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       for (const box of list?.querySelectorAll('input[type="checkbox"]') || []) { const want = choice.roleCodes.includes(box.value); if (box.checked !== want) { box.checked = want; changed(box); } }
       const cv = doc.getElementById('achievement-cv');
       if (!cv) return stop('The evidence CV choice is not on this page.');
-      if (cv.value !== choice.evidenceCv) { cv.value = choice.evidenceCv; changed(cv); }
-      const ready = await until(() => /selected from/.test(doc.getElementById('achievement-status')?.textContent || ''), 30000);
-      if (!ready) return stop('The chosen CV did not finish loading its evidence. Check the CV, then Continue automation.');
+      // Loaded means the form holds this CV's code and source hash. When the box already shows the CV (the form remembers
+      // your last choice) a change event does nothing and Load achievements can be disabled, so it is chosen again.
+      const code = f.elements.namedItem('achievementCvRoleCode'), hash = f.elements.namedItem('achievementSourceHash');
+      const loaded = () => code?.value === choice.evidenceCv && Boolean(hash?.value) && Boolean(doc.querySelector('#achievement-options input[type="checkbox"], #achievement-options p'));
+      write({...read(), message: 'Loading the evidence statements from ' + choice.evidenceCv + '…'});
+      if (cv.value !== choice.evidenceCv) { cv.value = choice.evidenceCv; changed(cv); note('info', 'Evidence CV set to ' + choice.evidenceCv); }
+      else if (!loaded()) { cv.value = ''; changed(cv); cv.value = choice.evidenceCv; changed(cv); note('info', 'Evidence CV already chosen; loading its statements'); }
+      else note('info', 'Evidence CV already loaded');
+      const ready = await until(loaded, 30000);
+      if (!ready) return stop('The chosen CV (' + choice.evidenceCv + ') did not finish loading its evidence: ' + (doc.getElementById('achievement-status')?.textContent || 'no message') + ' Check the CV, then Continue automation.');
+      note('info', (doc.getElementById('achievement-status')?.textContent || '').slice(0, 120));
       const poster = f.elements.namedItem('importJobPosters');
       if (poster && !poster.disabled) poster.checked = true;
       return done(run, 'prepare');
@@ -147,7 +155,11 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
         if (run.generateSubmittedAt) return stop('Generate application did not complete. Check the form, then press Generate application yourself, or End automation.');
         const submit = f.querySelector('button[type="submit"]');
         write({...read(), generateSubmittedAt: now(), message: 'Generating the application. This page will reload.'});
-        f.requestSubmit(submit); return 'navigating';
+        f.requestSubmit(submit);
+        // A real submit leaves this page; still here after 15 seconds means the form refused it (for example evidence still loading).
+        await wait(15000);
+        if (doc.getElementById('application-form') === f) { const why = [doc.getElementById('achievement-status')?.textContent, f.querySelector('.stored-advert-pending-notice:not([hidden])')?.textContent].filter(Boolean).join(' '); write({...read(), generateSubmittedAt: 0}); return stop('Generate application did not start. ' + (why ? 'The form says: ' + why.slice(0, 200) + ' ' : '') + 'Check the form, then Continue automation.'); }
+        return 'navigating';
       }
       if (!reviewId()) return stop('The application page did not load after Generate application.');
       write({...read(), reviewId: reviewId()});
