@@ -1,7 +1,7 @@
 // Automate: one advert from the form to Gmail drafts, using the page's own controls, and a pause before sending.
 // It never sends, never retries an external step, and stops (keeping what is done) whenever something needs you.
 // The run is remembered in this browser so it carries on across the page loads that Generate and Polish cause.
-import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, stepLabel} from '../../domain/workflow/automation-run.js';
+import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
 
 export const RUN_KEY = 'jobapp.automation.run';
 const DEFAULT_LIMIT_KEY = 'jobapp.automation.limitUsd';
@@ -11,6 +11,8 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
   const read = () => { try { return JSON.parse(store.getItem(RUN_KEY) || 'null'); } catch { return null; } };
   const write = run => { if (run) run = {...run, updatedAt: now()}; try { if (run) store.setItem(RUN_KEY, JSON.stringify(run)); else store.removeItem(RUN_KEY); } catch {} render(); return run; };
   const $ = s => doc.querySelector(s);
+  const note = (kind, text) => { const r = read(); if (r) write(logEvent(r, {kind, text}, now())); };
+  const live = () => { const r = read(); return Boolean(r && isLive(r, now()) && r.status === 'running'); };
   const reviewId = () => $('input[name="reviewId"]')?.value || '';
   const form = () => doc.getElementById('application-form');
   async function api(url, body) {
@@ -63,7 +65,20 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     if (run.status === 'running') button('Stop', () => write(stopRun(read(), 'Stopped by you. Everything done so far is kept; Continue automation carries on from this step.', {now: now()})));
     if (run.status === 'stopped') { button('Continue automation', () => { const r = read(); write({...continueRun(r, {now: now()}), acknowledged: r.step}); go(); }); button('End automation', () => write(null)); }
     if (run.status === 'finished') button('Close', () => write(null));
+    const report = () => diagnosticsReport(read(), {page: doc.defaultView.location.pathname, userAgent: doc.defaultView.navigator.userAgent});
+    const copy = button('Copy diagnostics', async () => {
+      try { await doc.defaultView.navigator.clipboard.writeText(report()); copy.textContent = 'Diagnostics copied'; }
+      catch { const area = doc.createElement('textarea'); area.value = report(); area.rows = 8; area.style.width = '100%'; area.readOnly = true; panel.append(area); area.select(); }
+    });
+    copy.dataset.automationDiagnostics = '';
     children.push(actions);
+    if (run.log?.length) {
+      const what = doc.createElement('details'); what.dataset.automationLog = '';
+      const sum = doc.createElement('summary'); sum.textContent = 'What happened (latest ' + Math.min(8, run.log.length) + ')';
+      const ul = doc.createElement('ul'); ul.style.paddingLeft = '18px';
+      for (const e of run.log.slice(-8)) { const li = doc.createElement('li'); li.textContent = new Date(e.t).toLocaleTimeString('en-GB') + ' ' + e.kind + ': ' + e.text; ul.append(li); }
+      what.append(sum, ul); children.push(what);
+    }
     panel.replaceChildren(...children);
   }
 
@@ -103,10 +118,16 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       if (!jd.trim()) return stop('The advert has no job description, so the CV cannot be chosen.');
       const {roles} = await api('/api/preparation/options');
       const scores = [];
-      for (const role of (roles || []).filter(r => r.hasDocument !== false)) {
-        try { const {catalogue} = await api('/api/preparation/achievements', {roleCode: role.roleCode, jobDescriptionText: jd}); scores.push({roleCode: role.roleCode, relevance: (catalogue.candidates || []).map(c => c.relevance || 0)}); } catch {}
+      const usable = (roles || []).filter(r => r.hasDocument !== false);
+      note('info', usable.length + ' CV(s) to compare' + ((roles || []).length > usable.length ? ' (' + ((roles || []).length - usable.length) + ' without a document skipped)' : ''));
+      for (const [i, role] of usable.entries()) {
+        write({...read(), message: 'Reading CV ' + (i + 1) + ' of ' + usable.length + ' (' + role.roleCode + ') to choose the best match…'});
+        const t0 = now();
+        try { const {catalogue} = await api('/api/preparation/achievements', {roleCode: role.roleCode, jobDescriptionText: jd}); const rel = (catalogue.candidates || []).map(c => c.relevance || 0); scores.push({roleCode: role.roleCode, relevance: rel}); note('info', role.roleCode + ': ' + rel.length + ' statement(s) read in ' + (now() - t0) + 'ms'); }
+        catch (e) { note('warning', role.roleCode + ' could not be read: ' + e.message); }
       }
       const choice = chooseCvs(scores);
+      note('info', 'Chosen: evidence CV ' + (choice.evidenceCv || 'none') + '; role codes ' + (choice.roleCodes.join(', ') || 'none') + '; top scores ' + choice.ranked.slice(0, 4).map(r => r.roleCode + '=' + r.score).join(', '));
       if (!choice.evidenceCv) return stop('No CV matches this advert well enough to choose one. Choose the role codes and CV yourself, then Continue automation.');
       const list = doc.getElementById('preferred-role-list');
       for (const box of list?.querySelectorAll('input[type="checkbox"]') || []) { const want = choice.roleCodes.includes(box.value); if (box.checked !== want) { box.checked = want; changed(box); } }
@@ -254,7 +275,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       return done(read(), 'draft', {warning: 'Review each Gmail draft (recipient, subject, CV) before you click Send emails.'});
     }
   };
-  const stop = reason => { write(stopRun(read(), reason, {now: now()})); return 'stopped'; };
+  const stop = reason => { write(logEvent(stopRun(read(), reason, {now: now()}), {kind: 'stop', text: reason}, now())); return 'stopped'; };
   const done = (run, id, options = {}) => { write(completeStep(read(), id, {now: now(), ...options})); return 'next'; };
   const skip = (run, id, reason) => { write(skipStep(read(), id, reason, {now: now()})); return 'next'; };
 
@@ -269,10 +290,12 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
         if (mine !== generation || !isLive(run, now()) || run.status !== 'running') break;
         if (run.reviewId && reviewId() && run.reviewId !== reviewId()) break; // another application's page: leave it alone
         const step = steps[run.step]; if (!step) break;
-        write({...run, message: ''});
+        write(logEvent({...run, message: ''}, {kind: 'start', text: stepLabel(run.step)}, now()));
+        const began = now();
         let outcome;
         try { outcome = await withTimeout(step(run), STEP_LIMIT_MS[run.step] || 60000, 'This step took longer than expected.'); }
-        catch (e) { outcome = mine === generation ? stop(e.message + ' Nothing was retried; Continue automation tries this step once more when you are ready.') : 'stopped'; }
+        catch (e) { note('error', (e?.message || String(e)) + (e?.stack ? ' | ' + String(e.stack).split('\n').slice(1, 3).join(' ') : '')); outcome = mine === generation ? stop(e.message + ' Nothing was retried; Continue automation tries this step once more when you are ready.') : 'stopped'; }
+        note('end', run.step + ' → ' + outcome + ' after ' + Math.round((now() - began) / 1000) + 's');
         if (outcome !== 'next') break;
       }
     }
@@ -281,8 +304,31 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
   return {attachStart, render, go, read, write, steps};
 }
 
+// Watches the page while a run is going: script errors, unhandled failures, and app requests that fail or are slow.
+// Only the request method, path, status and error text are kept (no letter text or query strings); emails are masked.
+export function observePage(doc, automation, {now = () => Date.now()} = {}) {
+  const win = doc.defaultView;
+  if (!win || win.__automationObserver) return; win.__automationObserver = true;
+  const live = () => { const r = automation.read(); return Boolean(r && r.status === 'running'); };
+  const note = (kind, text) => { if (live()) { const r = automation.read(); automation.write(logEvent(r, {kind, text}, now())); } };
+  win.addEventListener('error', e => note('page-error', (e.message || 'Script error') + (e.filename ? ' at ' + String(e.filename).replace(/^https?:\/\/[^/]+/, '') + ':' + e.lineno : '')));
+  win.addEventListener('unhandledrejection', e => note('page-error', 'Unhandled: ' + (e.reason?.message || String(e.reason))));
+  const original = win.fetch?.bind(win);
+  if (original) win.fetch = async (input, init = {}) => {
+    const url = String(input?.url || input), method = (init.method || input?.method || 'GET').toUpperCase(), started = now();
+    let path = url; try { path = new URL(url, win.location.href).pathname; } catch {}
+    try {
+      const r = await original(input, init), took = now() - started;
+      if (!r.ok && live()) { let message = ''; try { message = (await r.clone().json()).error || ''; } catch {} note('request', method + ' ' + path + ' → ' + r.status + (message ? ' ' + message : '')); }
+      else if (took > 10000) note('slow', method + ' ' + path + ' took ' + Math.round(took / 1000) + 's');
+      return r;
+    } catch (e) { note('request', method + ' ' + path + ' failed: ' + e.message); throw e; }
+  };
+}
+
 export function attachAutomation(doc = document, options) {
   const automation = createAutomation(doc, options);
+  observePage(doc, automation);
   automation.attachStart();
   automation.render();
   const run = automation.read();

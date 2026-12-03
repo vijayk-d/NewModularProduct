@@ -50,3 +50,18 @@ test('contacts are settled once the count holds steady, or after the wait', () =
   assert.deepEqual(contactsSettled([0, 4, 7, 7, 7], 0, 30000), {settled: true, timedOut: false});
   assert.deepEqual(contactsSettled([0, 0], 0, 120000), {settled: true, timedOut: true});
 });
+
+test('the diagnostics log keeps the latest events, masks emails and reads as a plain report', async () => {
+  const {logEvent, diagnosticsReport, LOG_LIMIT, redact} = await import('../../src/domain/workflow/automation-run.js');
+  let run = startRun({maxUsd: 0.1, now: Date.UTC(2026, 11, 3, 10)});
+  for (let i = 0; i < LOG_LIMIT + 5; i++) run = logEvent(run, {kind: 'info', text: 'event ' + i}, Date.UTC(2026, 11, 3, 10, 0, i));
+  assert.equal(run.log.length, LOG_LIMIT);
+  assert.equal(run.log[0].text, 'event 5');
+  assert.equal(redact('Draft for sam.recruiter@agency.test failed'), 'Draft for [email] failed');
+  run = logEvent(stopRun(run, 'Gmail drafts were not created: invalid_grant for me@example.test.'), {kind: 'stop', text: 'invalid_grant for me@example.test'});
+  const report = diagnosticsReport(run, {page: '/applications/r1'});
+  assert.match(report, /^JobApp automation diagnostics\nStatus: stopped · step: prepare/);
+  assert.match(report, /\[prepare\] stop: invalid_grant for \[email\]/);
+  assert.ok(!report.includes('@example.test'), 'no email address in the report');
+  assert.equal(diagnosticsReport(null), 'No automation run in this browser.');
+});

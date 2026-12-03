@@ -80,3 +80,30 @@ export function contactsSettled(counts = [], startedAt, now = Date.now(), wait =
 }
 
 export function stepLabel(id) { return AUTOMATION_STEPS.find(s => s.id === id)?.label || id; }
+
+// ---- Diagnostics: what happened in the run, kept with it, so a stop or a slow step can be explained and improved.
+export const LOG_LIMIT = 150;
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+// Email addresses are masked: the report is for finding faults, not for contact details.
+export const redact = text => String(text ?? '').replace(EMAIL, '[email]').replace(/\s+/g, ' ').trim().slice(0, 400);
+export function logEvent(run, {kind = 'info', text = '', step} = {}, now = Date.now()) {
+  if (!run) return run;
+  const entry = {t: now, step: step || run.step, kind: String(kind), text: redact(text)};
+  return {...run, log: [...(run.log || []), entry].slice(-LOG_LIMIT)};
+}
+export function diagnosticsReport(run, {page = '', userAgent = '', appVersion = ''} = {}) {
+  if (!run) return 'No automation run in this browser.';
+  const time = t => new Date(t).toISOString().slice(11, 19);
+  const lines = [
+    'JobApp automation diagnostics',
+    `Status: ${run.status} · step: ${run.step} · started ${new Date(run.startedAt).toISOString()} · last update ${new Date(run.updatedAt || run.startedAt).toISOString()}`,
+    `Done: ${run.done.join(', ') || 'none'}`,
+    `Message: ${redact(run.message) || 'none'}`,
+    `Approved $${Number(run.maxUsd).toFixed(2)} · estimated so far $${Number(run.spentUsd).toFixed(4)}`,
+    `Page: ${redact(page)}${appVersion ? ' · app ' + appVersion : ''}${userAgent ? ' · ' + redact(userAgent).slice(0, 120) : ''}`,
+    ...(run.warnings.length ? ['Warnings:', ...run.warnings.map(w => '- ' + redact(w))] : []),
+    'Events (oldest first, UTC):',
+    ...(run.log || []).map(e => `${time(e.t)} [${e.step}] ${e.kind}: ${e.text}`)
+  ];
+  return lines.join('\n');
+}

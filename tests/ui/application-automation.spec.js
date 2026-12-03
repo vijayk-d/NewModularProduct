@@ -95,3 +95,20 @@ test('Continue automation restarts a stopped step straight away', async ({page, 
   await expect(panel.locator('[data-automation-step="keywords"]')).toHaveAttribute('data-state', 'done', {timeout: 30000});
   await expect(panel.locator('[data-automation-message]')).toHaveText(/No contact with an email address to queue/, {timeout: 30000});
 });
+
+test('the run keeps a diagnostics log: failed requests and stops are recorded and can be copied', async ({page, app}) => {
+  await page.addInitScript(() => { window.__copied = ''; Object.defineProperty(navigator, 'clipboard', {value: {writeText: async t => { window.__copied = t; }}}); });
+  await page.route('**/api/reviews/r1/repeats', route => route.fulfill({status: 500, json: {ok: false, error: 'Repeat check failed; nothing was changed.'}}));
+  await seed(page, run('repeat', {done: ['prepare', 'generate']}));
+  await page.goto(app.url + '/applications/r1');
+  const panel = page.locator('#automation-panel');
+  await expect(panel).toContainText('Automation stopped', {timeout: 15000});
+  await panel.locator('[data-automation-log] summary').click();
+  await expect(panel.locator('[data-automation-log]')).toContainText('GET /api/reviews/r1/repeats → 500 Repeat check failed');
+  await panel.getByRole('button', {name: 'Copy diagnostics'}).click();
+  await expect(panel.getByRole('button', {name: 'Diagnostics copied'})).toBeVisible();
+  const report = await page.evaluate(() => window.__copied);
+  expect(report).toContain('JobApp automation diagnostics');
+  expect(report).toContain('[repeat] start: Check for a repeat application');
+  expect(report).toContain('[repeat] stop: Repeat check failed');
+});
