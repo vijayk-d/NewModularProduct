@@ -49,6 +49,9 @@ export function attachReplyControls(doc = document, fetchImpl = fetch, clipboard
   const panel = el(doc, 'details', {class: 'questions-panel'});
   const intro = el(doc, 'p', {class: 'reply-hint', 'data-reply-intro': '', text: 'Loading…'});
 
+  // What this email is for: a reply to their message, or one of your own follow-ups (after an interview, a rejection...).
+  const purposeChoice = el(doc, 'select', {id: 'reply-purpose', 'data-reply-purpose': ''}, [el(doc, 'option', {value: 'reply', text: 'Reply to their message'})]);
+  const purposeField = el(doc, 'div', {class: 'reply-grid'}, [field('What is this email?', purposeChoice)]);
   // Step 1: their reply.
   const find = el(doc, 'button', {type: 'button', text: 'Find their reply in Gmail (read-only)', hidden: ''});
   // Their own address finds the exact conversation even when they replied from a different address than the one you emailed.
@@ -63,7 +66,8 @@ export function attachReplyControls(doc = document, fetchImpl = fetch, clipboard
   const repliesList = el(doc, 'div', {class: 'reply-list', role: 'list', 'aria-label': 'Replies found', 'data-reply-list': '', hidden: ''});
   const source = el(doc, 'span', {class: 'reply-source', 'data-reply-source': '', hidden: ''});
   const theirs = el(doc, 'textarea', {id: 'reply-their-message', rows: '7', placeholder: 'Their reply appears here when found in Gmail, or paste it'});
-  const step1 = el(doc, 'fieldset', {class: 'reply-step'}, [el(doc, 'legend', {text: '1. Their reply'}), addressField, el(doc, 'div', {class: 'reply-actions'}, [find]), findHint, repliesList, source, field('Their reply', theirs)]);
+  const step1Legend = el(doc, 'legend', {text: '1. Their reply'}), theirLabel = el(doc, 'span', {text: 'Their reply'});
+  const step1 = el(doc, 'fieldset', {class: 'reply-step'}, [step1Legend, addressField, el(doc, 'div', {class: 'reply-actions'}, [find]), findHint, repliesList, source, el(doc, 'label', {class: 'reply-field'}, [theirLabel, theirs])]);
 
   // Step 2: your answer.
   const name = el(doc, 'input', {id: 'reply-recipient-name', type: 'text', maxlength: '80', autocomplete: 'off'});
@@ -129,7 +133,26 @@ export function attachReplyControls(doc = document, fetchImpl = fetch, clipboard
   const OPEN_KEY = 'jobapp.replyOpen.' + reviewId;
   try { panel.open = doc.defaultView?.localStorage?.getItem(OPEN_KEY) === 'true'; } catch {}
   panel.addEventListener('toggle', () => { try { doc.defaultView?.localStorage?.setItem(OPEN_KEY, String(panel.open)); } catch {} });
-  panel.append(el(doc, 'summary', {}, [el(doc, 'h2', {id: 'recruiter-reply-title', text: 'Reply assistant'})]), intro, patternsLine, step1, step2, step3);
+  // A follow-up needs no message from them: their last message is optional, and what they asked does not apply.
+  const NOTE_HINTS = {
+    reply: note.placeholder,
+    'interview-thanks': 'For example: Met Sam and Priya on Tuesday; we discussed the PI planning approach and the regulatory roadmap.',
+    'interview-follow-up': 'For example: Interviewed on 2 December with Sam; they said they would decide within a week.',
+    'application-follow-up': 'For example: Applied on 25 November through the website and emailed Sam the same day.',
+    'feedback-request': 'For example: Interviewed on 2 December; told today the role went to another candidate.',
+    'keep-in-touch': 'For example: The role was filled internally; I would like to hear about similar roles.'
+  };
+  function applyPurpose() {
+    const reply = purposeChoice.value === 'reply';
+    step1Legend.textContent = reply ? '1. Their reply' : '1. Their last message (optional)';
+    theirLabel.textContent = reply ? 'Their reply' : 'Their last message (optional)';
+    topicsField.hidden = !reply;
+    if (!reply && statusChoice.querySelector('option[value="none"]')) statusChoice.value = 'none';
+    note.placeholder = NOTE_HINTS[purposeChoice.value] || NOTE_HINTS.reply;
+    estimate.textContent = reply ? 'Estimate: draft a reply with AI' : 'Estimate: draft this email with AI';
+  }
+  purposeChoice.addEventListener('change', applyPurpose);
+  panel.append(el(doc, 'summary', {}, [el(doc, 'h2', {id: 'recruiter-reply-title', text: 'Reply assistant'})]), intro, patternsLine, purposeField, step1, step2, step3);
   section.append(panel);
   const anchor = doc.getElementById('application-questions') || doc.getElementById('tailored-cv') || doc.querySelector('.panel--decision');
   if (anchor?.parentNode) anchor.after(section); else (doc.querySelector('main') || doc.body).append(section);
@@ -143,8 +166,8 @@ export function attachReplyControls(doc = document, fetchImpl = fetch, clipboard
   // A reply updates the application's Outcome (forward only); the Outcome section refreshes itself.
   const outcomeText = o => o ? ` Outcome updated: ${o.label}.` : '';
   const outcomeChanged = o => { if (o) doc.dispatchEvent(new (doc.defaultView?.CustomEvent || CustomEvent)('application-outcome-changed', {detail: o})); };
-  const spec = () => ({messageId: selected || undefined, theirMessage: theirs.value, recipientName: name.value, applicationStatus: statusChoice.value, ownerNote: note.value,
-    topics: topicRows.filter(r => r.box.checked).map(r => ({id: r.t.id, answer: r.answer ? r.answer.value : ''}))});
+  const spec = () => ({purpose: purposeChoice.value, messageId: selected || undefined, theirMessage: theirs.value, recipientName: name.value, applicationStatus: statusChoice.value, ownerNote: note.value,
+    topics: purposeChoice.value === 'reply' ? topicRows.filter(r => r.box.checked).map(r => ({id: r.t.id, answer: r.answer ? r.answer.value : ''})) : []});
   const shortDate = value => { const t = Date.parse(value); return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'}) : String(value || ''); };
 
   // Replies kept with this application: newest first. Choosing one fills their reply, their name and its saved draft.
@@ -265,6 +288,7 @@ export function attachReplyControls(doc = document, fetchImpl = fetch, clipboard
 
   call('').then(o => {
     statusChoice.replaceChildren(...Object.entries(o.statuses).map(([value, label]) => el(doc, 'option', {value, text: label})));
+    if (o.purposes) purposeChoice.replaceChildren(...Object.entries(o.purposes).map(([value, label]) => el(doc, 'option', {value, text: label})));
     buildTopics(o.topics);
     const p = o.patterns || {total: 0, topics: []};
     patternsLine.hidden = !p.total;
