@@ -66,10 +66,10 @@ export function createConfirmedGmailDraftService({repository,mailboxPort,env=pro
       fail('Selected CV could not be read or verified: '+why+'. Check '+folderName+' and requeue if needed.','GMAIL_DRAFT_ATTACHMENT',400);}
     // The signature and link tracking report their own failures (they are not CV problems).
     let signedOnly;try{signedOnly=await applyGmailSignature(draft,{account:getStatus().configuredMailbox,env,signatureReader});}
-    catch(error){if(error?.statusCode)throw error;fail('The Gmail signature could not be read: '+(error?.message||'unknown error')+'. Nothing was sent.','GMAIL_DRAFT_SIGNATURE',400);}
+    catch(error){if(error?.statusCode)throw error;fail('The Gmail signature could not be read: '+String(error?.message||'unknown error').replace(/[.\s]+$/,'')+'. Nothing was sent.','GMAIL_DRAFT_SIGNATURE',400);}
     // Link-click tracking (off unless ENABLE_LINK_TRACKING=true): same ids every time, so the fingerprint is stable.
     let signed;try{signed=linkTracker?await linkTracker.track(signedOnly,item):signedOnly;}
-    catch(error){if(error?.statusCode)throw error;fail('Link tracking could not prepare the message: '+(error?.message||'unknown error')+'. Nothing was sent.','GMAIL_DRAFT_TRACKING',400);}
+    catch(error){if(error?.statusCode)throw error;fail('Link tracking could not prepare the message: '+String(error?.message||'unknown error').replace(/[.\s]+$/,'')+'. Nothing was sent.','GMAIL_DRAFT_TRACKING',400);}
     return {item,draft:signed,fingerprint:hash(JSON.stringify(signed))};
   }
   function existing(item,account){return repository.findDraftOperation({applicationKey:item.applicationKey,email:item.email,sendingAccount:account});}

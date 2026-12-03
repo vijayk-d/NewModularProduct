@@ -78,6 +78,6 @@ test('confirmed worker receives the signed body, once, after explicit confirmati
 test('a draft failure names its real cause: missing CV file, or the Gmail signature (not a CV problem)',async t=>{
  const f=await fixture(t);f.queue.attachment.relativePath='missing.pdf';
  await assert.rejects(f.service.preview({queueId:f.queue.id,confirmed:true}),/Selected CV could not be read or verified: the file missing\.pdf is not in CV_FOLDER/);
- const g=await fixture(t,{signatureReader:async()=>{throw new Error('invalid_grant');}});
- await assert.rejects(g.service.preview({queueId:g.queue.id,confirmed:true}),error=>/The Gmail signature could not be read: invalid_grant/.test(error.message)&&!/Selected CV/.test(error.message));
+ const g=await fixture(t,{signatureReader:async()=>{throw new Error('invalid_grant. Re-authorise Gmail.');}});
+ await assert.rejects(g.service.preview({queueId:g.queue.id,confirmed:true}),error=>/The Gmail signature could not be read: invalid_grant\. Re-authorise Gmail\. Nothing was sent\.$/.test(error.message)&&!/Selected CV/.test(error.message));
 });
