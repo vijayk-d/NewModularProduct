@@ -13,10 +13,10 @@ const test = base.extend({app: async ({}, use) => {
   finally { server.closeAllConnections(); await new Promise(res => server.close(res)); }
 }});
 
-test('Keywords highlights at most five phrases, one per paragraph, never the job title or a lone ordinary word', async ({page, app}) => {
+test('Keywords highlights the first use of every requirement, with no limit, and leaves existing highlights alone', async ({page, app}) => {
   await page.goto(app.url + '/applications/r1');
   const result = await page.evaluate(async () => {
-    const {markKeywordPhrases, MAX_KEYWORD_HIGHLIGHTS} = await import('/letter-keyword-controls.js');
+    const {markKeywordPhrases} = await import('/letter-keyword-controls.js');
     const editor = document.createElement('div');
     editor.innerHTML = [
       '<p>The Senior Project Manager role appeals to me for clear governance and benefits realisation.</p>',
@@ -37,17 +37,16 @@ test('Keywords highlights at most five phrases, one per paragraph, never the job
       t('Jira', ['jira'], 'tool'), t('PRINCE2', ['prince2'], 'certification', 'desirable')]);
     const marks = [...editor.querySelectorAll('mark[data-highlight-origin]')];
     const perBlock = [...editor.querySelectorAll('p,li')].map(b => new Set([...b.querySelectorAll('mark')].map(m => m.dataset.highlightId || m.dataset.highlightQuote)).size);
-    return {max: MAX_KEYWORD_HIGHLIGHTS, marked, total: new Set(marks.map(m => m.dataset.highlightId || m.dataset.highlightQuote)).size, texts: marks.map(m => m.textContent), perBlock};
+    return {marked, total: new Set(marks.map(m => m.dataset.highlightId || m.dataset.highlightQuote)).size, texts: marks.map(m => m.textContent), perBlock};
   });
-  expect(result.max).toBe(5);
-  expect(result.total).toBeLessThanOrEqual(5);
-  expect(result.marked).toBe(4);
-  expect(result.perBlock.every(n => n <= 1)).toBe(true);
-  expect(result.texts.join(' | ')).not.toMatch(/Senior Project Manager/);
-  expect(result.texts).not.toContain('budget');
+  expect(result.marked).toBeGreaterThan(5);
+  expect(result.total).toBe(result.marked + 1);
+  expect(result.texts).toContain('consistent governance');
+  for (const words of [/RAID management/, /stakeholder engagement/, /release planning/, /Jira/, /PRINCE2/]) expect(result.texts.join(' | ')).toMatch(words);
+  expect(result.perBlock.every(n => n <= 2)).toBe(true);
 });
 
-test('a letter whose paragraphs are separated by line breaks gets one highlight per paragraph, not one in all', async ({page, app}) => {
+test('a letter whose paragraphs are separated by line breaks is highlighted throughout, not only in its first lines', async ({page, app}) => {
   await page.goto(app.url + '/applications/r1');
   const result = await page.evaluate(async () => {
     const {markKeywordPhrases} = await import('/letter-keyword-controls.js');
@@ -65,4 +64,23 @@ test('a letter whose paragraphs are separated by line breaks gets one highlight 
   expect(result.first).toBe(3);
   expect(result.again).toBe(0);
   expect(result.texts).toEqual(['clear governance', 'ran structured RAID management', 'value stakeholder engagement', 'PRINCE2']);
+});
+
+test('the job title is never highlighted, even with extras in the saved title or a requirement that is only a title', async ({page, app}) => {
+  await page.goto(app.url + '/applications/r1');
+  const result = await page.evaluate(async () => {
+    const {markKeywordPhrases} = await import('/letter-keyword-controls.js');
+    const editor = document.createElement('div');
+    editor.innerHTML = '<p>I am applying for the Senior Agile Delivery Manager opportunity.</p>'
+      + '<p>The Senior Agile Delivery Manager role appeals to me for its complex digital delivery and governance.</p>'
+      + '<ul><li>At Example Bank, I introduced remote PI planning for distributed squads.</li></ul>';
+    document.body.append(editor);
+    const t = (term, stems) => ({term, stems, category: 'skill', priority: 'essential'});
+    const marked = markKeywordPhrases(editor, [t('Agile delivery', ['agil', 'deliver']), t('Delivery Manager', ['deliver', 'manag']), t('Digital delivery', ['digital', 'deliver']), t('PI planning', ['pi', 'planning'])],
+      {jobTitle: 'Senior Agile Delivery Manager (Contract) - London'});
+    return {marked, texts: [...editor.querySelectorAll('mark')].map(m => m.textContent)};
+  });
+  expect(result.texts.join(' | ')).not.toMatch(/Senior|Agile Delivery Manager/);
+  expect(result.texts.join(' | ')).toMatch(/complex digital delivery/);
+  expect(result.texts.join(' | ')).toMatch(/PI planning/);
 });

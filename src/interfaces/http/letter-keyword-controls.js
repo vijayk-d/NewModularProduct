@@ -115,17 +115,15 @@ export function phraseSpans(text, patterns, {maxWords = 14, perBlock = 2} = {}) 
 }
 
 const BLOCK = 'p,li,div,h1,h2,h3,h4,h5,h6,blockquote';
-export const MAX_KEYWORD_HIGHLIGHTS = 5;
-// A requirement that is a job title ("Senior Project Manager") says nothing about fit, so it is never highlighted.
-const TITLE_TERM = /\b(?:manager|director|lead|officer|head|consultant|analyst|owner|specialist|coach|master)(?:\s+role)?$/i;
-const LONE_WORD_OK = new Set(['certification', 'tool', 'method', 'qualification']);
-// A phrase that is only a job title ("Agile Coach role", matched through "Agile coaching") is not a highlight either.
-const titleOnly = text => TITLE_TERM.test(String(text).trim().replace(/\s+(?:role|roles|position|positions|opportunity)$/i, ''));
-// The employer in an evidence line ("At Arabia Insurance, I ...") is never highlighted: blank it out before matching.
-const EMPLOYER = /^(\s*(?:[•*]\s*)?At\s+)([^,\n]{1,80}),/;
+// The job title is never highlighted: it says nothing about fit. Neither is a requirement that is only a job title.
+const TITLE_TERM = /\b(?:manager|director|lead|officer|head|consultant|analyst|owner|specialist|coach|master|engineer|architect)s?$/i;
+const escapeRe = s => s.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
+// "Senior Agile Delivery Manager (Contract) - London" is written in letters as "Senior Agile Delivery Manager".
+const titlePattern = title => { const w = String(title || '').split(/\s*[(|,]|\s+[-–—]\s+/)[0].trim().split(/\s+/).filter(Boolean).map(escapeRe); return w.length ? new RegExp('\\b' + w.join('[\\s\\u00a0]+') + '\\b', 'gi') : null; };
 // Marks, as automatic highlights (the kind "Clear automatic highlights" removes), the phrase around the first use of
 // each term. Text already highlighted or linked is left alone. Returns the number of phrases highlighted.
-export function markKeywordPhrases(editor, terms) {
+// Each line of a paragraph counts on its own, so letters saved with line breaks are highlighted throughout.
+export function markKeywordPhrases(editor, terms, {jobTitle = ''} = {}) {
   const doc = editor.ownerDocument;
   const blocks = new Map();
   const entryFor = el => {
@@ -145,48 +143,26 @@ export function markKeywordPhrases(editor, terms) {
     entry.segs.push({node, start: entry.text.length, end: entry.text.length + node.data.length, skip: Boolean(node.parentElement?.closest('mark,a,[data-highlight-origin]'))});
     entry.text += node.data;
   }
-  // Not overdone: at most MAX_KEYWORD_HIGHLIGHTS in the letter (highlights already there count), one per paragraph or
-  // bullet, Essential requirements first, never the job title, and a lone word only for a credential, tool or method.
-  const existing = new Set([...editor.querySelectorAll('mark[data-highlight-origin]')].map(m => m.dataset.highlightId || m.dataset.highlightQuote || m.textContent)).size;
-  let room = MAX_KEYWORD_HIGHLIGHTS - existing;
-  let remaining = (terms || []).filter(t => t && !(TITLE_TERM.test(String(t.term || '').trim()) && !LONE_WORD_OK.has(t.category)))
-    .sort((a, b) => (a.priority === 'essential' ? 0 : 1) - (b.priority === 'essential' ? 0 : 1))
-    .map(t => ({t, p: termPattern(t.stems)})).filter(x => x.p);
-  const jobs = [], lines = [];
-  // A paragraph is a line of text: letters saved with <br> line breaks keep every paragraph in one block.
+  let remaining = (terms || []).filter(t => t && !TITLE_TERM.test(String(t.term || '').trim())).map(t => termPattern(t.stems)).filter(Boolean);
+  const jobs = [], title = titlePattern(jobTitle);
   for (const entry of blocks.values()) {
+    if (!remaining.length) break;
     let text = entry.text;
     for (const s of entry.segs) if (s.skip) text = text.slice(0, s.start) + ' '.repeat(s.end - s.start) + text.slice(s.end);
-    for (let a = 0; a < text.length;) {
+    if (title) text = text.replace(title, m => ' '.repeat(m.length));
+    for (let a = 0; a < text.length && remaining.length;) {
       const nl = text.indexOf('\n', a), b = nl < 0 ? text.length : nl;
-      const line = [a, b]; a = b + 1;
-      if (!text.slice(line[0], line[1]).trim()) continue;
-      if (entry.segs.some(s => s.skip && s.start < line[1] && s.end > line[0] && s.node.parentElement?.closest('mark,[data-highlight-origin]'))) continue;
-      let body = text.slice(line[0], line[1]);
-      const employer = EMPLOYER.exec(body);
-      if (employer) body = employer[1] + ' '.repeat(employer[2].length) + body.slice(employer[1].length + employer[2].length);
-      lines.push({entry, order: lines.length, only: ' '.repeat(line[0]) + body + ' '.repeat(text.length - line[1])});
+      const only = ' '.repeat(a) + text.slice(a, b) + ' '.repeat(text.length - b);
+      a = b + 1;
+      const spans = phraseSpans(only, remaining);
+      if (!spans.length) continue;
+      const used = new Set(spans.flatMap(s => s.terms));
+      remaining = remaining.filter((_, i) => !used.has(i));
+      for (const span of spans) jobs.push({entry, span});
     }
   }
-  // The best phrases win, wherever they are, not the first lines of the letter: Essential terms count double, the
-  // earlier line wins a tie. Each pick takes its terms and its line out of the running.
-  while (room > 0 && remaining.length && lines.length) {
-    let best = null;
-    lines.forEach((ln, li) => {
-      for (const s of phraseSpans(ln.only, remaining.map(x => x.p), {perBlock: 3})) {
-        const quote = ln.only.slice(s.start, s.end);
-        if (titleOnly(quote) || ((quote.match(WORD) || []).length < 2 && !s.terms.every(i => LONE_WORD_OK.has(remaining[i].t.category)))) continue;
-        const score = s.terms.reduce((n, i) => n + (remaining[i].t.priority === 'essential' ? 2 : 1), 0);
-        if (!best || score > best.score) best = {li, span: s, score};
-      }
-    });
-    if (!best) break;
-    jobs.push({entry: lines[best.li].entry, order: lines[best.li].order, span: best.span});
-    remaining = remaining.filter((_, i) => !best.span.terms.includes(i));
-    lines.splice(best.li, 1); room--;
-  }
   // Marked from the end of the letter backwards, so earlier text offsets stay valid as nodes are split.
-  jobs.sort((x, y) => y.order - x.order);
+  jobs.reverse();
   let marked = 0;
   for (const {entry, span} of jobs) {
     const quote = entry.text.slice(span.start, span.end);
@@ -287,7 +263,7 @@ export function attachLetterKeywordControls(doc = document, fetchImpl = fetch, c
       const data = await r.json();
       if (!r.ok || !data.ok) throw new Error(data.error || 'The keyword check failed.');
       const g = data.groups, s = data.summary;
-      const marked = mark ? markKeywordPhrases(editor, g.inLetter) : 0;
+      const marked = mark ? markKeywordPhrases(editor, g.inLetter, {jobTitle: data.jobTitle}) : 0;
       if (marked) editor.dispatchEvent(new (doc.defaultView?.InputEvent || doc.defaultView?.Event || Event)('input', {bubbles: true}));
       const detail = el(doc, 'p', {class: 'keyword-evidence', 'data-keyword-evidence': '', hidden: ''});
       const reading = data.source === 'ai' ? 'Requirements read from the advert by AI (saved for this application).' : 'Requirements from the built-in advert reader.';
