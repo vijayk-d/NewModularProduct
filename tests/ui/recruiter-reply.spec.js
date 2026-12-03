@@ -28,6 +28,8 @@ test('paste their reply, estimate, write once, edit and copy the suggested reply
   const section = page.locator('#recruiter-reply');
   await section.getByRole('heading', {name: 'Reply assistant'}).click();
   await expect(section.locator('[data-reply-intro]')).toContainText('1 line');
+  // The panel looks in (fake) Gmail on its own and fills in the reply it finds: wait for that before typing over it.
+  await expect(section.locator('[data-reply-source]')).toContainText('From Gmail');
   await section.getByLabel('Their reply').fill('Thank you for your email. We only accept applications through our online portal, so please apply there.');
   await section.getByLabel('Their first name (optional)').fill('Sam');
   await expect(section.getByLabel('Your online application')).toHaveValue('applied');
