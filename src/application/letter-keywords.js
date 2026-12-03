@@ -142,7 +142,7 @@ export function createLetterKeywordService({reviews, evidence = async () => [], 
       if (text.length > 40000) throw Object.assign(new Error('The letter is too long to check.'), {statusCode: 413});
       const r = reviewFor(reviewId);
       const reading = await requirementsFor(reviewId, r, {allowPaid: true, readAgain: body.readAdvertAgain === true});
-      return {...keywordReport({requirements: reading.requirements, letterText: text, evidence: await allEvidence(reviewId), source: reading.source}), note: reading.note, canReadAgain: Boolean(reading.canReadAgain)};
+      return {...keywordReport({requirements: reading.requirements, letterText: text, evidence: await allEvidence(reviewId), source: reading.source}), note: reading.note, canReadAgain: Boolean(reading.canReadAgain), jobTitle: String(r.formData?.jobTitle || '')};
     },
     // For polishing: never fails the polish; an empty list when anything is missing.
     async priorityKeywords(reviewId, letterText, {allowPaid = false} = {}) {

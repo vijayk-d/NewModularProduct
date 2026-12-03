@@ -65,3 +65,22 @@ test('a letter whose paragraphs are separated by line breaks is highlighted thro
   expect(result.again).toBe(0);
   expect(result.texts).toEqual(['clear governance', 'ran structured RAID management', 'value stakeholder engagement', 'PRINCE2']);
 });
+
+test('the job title is never highlighted, even with extras in the saved title or a requirement that is only a title', async ({page, app}) => {
+  await page.goto(app.url + '/applications/r1');
+  const result = await page.evaluate(async () => {
+    const {markKeywordPhrases} = await import('/letter-keyword-controls.js');
+    const editor = document.createElement('div');
+    editor.innerHTML = '<p>I am applying for the Senior Agile Delivery Manager opportunity.</p>'
+      + '<p>The Senior Agile Delivery Manager role appeals to me for its complex digital delivery and governance.</p>'
+      + '<ul><li>At Example Bank, I introduced remote PI planning for distributed squads.</li></ul>';
+    document.body.append(editor);
+    const t = (term, stems) => ({term, stems, category: 'skill', priority: 'essential'});
+    const marked = markKeywordPhrases(editor, [t('Agile delivery', ['agil', 'deliver']), t('Delivery Manager', ['deliver', 'manag']), t('Digital delivery', ['digital', 'deliver']), t('PI planning', ['pi', 'planning'])],
+      {jobTitle: 'Senior Agile Delivery Manager (Contract) - London'});
+    return {marked, texts: [...editor.querySelectorAll('mark')].map(m => m.textContent)};
+  });
+  expect(result.texts.join(' | ')).not.toMatch(/Senior|Agile Delivery Manager/);
+  expect(result.texts.join(' | ')).toMatch(/complex digital delivery/);
+  expect(result.texts.join(' | ')).toMatch(/PI planning/);
+});
