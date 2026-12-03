@@ -1,3 +1,4 @@
+import './application-automation.js';
 
 export const isWebAdvertId=id=>typeof id==='string'&&/^web-[a-f0-9]{16}$/.test(id);
 export function canonicalStoredAdvertUrl(jobId,link=''){

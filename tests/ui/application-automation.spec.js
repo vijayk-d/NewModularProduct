@@ -1,0 +1,70 @@
+import {test as base, expect} from '@playwright/test';
+import {once} from 'node:events';
+import {createLocalServer} from '../../src/interfaces/http/create-local-server.js';
+import {reviewFixture} from '../fixtures/cv-tailoring-fixtures.js';
+
+// Synthetic application only; no provider, LinkedIn or Gmail calls. The run is seeded at a step to test that part.
+const test = base.extend({app: async ({}, use) => {
+  const server = createLocalServer({applicationReviewStore: reviewFixture(),
+    recruiterContactStore: {async listAll() { return []; }, async listByReview() { return []; }}, outreachRepository: {list: () => [], listDraftOperations: () => [], listSendAttempts: () => [], listSentEmails: () => []}});
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  try { await use({url: 'http://127.0.0.1:' + server.address().port}); }
+  finally { server.closeAllConnections(); await new Promise(r => server.close(r)); }
+}});
+const seed = (page, run) => page.addInitScript(r => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('jobapp.automation.run', JSON.stringify({...r, startedAt: Date.now(), updatedAt: Date.now()})); } }, run);
+const run = (step, extra = {}) => ({version: 1, status: 'running', step, done: [], warnings: [], jobImportId: 'j1', jobTitle: 'Delivery Manager', maxUsd: 0.1, spentUsd: 0, reviewId: 'r1', message: '', ...extra});
+
+test('Automate sits beside Generate application and will not start without an imported advert', async ({page, app}) => {
+  page.on('dialog', d => { throw new Error('No browser dialog expected: ' + d.message()); });
+  await page.goto(app.url + '/');
+  const automate = page.getByRole('button', {name: 'Automate', exact: true});
+  await expect(automate).toBeVisible();
+  await automate.click();
+  const box = page.locator('[data-automation-approval]');
+  await expect(box).toContainText('Nothing is sent');
+  await expect(box.getByLabel('Approve up to (USD) for paid steps in this run:')).toHaveValue('0.10');
+  await box.getByRole('button', {name: 'Start automation'}).click();
+  await expect(box.getByRole('status')).toHaveText('Choose an imported advert first, and wait until its details are applied to the form.');
+  await expect(page.locator('#automation-panel')).toHaveCount(0);
+});
+
+test('a run carries on with Keywords and Save, then stops at the queue when no contact has an email', async ({page, app}) => {
+  page.on('dialog', d => { throw new Error('No browser dialog expected: ' + d.message()); });
+  await seed(page, run('keywords', {done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply']}));
+  await page.goto(app.url + '/applications/r1');
+  const panel = page.locator('#automation-panel');
+  await expect(panel).toContainText('Automation stopped', {timeout: 30000});
+  await expect(panel.locator('[data-automation-message]')).toHaveText(/No contact with an email address to queue/);
+  await expect(panel.locator('[data-automation-step="keywords"]')).toHaveAttribute('data-state', 'done');
+  await expect(panel.locator('[data-automation-step="save"]')).toHaveAttribute('data-state', 'done');
+  await expect(panel.locator('[data-automation-step="queue"]')).toHaveAttribute('data-state', 'stopped');
+  await expect(panel.locator('[data-automation-warnings]')).toContainText('Keywords list');
+  await panel.getByRole('button', {name: 'End automation'}).click();
+  await expect(panel).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('jobapp.automation.run'))).toBeNull();
+});
+
+test('a paid step above the approved amount stops before anything is spent', async ({page, app}) => {
+  page.on('dialog', d => { throw new Error('No browser dialog expected: ' + d.message()); });
+  const posts = [];
+  page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/cover-letter-refinement') posts.push(r.url()); });
+  await seed(page, run('polish', {maxUsd: 0, done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios']}));
+  await page.goto(app.url + '/applications/r1');
+  const panel = page.locator('#automation-panel');
+  await expect(panel).toContainText('Automation stopped', {timeout: 30000});
+  await expect(panel.locator('[data-automation-message]')).toHaveText(/above what is left of your approved \$0\.00, so nothing was spent/);
+  await expect(panel.getByRole('button', {name: 'Continue automation'})).toBeVisible();
+  expect(posts).toEqual([]);
+});
+
+test('a possible repeat stops the run until you choose to continue', async ({page, app}) => {
+  await page.goto(app.url + '/applications/r1');
+  await page.evaluate(() => fetch('/api/reviews/r1/repeats').then(r => r.json()));
+  await seed(page, run('repeat', {done: ['prepare', 'generate']}));
+  await page.route('**/api/reviews/r1/repeats', route => route.fulfill({json: {ok: true, repeats: [{id: 'r0', jobTitle: 'Delivery Manager', organisationName: 'Example', reasons: ['same organisation', 'same job title']}]}}));
+  await page.route('**/api/recruiter-contacts/linking**', route => route.fulfill({json: {ok: true, linked: [], unlinked: []}}));
+  await page.reload();
+  const panel = page.locator('#automation-panel');
+  await expect(panel.locator('[data-automation-message]')).toHaveText(/looks like a role you saved before/, {timeout: 15000});
+  await expect(panel.locator('[data-automation-step="repeat"]')).toHaveAttribute('data-state', 'stopped');
+});

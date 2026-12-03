@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, RUN_MAX_AGE_MS} from '../../src/domain/workflow/automation-run.js';
+
+test('a run walks the agreed steps in order and ends waiting for you, never sending', () => {
+  assert.deepEqual(AUTOMATION_STEPS.map(s => s.id), ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply', 'keywords', 'save', 'queue', 'draft', 'review']);
+  assert.ok(!AUTOMATION_STEPS.some(s => /tailor/i.test(s.label)), 'no tailored CV step');
+  assert.match(AUTOMATION_STEPS.at(-1).label, /click Send emails/);
+  let run = startRun({jobImportId: 'j1', maxUsd: '0.10', now: 0});
+  for (const s of AUTOMATION_STEPS.slice(0, -1)) run = completeStep(run, s.id, {now: 1});
+  assert.equal(run.step, 'review'); assert.equal(run.status, 'finished');
+  assert.equal(completeStep(startRun({maxUsd: 0, now: 0}), 'polish').step, 'prepare', 'only the current step can complete');
+});
+
+test('the spending limit is checked before a paid step and counts what was already estimated', () => {
+  assert.throws(() => startRun({maxUsd: 'x'}), /spending limit/);
+  assert.throws(() => startRun({maxUsd: 9}), /spending limit/);
+  let run = startRun({maxUsd: 0.05, now: 0});
+  assert.equal(costAllowed(run, 0.04).ok, true);
+  assert.match(costAllowed(run, 0.06).reason, /above what is left/);
+  assert.match(costAllowed(run, undefined).reason, /could not be read/);
+  run = {...run, step: 'polish'}; run = completeStep(run, 'polish', {spentUsd: 0.04});
+  assert.equal(run.spentUsd, 0.04);
+  assert.equal(costAllowed(run, 0.02).ok, false);
+});
+
+test('stop keeps the step; continue resumes it; a skip moves on with a note for review', () => {
+  let run = startRun({maxUsd: 0.1, now: 0});
+  run = stopRun(run, 'Needs you.', {now: 5});
+  assert.deepEqual([run.status, run.step, run.message], ['stopped', 'prepare', 'Needs you.']);
+  run = continueRun(run, {now: 6});
+  assert.deepEqual([run.status, run.message], ['running', '']);
+  run = skipStep(run, 'prepare', 'Nothing to tick.');
+  assert.deepEqual([run.step, run.warnings], ['generate', ['Nothing to tick.']]);
+  assert.equal(isLive(run, 10), true);
+  assert.equal(isLive(run, RUN_MAX_AGE_MS + 1), false, 'an old run is never resumed');
+  assert.equal(isLive({...run, status: 'finished'}, 10), false);
+});
+
+test('the evidence CV is the one whose best statements match the advert most; close ones are ticked too', () => {
+  const c = chooseCvs([{roleCode: 'PM', relevance: [3, 2, 1]}, {roleCode: 'ADL', relevance: [4, 4, 2]}, {roleCode: 'SM', relevance: [4, 3, 1]}, {roleCode: 'BA', relevance: [1]}]);
+  assert.equal(c.evidenceCv, 'ADL');
+  assert.deepEqual(c.roleCodes, ['ADL', 'SM']);
+  assert.deepEqual(chooseCvs([{roleCode: 'PM', relevance: [0, 0]}]).roleCodes, [], 'no match chooses nothing');
+  assert.equal(chooseCvs([{roleCode: 'PM', relevance: Array(20).fill(1)}]).ranked[0].score, 12, 'only the best twelve count');
+});
+
+test('contacts are settled once the count holds steady, or after the wait', () => {
+  assert.deepEqual(contactsSettled([0, 0, 0], 0, 10), {settled: false, timedOut: false}, 'nothing yet: keep waiting');
+  assert.deepEqual(contactsSettled([0, 4, 7, 7, 7], 0, 30000), {settled: true, timedOut: false});
+  assert.deepEqual(contactsSettled([0, 0], 0, 120000), {settled: true, timedOut: true});
+});

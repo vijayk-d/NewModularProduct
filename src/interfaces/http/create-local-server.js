@@ -50,6 +50,7 @@ import { createCvTailoringHandler } from "./cv-tailoring-http.js";
 import { createSystemCheckHandler } from "./system-check-http.js";
 import { createApplicationOutcomesHandler } from "./application-outcomes-http.js";
 import { createRepeatApplicationHandler } from "./repeat-application-http.js";
+import { createApplicationAutomationHandler } from "./application-automation-http.js";
 import { createApplicationQuestionsHandler } from "./application-questions-http.js";
 import { createRecruiterReplyHandler } from "./recruiter-reply-http.js";
 import { createLetterKeywordsHandler } from "./letter-keywords-http.js";
@@ -546,6 +547,7 @@ export function createLocalServer({
   const handleOutcomes=createApplicationOutcomesHandler({store:insightsStore,getReview:id=>reviewStore.get(id),sendJson,sendText,onChange:()=>insightsSnapshot?.schedule()});
   // Possible repeat applications (same role, another LinkedIn ID or an agency copy): read-only, local, warns only.
   const handleRepeats=createRepeatApplicationHandler({store:reviewStore,sendJson,sendText,outcomeFor:insightsStore?id=>{const o=currentOutcome(insightsStore.history(id));return o?{label:outcomeLabel(o.outcome)}:null;}:null});
+  const handleAutomation=createApplicationAutomationHandler({sendText});
   const handleCvTailoring=createCvTailoringHandler({service:cvTailoringService,getReview:id=>reviewStore.get(id),sendJson,sendText,candidateName:candidateDisplayName,outputFolder:applicationOutputFolder});
   const handleCvDocument=createCvDocumentHandler({store:reviewStore,inventory:cvInventoryRepository,adapter:cvDocumentAdapter});
   const handleIntelligence=createApplicationIntelligenceHttp({service:applicationIntelligence});
@@ -589,6 +591,7 @@ export function createLocalServer({
     if (await handleSystemCheck(request,response,url)) return;
     if (await handleOutcomes(request,response,url)) return;
     if (await handleRepeats(request,response,url)) return;
+    if (await handleAutomation(request,response,url)) return;
     if (await handleEmailOpens(request,response,url)) return;
     if (await handleLinkClicks(request,response,url)) return;
     if (await handleLinkOptOuts(request,response,url)) return;

@@ -1,0 +1,82 @@
+// One automated application run: the steps in order, what each means, and the pure rules that decide what happens
+// next. The run never sends email, never retries an external step, and stops for anything that needs a person.
+// Agreed design: docs/automated-application-workflow.md.
+
+export const AUTOMATION_STEPS = Object.freeze([
+  {id: 'prepare', label: 'Choose role codes, evidence CV and job poster'},
+  {id: 'generate', label: 'Generate application (organisation research and email domain run here)'},
+  {id: 'repeat', label: 'Check for a repeat application'},
+  {id: 'contacts', label: 'Open LinkedIn tabs and wait for contacts'},
+  {id: 'scenarios', label: 'Tick suggested scenarios'},
+  {id: 'polish', label: 'Polish cover letter (paid)'},
+  {id: 'apply', label: 'Use proposal as current draft'},
+  {id: 'keywords', label: 'Keywords check'},
+  {id: 'save', label: 'Save the letter'},
+  {id: 'queue', label: 'Queue job poster and organisation contacts'},
+  {id: 'draft', label: 'Create Gmail drafts (nothing is sent)'},
+  {id: 'review', label: 'Ready for you: review the drafts, then click Send emails'}
+]);
+const IDS = AUTOMATION_STEPS.map(s => s.id);
+
+// A run older than this is not resumed: the page you left long ago is not continued by surprise.
+export const RUN_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+export const CONTACT_WAIT_MS = 120 * 1000;
+
+export function startRun({jobImportId = '', jobTitle = '', maxUsd, now = Date.now()} = {}) {
+  const limit = Number(maxUsd);
+  if (!Number.isFinite(limit) || limit < 0 || limit > 5) throw new Error('Enter a spending limit between $0 and $5.');
+  return {version: 1, status: 'running', step: 'prepare', done: [], warnings: [], jobImportId: String(jobImportId), jobTitle: String(jobTitle),
+    maxUsd: Math.round(limit * 1e6) / 1e6, spentUsd: 0, reviewId: '', startedAt: now, updatedAt: now, message: ''};
+}
+
+export function isLive(run, now = Date.now()) {
+  return Boolean(run && run.version === 1 && ['running', 'stopped'].includes(run.status) && now - Number(run.startedAt || 0) < RUN_MAX_AGE_MS);
+}
+
+// The step after this one is done; 'review' ends the run, waiting for you.
+export function completeStep(run, id, {now = Date.now(), warning = '', spentUsd = 0} = {}) {
+  if (run.step !== id) return run;
+  const next = IDS[IDS.indexOf(id) + 1] || 'review';
+  const warnings = warning ? [...run.warnings, warning] : run.warnings;
+  const done = [...run.done, id];
+  return {...run, done, warnings, spentUsd: Math.round((run.spentUsd + Number(spentUsd || 0)) * 1e6) / 1e6, step: next,
+    status: next === 'review' ? 'finished' : 'running', updatedAt: now, message: ''};
+}
+
+// A stop keeps everything done so far; Continue automation picks up at the same step. No automatic retry.
+export function stopRun(run, reason, {now = Date.now()} = {}) {
+  return {...run, status: 'stopped', message: String(reason || 'Stopped.'), updatedAt: now};
+}
+export function continueRun(run, {now = Date.now()} = {}) {
+  return run.status === 'stopped' ? {...run, status: 'running', message: '', updatedAt: now} : run;
+}
+export function skipStep(run, id, reason, options = {}) {
+  return completeStep(run, id, {...options, warning: reason});
+}
+
+// A paid step runs only when its estimate fits what is left of the approved amount.
+export function costAllowed(run, estimateUsd) {
+  const e = Number(estimateUsd);
+  if (!Number.isFinite(e) || e < 0) return {ok: false, reason: 'The cost estimate could not be read, so nothing was spent.'};
+  const left = Math.max(0, run.maxUsd - run.spentUsd);
+  return e <= left + 1e-9 ? {ok: true} : {ok: false, reason: `The estimate ($${e.toFixed(4)}) is above what is left of your approved $${run.maxUsd.toFixed(2)}, so nothing was spent.`};
+}
+
+// Evidence CV and role codes: the CV whose best twelve statements share most advert terms, plus any role close to it.
+// scores: [{roleCode, relevance: [numbers per statement]}].
+export function chooseCvs(scores = [], {close = 0.8, max = 3} = {}) {
+  const ranked = scores.map(s => ({roleCode: s.roleCode, score: [...(s.relevance || [])].map(Number).filter(Number.isFinite).sort((a, b) => b - a).slice(0, 12).reduce((n, x) => n + x, 0)}))
+    .filter(s => s.roleCode).sort((a, b) => b.score - a.score);
+  if (!ranked.length || ranked[0].score <= 0) return {evidenceCv: '', roleCodes: [], ranked};
+  const top = ranked[0].score;
+  return {evidenceCv: ranked[0].roleCode, roleCodes: ranked.filter(s => s.score >= top * close).slice(0, max).map(s => s.roleCode), ranked};
+}
+
+// Contacts are settled when the count has not changed for two checks, or the wait is over.
+export function contactsSettled(counts = [], startedAt, now = Date.now(), wait = CONTACT_WAIT_MS) {
+  const n = counts.length;
+  if (n >= 3 && counts[n - 1] > 0 && counts[n - 1] === counts[n - 2] && counts[n - 2] === counts[n - 3]) return {settled: true, timedOut: false};
+  return now - startedAt >= wait ? {settled: true, timedOut: true} : {settled: false, timedOut: false};
+}
+
+export function stepLabel(id) { return AUTOMATION_STEPS.find(s => s.id === id)?.label || id; }
