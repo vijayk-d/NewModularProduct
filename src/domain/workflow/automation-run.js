@@ -72,10 +72,11 @@ export function chooseCvs(scores = [], {close = 0.8, max = 3} = {}) {
   return {evidenceCv: ranked[0].roleCode, roleCodes: ranked.filter(s => s.score >= top * close).slice(0, max).map(s => s.roleCode), ranked};
 }
 
-// Contacts are settled when the count has not changed for two checks, or the wait is over.
+// Contacts are settled once new ones have arrived (more than the first count, which is what was already there) and
+// the count has held for two checks, or the wait is over. Contacts already linked do not end the wait early.
 export function contactsSettled(counts = [], startedAt, now = Date.now(), wait = CONTACT_WAIT_MS) {
   const n = counts.length;
-  if (n >= 3 && counts[n - 1] > 0 && counts[n - 1] === counts[n - 2] && counts[n - 2] === counts[n - 3]) return {settled: true, timedOut: false};
+  if (n >= 3 && counts[n - 1] > counts[0] && counts[n - 1] === counts[n - 2] && counts[n - 2] === counts[n - 3]) return {settled: true, timedOut: false};
   return now - startedAt >= wait ? {settled: true, timedOut: true} : {settled: false, timedOut: false};
 }
 

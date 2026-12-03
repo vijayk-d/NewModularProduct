@@ -166,9 +166,11 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       return done(read(), 'generate');
     },
     async repeat(run) {
+      const role = roleNeeded();
+      if (role) return ask(ROLE_REASON, role);
       if (run.acknowledged === 'repeat') return done(run, 'repeat');
       const d = await api('/api/reviews/' + encodeURIComponent(reviewId()) + '/repeats');
-      if (d.repeats?.length) return stop('This looks like a role you saved before (see the warning at the top of the page). Continue automation to carry on anyway, or End automation.');
+      if (d.repeats?.length) return ask('this looks like a role you saved before (see the highlighted warning). To apply anyway, carry on; otherwise click End automation.', $('#repeat-application-warning'));
       return done(run, 'repeat');
     },
     async contacts(run) {
@@ -206,10 +208,13 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       return done(read(), 'scenarios');
     },
     async polish(run) {
+      const role = roleNeeded();
+      if (role) return ask(ROLE_REASON, role);
       const f = $('form[action="/cover-letter-refinement"]');
       if (!f) return stop('Polish cover letter is not available on this page.');
       const r = await fetchImpl('/cover-letter-refinement/estimate', {method: 'POST', headers: {'content-type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams(new FormData(f)).toString()});
       const est = await r.json();
+      if (r.status === 409 && /APPLICATION_ROLE_CONFIRMATION_REQUIRED|Confirm the application role/i.test((est.code || '') + ' ' + (est.error || ''))) return ask(ROLE_REASON, roleNeeded() || $('details.application-role-title-review'));
       if (!r.ok || !est.ok) return stop((est.error || 'The polishing cost estimate failed.') + ' Nothing was spent.');
       const select = f.querySelector('[name="polishingModel"]'), chosen = select?.dataset.selectionExplicit === 'true' ? select.value : est.recommendedModel;
       const model = (est.models || []).find(m => m.id === chosen) || (est.models || []).find(m => m.id === select?.value);
@@ -288,6 +293,13 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     }
   };
   const stop = reason => { write(logEvent(stopRun(read(), reason, {now: now()}), {kind: 'stop', text: reason}, now())); return 'stopped'; };
+  // A decision only you can make: stop, open and point at the control, and say what to do. Continue automation resumes.
+  const ask = (reason, el) => {
+    if (el) { if (el.tagName === 'DETAILS') el.open = true; el.style.outline = '3px solid #d97706'; el.style.outlineOffset = '4px'; try { el.scrollIntoView({block: 'center'}); } catch {} }
+    return stop('Your decision is needed: ' + reason + ' Then click Continue automation.');
+  };
+  const roleNeeded = () => [...doc.querySelectorAll('details.application-role-title-review')].find(d => /confirmation required/i.test(d.querySelector('summary')?.textContent || ''));
+  const ROLE_REASON = 'the saved job title and the advert title differ. Choose the title to use and click Confirm application role (highlighted on this page).';
   const done = (run, id, options = {}) => { write(completeStep(read(), id, {now: now(), ...options})); return 'next'; };
   const skip = (run, id, reason) => { write(skipStep(read(), id, reason, {now: now()})); return 'next'; };
 

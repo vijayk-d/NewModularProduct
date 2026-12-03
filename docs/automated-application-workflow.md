@@ -127,6 +127,7 @@ Checked against `src/interfaces/http/review-page.js` (`openSearchTabsStep`) and
 | Situation | What happens |
 |---|---|
 | Possible repeat application | Stops at step 5; you continue or cancel |
+| Saved job title and advert title differ | Stops after the repeat check (and again before polishing if still open): "Your decision is needed", with the role-title box opened and highlighted. Choose the title, click Confirm application role, then Continue automation |
 | You decline the cost approval | Stops at step 9; nothing saved |
 | An estimate is above the approved amount | Stops before that step; nothing spent on it |
 | Organisation research fails | Stops; the application is saved; carry on by hand or press **Continue automation** |

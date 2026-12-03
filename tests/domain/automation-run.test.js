@@ -49,6 +49,8 @@ test('contacts are settled once the count holds steady, or after the wait', () =
   assert.deepEqual(contactsSettled([0, 0, 0], 0, 10), {settled: false, timedOut: false}, 'nothing yet: keep waiting');
   assert.deepEqual(contactsSettled([0, 4, 7, 7, 7], 0, 30000), {settled: true, timedOut: false});
   assert.deepEqual(contactsSettled([0, 0], 0, 120000), {settled: true, timedOut: true});
+  assert.deepEqual(contactsSettled([3, 3, 3, 3], 0, 30000), {settled: false, timedOut: false}, 'contacts already linked do not end the wait');
+  assert.deepEqual(contactsSettled([3, 5, 9, 9, 9], 0, 40000), {settled: true, timedOut: false});
 });
 
 test('the diagnostics log keeps the latest events, masks emails and reads as a plain report', async () => {

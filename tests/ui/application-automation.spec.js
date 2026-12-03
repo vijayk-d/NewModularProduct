@@ -65,15 +65,32 @@ test('a possible repeat stops the run until you choose to continue', async ({pag
   await page.route('**/api/recruiter-contacts/linking**', route => route.fulfill({json: {ok: true, linked: [], unlinked: []}}));
   await page.reload();
   const panel = page.locator('#automation-panel');
-  await expect(panel.locator('[data-automation-message]')).toHaveText(/looks like a role you saved before/, {timeout: 15000});
+  await expect(panel.locator('[data-automation-message]')).toHaveText(/Your decision is needed: this looks like a role you saved before/, {timeout: 15000});
   await expect(panel.locator('[data-automation-step="repeat"]')).toHaveAttribute('data-state', 'stopped');
+});
+
+test('a role title choice stops the run, opens and highlights the choice, and asks for your decision', async ({page, app}) => {
+  page.on('dialog', d => { throw new Error('No browser dialog expected: ' + d.message()); });
+  await page.route('**/applications/r1', async route => {
+    const response = await route.fetch(), html = await response.text();
+    await route.fulfill({response, body: html.replace('</body>', '<details class="application-role-title-review"><summary>Application role title — confirmation required</summary><form method="post" action="/review-role-title"><button type="submit" data-role-title-confirm disabled>Confirm application role</button></form></details></body>')});
+  });
+  await page.route('**/api/reviews/r1/repeats', route => route.fulfill({json: {ok: true, repeats: []}}));
+  await seed(page, run('repeat', {done: ['prepare', 'generate']}));
+  await page.goto(app.url + '/applications/r1');
+  const panel = page.locator('#automation-panel');
+  await expect(panel.locator('[data-automation-message]')).toHaveText(/^Your decision is needed: the saved job title and the advert title differ\. .*Then click Continue automation\.$/, {timeout: 15000});
+  await expect(panel.locator('[data-automation-step="repeat"]')).toHaveAttribute('data-state', 'stopped');
+  await expect(panel.getByRole('button', {name: 'Continue automation'})).toBeVisible();
+  await expect(page.locator('details.application-role-title-review').last()).toHaveAttribute('open', '');
 });
 
 test('after contacts the run carries on in place, even when the letter has unsaved changes, with no Leave site question', async ({page, app}) => {
   test.setTimeout(90000);
   const dialogs = [];
   page.on('dialog', d => { dialogs.push(d.type()); d.dismiss(); });
-  await page.route('**/api/recruiter-contacts/linking**', route => route.fulfill({json: {ok: true, linked: [{id: 1}], unlinked: []}}));
+  let calls = 0; // the bridge imports one contact after the first check, then the count holds
+  await page.route('**/api/recruiter-contacts/linking**', route => route.fulfill({json: {ok: true, linked: calls++ ? [{id: 1}] : [], unlinked: []}}));
   await seed(page, run('contacts', {maxUsd: 0, acknowledged: 'contacts', done: ['prepare', 'generate', 'repeat']}));
   await page.goto(app.url + '/applications/r1');
   // Another page feature touching the letter makes it count as unsaved, as it did in the live run.
