@@ -707,6 +707,9 @@ export function openSearchTabsStep(button, openImpl) {
     next++;
   }
   const opened = next - start;
+  // Recorded on the button so Automation can tell a button that opened nothing (every tab blocked) from a finished one.
+  button.dataset.openSearchTabsOpened = String(opened);
+  button.dataset.openSearchTabsBlocked = next < urls.length ? 'true' : 'false';
   if (next >= urls.length) {
     button.dataset.openSearchTabsNext = '0'; button.textContent = title;
     return { opened, remaining: 0, message: `Opened ${opened} tab${opened === 1 ? '' : 's'}${start ? ' (all searches now open)' : ''}.` };

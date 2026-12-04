@@ -182,9 +182,20 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       const buttons = [...doc.querySelectorAll('[data-open-search-tabs]')].sort((a, b) => (/Company People/i.test(b.textContent) ? 1 : 0) - (/Company People/i.test(a.textContent) ? 1 : 0));
       if (!buttons.length) return skip(run, 'contacts', 'No LinkedIn search tabs for this organisation; only the job poster is used.');
       if (run.acknowledged !== 'contacts') {
+        // The review page wires these buttons when its own script starts, which can be after this run resumes on page load.
+        // Clicking an unwired button does nothing, so wait for the wiring first.
+        const wired = await until(() => buttons.every(b => b.dataset.tabsAttached === 'true'), 10000);
+        if (!wired && read()?.status !== 'running') return 'stopped';
+        if (!wired) return stop('The LinkedIn tab buttons on this page are not ready yet, so no tabs were opened. Reload the page, then Continue automation.');
         for (const box of doc.querySelectorAll('[data-auto-import-tabs]')) if (!box.checked) { box.checked = true; changed(box); }
-        for (const b of buttons) b.click();
-        const blocked = buttons.some(b => b.dataset.openSearchTabsNext && b.dataset.openSearchTabsNext !== '0');
+        for (const b of buttons) {
+          delete b.dataset.openSearchTabsBlocked; b.click();
+          const title = b.dataset.openSearchTabsTitle || b.textContent.trim();
+          let total = 0; try { total = JSON.parse(b.dataset.openSearchTabs || '[]').length; } catch {}
+          note(b.dataset.openSearchTabsBlocked === 'true' ? 'warning' : 'info', title + ': opened ' + (b.dataset.openSearchTabsOpened ?? '0') + ' of ' + total + ' tab(s)' + (b.dataset.openSearchTabsBlocked === 'true' ? '; the browser blocked the rest' : ''));
+        }
+        // A button that opened nothing (every tab blocked) counts as blocked too, so the run never waits for tabs that are not open.
+        const blocked = buttons.some(b => b.dataset.openSearchTabsBlocked !== 'false');
         if (blocked) return stop('The browser blocked some LinkedIn tabs. Click the tab buttons on this page to open the rest (or allow pop-ups for this site), then Continue automation.');
       }
       const startedAt = now(), counts = [], mine = generation;

@@ -132,6 +132,23 @@ test('after contacts the run carries on in place, even when the letter has unsav
   expect(dialogs).toEqual([]);
 });
 
+test('when the browser blocks every Company People tab, the run stops and says so instead of waiting for contacts', async ({page, app}) => {
+  page.on('dialog', d => { throw new Error('No browser dialog expected: ' + d.message()); });
+  // The browser refuses the company People tabs (no click by you); the global searches are allowed. Nothing really opens.
+  await page.addInitScript(() => { window.__opened = []; window.open = url => { if (/linkedin\.com\/company\//.test(url)) return null; window.__opened.push(url); return {}; }; });
+  await page.route('**/api/recruiter-contacts/linking**', route => route.fulfill({json: {ok: true, linked: [], unlinked: []}}));
+  await seed(page, run('contacts', {maxUsd: 0, done: ['prepare', 'generate', 'repeat']}));
+  await page.goto(app.url + '/applications/r1');
+  const panel = page.locator('#automation-panel');
+  await expect(panel).toContainText('Automation stopped', {timeout: 30000});
+  await expect(panel.locator('[data-automation-message]')).toContainText('The browser blocked some LinkedIn tabs');
+  const log = await page.evaluate(() => JSON.parse(localStorage.getItem('jobapp.automation.run')).log.map(e => e.text).join('\n'));
+  expect(log).toContain('Company People tab: opened 0 of 4 tab(s); the browser blocked the rest');
+  expect(log).toMatch(/LinkedIn people search: opened 3 of 3 tab\(s\)/);
+  expect(await page.evaluate(() => window.__opened.length)).toBe(3);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('jobapp.automation.run')).status)).toBe('stopped');
+});
+
 test('Continue automation restarts a stopped step straight away', async ({page, app}) => {
   page.on('dialog', d => { throw new Error('No browser dialog expected: ' + d.message()); });
   await seed(page, run('keywords', {status: 'stopped', message: 'Stopped by you.', done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply']}));
