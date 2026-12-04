@@ -179,8 +179,10 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       return done(run, 'repeat');
     },
     async contacts(run) {
-      const buttons = [...doc.querySelectorAll('[data-open-search-tabs]')].sort((a, b) => (/Company People/i.test(b.textContent) ? 1 : 0) - (/Company People/i.test(a.textContent) ? 1 : 0));
-      if (!buttons.length) return skip(run, 'contacts', 'No LinkedIn search tabs for this organisation; only the job poster is used.');
+      // Only the company People tab: the global LinkedIn people search also finds people who merely mention the organisation.
+      // That button stays on the page for you to use yourself.
+      const buttons = [...doc.querySelectorAll('[data-open-search-tabs]')].filter(b => /Company People/i.test(b.dataset.openSearchTabsTitle || b.textContent));
+      if (!buttons.length) return skip(run, 'contacts', 'No company People tab for this organisation; only the job poster is used.');
       // The tabs open once per run: Continue automation, a timeout or a page reload waits for contacts without reopening them.
       if (run.acknowledged !== 'contacts' && !run.contactTabsOpenedAt) {
         for (const box of doc.querySelectorAll('[data-auto-import-tabs]')) if (!box.checked) { box.checked = true; changed(box); }
