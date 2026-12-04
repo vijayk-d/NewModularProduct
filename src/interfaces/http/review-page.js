@@ -719,13 +719,34 @@ export function openSearchTabsStep(button, openImpl) {
 // The automatic-import choice for the search tabs, remembered in this browser (development and production separately).
 // The Tampermonkey contact bridge reads the tick box when a search-tab button is clicked.
 export const AUTO_IMPORT_TABS_KEY = 'nmp.autoImportTabs';
+// Whether the LinkedIn tabs close once their contacts are imported (the bridge closes each tab after a confirmed
+// import) or, at the latest, when Gmail drafting starts (this page closes the tabs it opened). Remembered the same way.
+export const CLOSE_IMPORT_TABS_KEY = 'nmp.closeImportTabs';
 export function attachAutoImportChoice(doc = document, storage = globalThis.localStorage) {
-  for (const box of doc.querySelectorAll('[data-auto-import-tabs]')) {
-    if (box.dataset.choiceAttached) continue; box.dataset.choiceAttached = 'true';
-    try { const saved = storage?.getItem(AUTO_IMPORT_TABS_KEY); if (saved === 'false' || saved === 'true') box.checked = saved === 'true'; } catch {}
-    box.addEventListener('change', () => { try { storage?.setItem(AUTO_IMPORT_TABS_KEY, String(box.checked)); } catch {} });
+  for (const [selector, key] of [['[data-auto-import-tabs]', AUTO_IMPORT_TABS_KEY], ['[data-close-import-tabs]', CLOSE_IMPORT_TABS_KEY]]) {
+    for (const box of doc.querySelectorAll(selector)) {
+      if (box.dataset.choiceAttached) continue; box.dataset.choiceAttached = 'true';
+      try { const saved = storage?.getItem(key); if (saved === 'false' || saved === 'true') box.checked = saved === 'true'; } catch {}
+      box.addEventListener('change', () => { try { storage?.setItem(key, String(box.checked)); } catch {} });
+    }
   }
 }
+// The LinkedIn tabs this page opened (kept only while the page stays open). Closing them touches nothing else.
+export function closeOpenedSearchTabs(doc, tabs) {
+  if (!tabs.length || !doc.querySelector('[data-close-import-tabs]')?.checked) return 0;
+  let closed = 0;
+  for (const tab of tabs.splice(0)) { try { if (!tab.closed) { tab.close(); closed++; } } catch {} }
+  const status = doc.querySelector('[data-open-search-tabs-status]');
+  if (closed && status) status.textContent = `Gmail drafting started, so the ${closed} LinkedIn tab${closed === 1 ? '' : 's'} still open ${closed === 1 ? 'was' : 'were'} closed.`;
+  return closed;
+}
+// Drafting (by you or by automation) clicks the queue's Draft button: the contact step is over by then.
+export function attachCloseTabsOnDrafting(doc, tabs) {
+  if (doc.__closeTabsOnDrafting) return false; doc.__closeTabsOnDrafting = true;
+  doc.addEventListener('click', event => { if (event.target?.closest?.('[data-queue-action="draft-direct"]')) closeOpenedSearchTabs(doc, tabs); }, true);
+  return true;
+}
+const openedSearchTabs = [];
 // With automatic import ticked, opening the search tabs starts "Importing contacts" on the bar: it turns green once
 // the contacts have arrived and the tabs go quiet.
 export async function startContactImportActivity(button, result, doc = document, fetchImpl = globalThis.fetch) {
@@ -744,7 +765,7 @@ function attachSearchTabButtons() {
   for (const button of document.querySelectorAll('[data-open-search-tabs]')) {
     if (button.dataset.tabsAttached) continue; button.dataset.tabsAttached = 'true';
     button.addEventListener('click', () => {
-      const result = openSearchTabsStep(button, (url, target) => window.open(url, target));
+      const result = openSearchTabsStep(button, (url, target) => { const tab = window.open(url, target); if (tab) openedSearchTabs.push(tab); return tab; });
       const status = button.closest('nav')?.querySelector('[data-open-search-tabs-status]');
       if (status) status.textContent = result.message;
       startContactImportActivity(button, result);
@@ -824,6 +845,6 @@ function publishSavedDomainOnLoad() {
   if (input && input.dataset.manual === 'true' && input.value.trim()) publishEmailDomain(input.value);
 }
 if (typeof document !== 'undefined') {
-  const start = () => { attachSearchTabButtons(); attachAutoImportChoice(); publishSavedDomainOnLoad(); attachContactRefreshOnReturn(); attachAutoApplyProposal(); setTimeout(() => startAutomaticDomainLookup(), 0); };
+  const start = () => { attachSearchTabButtons(); attachAutoImportChoice(); attachCloseTabsOnDrafting(document, openedSearchTabs); publishSavedDomainOnLoad(); attachContactRefreshOnReturn(); attachAutoApplyProposal(); setTimeout(() => startAutomaticDomainLookup(), 0); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
 }

@@ -1,14 +1,14 @@
-// Tampermonkey contact bridge v0.8.0: automatic import only for tabs the app opened, when the app's tick box is ticked.
+// Tampermonkey contact bridge v0.9.0: automatic import only for tabs the app opened, when the app's tick box is ticked.
 // Runs the real userscript on local stand-in pages with stubbed GM_* functions; nothing reaches LinkedIn.
 import {test as base, expect} from '@playwright/test';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
 
-const SCRIPT = readFileSync(new URL('../../tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.8.0-dual-port.user.js', import.meta.url), 'utf8');
+const SCRIPT = readFileSync(new URL('../../tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.0-dual-port.user.js', import.meta.url), 'utf8');
 const card = (name, role) => `<li><a href="https://www.linkedin.com/in/${name.toLowerCase().replace(/\s+/g, '-')}/" aria-label="View ${name} profile"><span>${name}</span></a><div>${role}</div><div>London, United Kingdom</div></li>`;
 const PEOPLE = `<!doctype html><html><body><main><ul>${card('Alex Morgan', 'Head of Talent Acquisition at Acme')}${card('Sam Patel', 'Engineering Director at Acme')}</ul></main></body></html>`;
-const APP = `<!doctype html><html><body><nav><label><input type="checkbox" data-auto-import-tabs checked> Import contacts automatically from these tabs</label><button type="button" data-open-search-tabs='["https://www.linkedin.com/company/acme/people/?keywords=talent","https://www.linkedin.com/search/results/people/?keywords=director&currentCompany=%5B%22123%22%5D"]'>Open tabs</button></nav></body></html>`;
+const APP = `<!doctype html><html><body><nav><label><input type="checkbox" data-auto-import-tabs checked> Import contacts automatically from these tabs</label><label><input type="checkbox" data-close-import-tabs checked> Close these tabs</label><button type="button" data-open-search-tabs='["https://www.linkedin.com/company/acme/people/?keywords=talent","https://www.linkedin.com/search/results/people/?keywords=director&currentCompany=%5B%22123%22%5D"]'>Open tabs</button></nav></body></html>`;
 
 const test = base.extend({site: async ({}, use) => {
   const server = createServer((req, res) => { res.writeHead(200, {'content-type': 'text/html; charset=utf-8'}); res.end(req.url.startsWith('/app') ? APP : PEOPLE); });
@@ -17,14 +17,14 @@ const test = base.extend({site: async ({}, use) => {
 }});
 
 // GM stubs: storage in window.__gm, requests recorded in window.__requests and answered with a confirmed receipt.
-async function load(page, url, {store = {}, hostname = 'www.linkedin.com'} = {}) {
-  await page.addInitScript(({store, hostname}) => {
-    window.__gm = store; window.__requests = []; window.__nmpTestHostname = hostname; window.__nmpAutoStepMs = 100; window.__nmpAutoWaitMs = 3000;
+async function load(page, url, {store = {}, hostname = 'www.linkedin.com', importStatus = 200} = {}) {
+  await page.addInitScript(({store, hostname, importStatus}) => {
+    window.__gm = store; window.__requests = []; window.__nmpTestHostname = hostname; window.__nmpAutoStepMs = 100; window.__nmpAutoWaitMs = 3000; window.__nmpCloseDelayMs = 50; window.__closed = 0; window.close = () => { window.__closed++; };
     window.GM_getValue = (k, d) => (k in window.__gm ? JSON.parse(JSON.stringify(window.__gm[k])) : d);
     window.GM_setValue = (k, v) => { window.__gm[k] = JSON.parse(JSON.stringify(v)); };
     window.GM_xmlhttpRequest = o => { const body = JSON.parse(o.data); window.__requests.push({url: o.url, count: body.recruiters.length, domain: body.emailDomain});
-      setTimeout(() => o.onload({status: 200, finalUrl: o.url, responseText: JSON.stringify({ok: true, imported: body.recruiters.length, duplicates: 0})}), 10); return {abort() {}}; };
-  }, {store, hostname});
+      setTimeout(() => o.onload({status: importStatus, finalUrl: o.url, responseText: JSON.stringify({ok: true, imported: body.recruiters.length, duplicates: 0})}), 10); return {abort() {}}; };
+  }, {store, hostname, importStatus});
   await page.goto(url);
   await page.addScriptTag({content: SCRIPT});
 }
@@ -39,6 +39,7 @@ test('on the app, clicking a search-tab button remembers those tabs for automati
   expect(stored.entries.map(e => e.url)).toHaveLength(2);
   expect(stored.entries.every(e => e.used === false)).toBe(true);
   expect(stored.auto).toBe(true);
+  expect(stored.close).toBe(true);
   await expect(page.locator('#nmp-bridge-toast')).toContainText('the 2 LinkedIn tab(s) just opened will import their contacts into this app');
 });
 
@@ -94,3 +95,31 @@ test('a tab opened while the app box was unticked does not import', async ({page
   await expect(page.getByRole('button', {name: 'Import clean LinkedIn contacts'})).toBeVisible();
 });
 
+
+test('with "Close these tabs" ticked, the tab closes itself once the app confirms the import', async ({page, site}) => {
+  const store = pending('https://www.linkedin.com/company/acme/people/?keywords=talent'); store.pendingAutoTabs.close = true;
+  await load(page, site + '/company/acme/people/?keywords=talent', {store});
+  await expect(page.locator('#nmp-bridge-toast')).toContainText('2 contact(s) imported into Development (3000). Closing this tab');
+  await expect.poll(() => page.evaluate(() => window.__closed)).toBe(1);
+});
+
+test('the tab stays open when the box was unticked, or when the import is not confirmed', async ({page, site}) => {
+  await load(page, site + '/company/acme/people/?keywords=talent', {store: pending('https://www.linkedin.com/company/acme/people/?keywords=talent')});
+  await expect(page.getByRole('region', {name: 'LinkedIn contact import review'}).getByRole('status')).toContainText('CONFIRMED');
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => window.__closed)).toBe(0);
+
+  const store = pending('https://www.linkedin.com/company/acme/people/?keywords=talent'); store.pendingAutoTabs.close = true;
+  await load(page, site + '/company/acme/people/?keywords=talent', {store, importStatus: 500});
+  await expect(page.getByRole('region', {name: 'LinkedIn contact import review'}).getByRole('status')).not.toContainText('Waiting for import receipt', {timeout: 5000});
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => window.__closed)).toBe(0);
+});
+
+test('unticking "Close these tabs" in the app keeps the opened tabs open', async ({page, site}) => {
+  await load(page, site + '/app', {hostname: '127.0.0.1'});
+  await page.evaluate(() => { window.open = () => null; });
+  await page.locator('[data-close-import-tabs]').uncheck();
+  await page.getByRole('button', {name: 'Open tabs'}).click();
+  expect(await page.evaluate(() => window.__gm.pendingAutoTabs.close)).toBe(false);
+});

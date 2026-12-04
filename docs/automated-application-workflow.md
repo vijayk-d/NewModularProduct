@@ -68,11 +68,15 @@ each application, and **stops before sending**. Sending stays a manual click on 
 16. The app waits up to about 2 minutes, checking its own contact list (a local check, not a LinkedIn request), until
     the number of imported contacts stops changing.
 17. Refresh the **Organisation contacts** table and link the job poster.
+18. With **Close these tabs once their contacts are imported** ticked (the default, remembered in this browser), each
+    LinkedIn tab closes itself a moment after the app confirms its import (contact bridge 0.9 or later). A tab whose
+    import was not confirmed stays open so you can see why. Any tab still open closes when Gmail drafting starts (the
+    queue's Draft button, whether you or automation clicks it), as long as the application page was not reloaded.
 
 #### Verified: how the contact tabs behave today
 
 Checked against `src/interfaces/http/review-page.js` (`openSearchTabsStep`) and
-`tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.8.0-dual-port.user.js`.
+`tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.0-dual-port.user.js`.
 
 - **The bridge registers tabs on the button click.** It listens for a click on the app's search-tab button and
   remembers those LinkedIn addresses for **3 minutes**, so only tabs the app opened import automatically. An automated

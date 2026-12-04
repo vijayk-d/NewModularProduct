@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         New Modular Product - Clean LinkedIn Contact Bridge
 // @namespace    local.new-modular-product
-// @version      0.8.0
-// @description  Review clean LinkedIn People contacts and import to production (3100), development (3000), or both. Tabs opened by the app's search-tab buttons import automatically when the app's tick box "Import contacts automatically from these tabs" is ticked; reads one page only, no scrolling, paging or clicking.
+// @version      0.9.0
+// @description  Review clean LinkedIn People contacts and import to production (3100), development (3000), or both. Tabs opened by the app's search-tab buttons import automatically when the app's tick box "Import contacts automatically from these tabs" is ticked, and close themselves after a confirmed import when "Close these tabs" is ticked; reads one page only, no scrolling, paging or clicking.
 // @match        https://www.linkedin.com/company/*/people/*
 // @match        https://www.linkedin.com/search/results/people/*
 // @match        http://127.0.0.1:3000/*
@@ -16,6 +16,7 @@
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        window.close
 // ==/UserScript==
 
 (() => {
@@ -24,7 +25,7 @@
   const DOMAIN_KEY="nmp.lastSavedEmailDomain";
   // Tabs opened from the app's search-tab buttons, remembered briefly so only those tabs import automatically.
   const PENDING_KEY="pendingAutoTabs",PENDING_TTL_MS=3*60*1000;
-  const VERSION="0.8.0";
+  const VERSION="0.9.0";
   const HOSTNAME=String(window.__nmpTestHostname||location.hostname);
   console.info(`[NMP contact bridge ${VERSION}] running on ${HOSTNAME}${location.pathname}`);
   // A short visible message, so you can see the script is running and what it will do.
@@ -41,9 +42,11 @@
       if(!urls.length)return;
       // The app's tick box decides (missing on an older app: automatic); the panel switch is a master off.
       const box=button.closest("nav")?.querySelector("[data-auto-import-tabs]"),appChoice=box?box.checked:true,master=GM_getValue("autoImport",true)!==false;
+      // The app's "Close these tabs" box (missing on an older app: tabs stay open).
+      const closeAfter=button.closest("nav")?.querySelector("[data-close-import-tabs]")?.checked===true;
       const previous=GM_getValue(PENDING_KEY,null),fresh=previous&&Date.now()-previous.createdAt<PENDING_TTL_MS&&previous.origin===location.origin?previous.entries:[];
       const entries=[...fresh.filter(e=>!urls.includes(e.url)),...urls.map(url=>({url,used:false}))].slice(-24);
-      GM_setValue(PENDING_KEY,{origin:location.origin,createdAt:Date.now(),entries,auto:appChoice&&master});
+      GM_setValue(PENDING_KEY,{origin:location.origin,createdAt:Date.now(),entries,auto:appChoice&&master,close:closeAfter});
       toast(appChoice&&master?`Contact bridge ${VERSION}: the ${urls.length} LinkedIn tab(s) just opened will import their contacts into this app (${location.port}) automatically, for the next 3 minutes.`
         :!appChoice?`Contact bridge ${VERSION}: automatic import is unticked on this page, so use the Import button on each LinkedIn tab.`
         :`Contact bridge ${VERSION}: automatic import is switched off in the LinkedIn import panel, so use the Import button on each LinkedIn tab.`);
@@ -76,7 +79,7 @@
     if(chosen<0)return null;
     pending.entries[chosen]={...pending.entries[chosen],used:true};GM_setValue(PENDING_KEY,pending);
     const target=TARGETS.find(t=>new URL(t.origin).port===new URL(pending.origin).port);
-    return target?{target,url:pending.entries[chosen].url}:null;
+    return target?{target,url:pending.entries[chosen].url,close:pending.close===true}:null;
   }
   const roleKeywords = ["talent acquisition","talent","recruiter","recruitment","chief people","people officer","head","director","manager","partner","human resources","hr"];
   const clean = value => String(value || "")
@@ -273,6 +276,7 @@
         importing=false;destination.disabled=false;buttons.forEach(button=>button.disabled=false);
         if(main){main.disabled=false;main.textContent="Import clean LinkedIn contacts";}render();
       }
+      options.afterSend?.(transaction);
     });
     const send=buttons[0];
     action("New extraction / domain",()=>beginImport(true));action("Close",()=>panel.remove());
@@ -313,8 +317,17 @@
       last=contacts.length;
     }
     if(!contacts.length){notice("Automatic import found no clean contacts on this page. Use the Import button if there should be some.");return;}
-    try{showReview(createTransaction(contacts,stored.domain,location.href),contacts,{autoTarget:claim.target});}
+    try{showReview(createTransaction(contacts,stored.domain,location.href),contacts,{autoTarget:claim.target,afterSend:transaction=>closeWhenImported(claim,transaction)});}
     catch(error){notice("Automatic import stopped: "+error.message+" Use the Import button to review them.");}
+  }
+  // "Close these tabs" ticked in the app: once the app confirms the import, this tab closes itself after a short notice.
+  // Without a confirmed receipt the tab stays open, so you can see what happened and retry yourself.
+  function closeWhenImported(claim,transaction){
+    if(!claim.close)return false;
+    const result=transaction.results.get(claim.target.id);if(result?.kind!=="confirmed")return false;
+    toast(`Contact bridge ${VERSION}: ${result.imported} contact(s) imported into ${claim.target.label}. Closing this tab…`);
+    setTimeout(()=>window.close(),Number(window.__nmpCloseDelayMs)||2500);
+    return true;
   }
   function beginImport(askDomain=false){
     if(importing)return;
