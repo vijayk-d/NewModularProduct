@@ -24,7 +24,7 @@ function page(storage) {
 }
 function memoryStorage() { const m = new Map(); return {getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k)}; }
 
-test('the contacts step opens the LinkedIn tabs once per run, even when the step runs again', async () => {
+test('the contacts step opens only the company People tabs, once per run, even when the step runs again', async () => {
   const storage = memoryStorage();
   storage.setItem(RUN_KEY, JSON.stringify({...startRun({maxUsd: 0.1, now: 1000}), step: 'contacts', reviewId: 'r1'}));
   const contactsOnce = async () => {
@@ -38,9 +38,23 @@ test('the contacts step opens the LinkedIn tabs once per run, even when the step
     return {outcome, clicks: [company.clicks, global.clicks]};
   };
   const first = await contactsOnce();
-  assert.deepEqual(first.clicks, [1, 1]);
+  assert.deepEqual(first.clicks, [1, 0], 'only the company People tab is opened, never the global LinkedIn people search');
   assert.ok(JSON.parse(storage.getItem(RUN_KEY)).contactTabsOpenedAt, 'the run records that the tabs were opened');
   // A page reload or a second app tab runs the step again: it waits for contacts without reopening the tabs.
   const again = await contactsOnce();
   assert.deepEqual(again.clicks, [0, 0]);
+});
+
+test('without a company People tab the contacts step skips instead of opening the global search', async () => {
+  const storage = memoryStorage();
+  storage.setItem(RUN_KEY, JSON.stringify({...startRun({maxUsd: 0.1, now: 1000}), step: 'contacts', reviewId: 'r1'}));
+  const {doc, global} = page(storage);
+  const all = doc.querySelectorAll;
+  doc.querySelectorAll = s => (s === '[data-open-search-tabs]' ? [global] : all(s));
+  const automation = createAutomation(doc, {now: () => 2000, fetchImpl: async () => ({ok: true, json: async () => ({ok: true})}), wait: async () => {}});
+  assert.equal(await automation.steps.contacts(automation.read()), 'next');
+  assert.equal(global.clicks, 0);
+  const run = JSON.parse(storage.getItem(RUN_KEY));
+  assert.ok(run.done.includes('contacts'));
+  assert.match(run.warnings.join(' '), /No company People tab/);
 });
