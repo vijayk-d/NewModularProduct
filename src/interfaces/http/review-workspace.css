@@ -181,6 +181,8 @@ html.review-workspace #polishing-model[data-workspace-choice-carrier],html.revie
 .application-save-bar .save-bar-note{flex:1 1 18rem;color:var(--ui-muted,#526276);font-size:.85rem}
 .application-save-bar .save-bar-status{flex:1 1 100%;color:var(--ui-muted,#526276);font-size:.85rem;padding-left:calc(9.5rem + 12px)}
 .application-save-bar .save-bar-status:empty{display:none}
+.application-save-bar .save-bar-status .save-bar-folder-link{display:inline;min-height:0;margin:0;padding:0;border:0;background:none;box-shadow:none;color:var(--ui-accent,#1f5fbf);font:inherit;text-decoration:underline;cursor:pointer;overflow-wrap:anywhere}
+.application-save-bar .save-bar-status .save-bar-folder-link:disabled{cursor:progress;opacity:.7}
 .application-save-bar .email-palette-controls{position:relative;flex:1 1 100%;margin:0;padding:10px 0 0 calc(9.5rem + 12px);border:0;border-top:1px solid var(--ui-line,#d9e1eb);border-radius:0}
 .application-save-bar .email-palette-controls legend{position:absolute;left:0;top:calc(10px + .45rem);width:9.5rem;margin:0;padding:0;font-size:.8rem;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--ui-muted,#526276)}
 .application-save-bar .email-palette-controls p{padding-left:0;color:var(--ui-muted,#526276);font-size:.85rem}

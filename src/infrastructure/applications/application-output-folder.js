@@ -59,6 +59,16 @@ async function writeNew(directory, name, bytes) {
 
 export function createApplicationOutputFolder({folder, forbidden = []} = {}) {
   return {
+    // Finds an existing application folder for opening: never creates it, and refuses anything outside the output folder.
+    async locate(subfolder) {
+      const root = await checkOutputFolder(folder, {forbidden});
+      if (!NAME.test(String(subfolder || '')) || /^\.+$/.test(subfolder)) throw blocked('Unsafe application folder name.', 'OUTPUT_FOLDER_UNSAFE_NAME', 400);
+      let resolved;
+      try { resolved = await realpath(path.join(root, subfolder)); if (!(await stat(resolved)).isDirectory()) throw new Error('not a folder'); }
+      catch { throw blocked(`The folder "${path.join(root, subfolder)}" no longer exists. Save the pack to folder again, then open it.`, 'OUTPUT_FOLDER_SUBFOLDER_MISSING', 404); }
+      if (!inside(caseless(root), caseless(resolved)) || caseless(resolved) === caseless(root)) throw blocked('The application folder resolves outside the output folder.', 'OUTPUT_FOLDER_UNSAFE_NAME', 400);
+      return resolved;
+    },
     // Checked on every save: the folder may have been removed or renamed since start-up.
     async save(subfolder, files) {
       const root = await checkOutputFolder(folder, {forbidden});
