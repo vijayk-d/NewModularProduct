@@ -2,7 +2,7 @@
 // It never sends, never retries an external step, and stops (keeping what is done) whenever something needs you.
 // The run is remembered in this browser so it carries on across the page loads that Generate and Polish cause.
 import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
-import {completionCue, createSoundCues, readSoundChoice, saveSoundChoice, SOUND_CHOICES} from './automation-sound.js';
+import {completionCue, sentCue, createSoundCues, readSoundChoice, saveSoundChoice, SOUND_CHOICES} from './automation-sound.js';
 
 export const RUN_KEY = 'jobapp.automation.run';
 const DEFAULT_LIMIT_KEY = 'jobapp.automation.limitUsd';
@@ -384,7 +384,18 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     }
   }
 
-  return {attachStart, render, go, read, write, steps};
+  // Once you have sent the drafts of a finished run, announce the result and end the automation.
+  function attachSentAnnouncement() {
+    if (doc.__automationSentListener) return; doc.__automationSentListener = true;
+    doc.addEventListener('nmp-emails-sent', event => {
+      const run = read();
+      if (!run || run.status !== 'finished' || (run.reviewId && reviewId() && run.reviewId !== reviewId())) return;
+      try { cues.play(sentCue(event.detail || {})); } catch {}
+      write(null);
+    });
+  }
+
+  return {attachStart, attachSentAnnouncement, render, go, read, write, steps};
 }
 
 // Watches the page while a run is going: script errors, unhandled failures, and app requests that fail or are slow.
@@ -413,6 +424,7 @@ const DRAFT_LIMIT = 10;
 
 export function attachAutomation(doc = document, options) {
   const automation = createAutomation(doc, options);
+  automation.attachSentAnnouncement();
   observePage(doc, automation);
   automation.attachStart();
   automation.render();

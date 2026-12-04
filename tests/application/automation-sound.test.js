@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {completionCue, createSoundCues, readSoundChoice, saveSoundChoice, SOUND_KEY} from '../../src/interfaces/http/automation-sound.js';
+import {completionCue, sentCue, createSoundCues, readSoundChoice, saveSoundChoice, SOUND_KEY} from '../../src/interfaces/http/automation-sound.js';
 import {createAutomation, RUN_KEY} from '../../src/interfaces/http/application-automation.js';
 import {startRun, completeStep, stopRun} from '../../src/domain/workflow/automation-run.js';
 
@@ -60,4 +60,37 @@ test('automation plays a cue each time it saves a completed step', () => {
   automation.write(completeStep(automation.read(), 'generate'));
   assert.deepEqual(played.filter(Boolean).map(c => c.step), ['prepare', 'generate']);
   assert.ok(JSON.parse(storage.getItem(RUN_KEY)).done.includes('generate'));
+});
+
+test('the end of sending is announced with its counts, spoken even when only chimes are chosen', () => {
+  assert.equal(sentCue({sent: 3}).text, 'Sending finished. 3 emails sent. Automation complete.');
+  assert.equal(sentCue({sent: 1, uncertain: 1, notSent: 2}).text, 'Sending finished. 1 email sent, 1 uncertain, 2 not sent. Automation complete.');
+  assert.equal(sentCue({}).text, 'Sending finished. No emails were confirmed sent. Automation complete.');
+  const storage = memory(), {win, tones, spoken} = fakeWindow(), cues = createSoundCues(win, storage);
+  assert.deepEqual(cues.play(sentCue({sent: 2})), {chime: true, voice: true});
+  assert.equal(tones.length, 3, 'a three-note chime');
+  assert.match(spoken[0].text, /2 emails sent/);
+  saveSoundChoice(storage, 'off');
+  assert.deepEqual(cues.play(sentCue({sent: 2})), {chime: false, voice: false});
+});
+
+test('sending the drafts of a finished run announces the result and ends the automation', () => {
+  class El { constructor() { this.style = {}; this.dataset = {}; } setAttribute() {} addEventListener() {} append() {} replaceChildren() {} remove() {} }
+  const storage = memory(), played = [], listeners = {};
+  const doc = {body: new El(), createElement: () => new El(), createTextNode: t => t, getElementById: () => null, querySelector: s => (s === 'input[name="reviewId"]' ? {value: 'r1'} : null), querySelectorAll: () => [],
+    addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); }, defaultView: {localStorage: storage, location: {pathname: '/'}, navigator: {}}};
+  const send = detail => (listeners['nmp-emails-sent'] || []).forEach(fn => fn({detail}));
+  const automation = createAutomation(doc, {now: () => 2, sound: {play: cue => played.push(cue)}});
+  automation.attachSentAnnouncement(); automation.attachSentAnnouncement();
+  assert.equal(listeners['nmp-emails-sent'].length, 1, 'listens once');
+  automation.write({...running('queue'), reviewId: 'r1'});
+  send({sent: 1});
+  assert.ok(automation.read(), 'a run still working is not ended by a manual send');
+  automation.write({...running('review'), status: 'finished', reviewId: 'r1'});
+  played.length = 0;
+  send({sent: 2, uncertain: 0, notSent: 0});
+  assert.equal(played.filter(Boolean).length, 1);
+  assert.equal(played.filter(Boolean)[0].kind, 'sent');
+  assert.equal(automation.read(), null, 'the automation has ended');
+  assert.equal(storage.getItem(RUN_KEY), null);
 });

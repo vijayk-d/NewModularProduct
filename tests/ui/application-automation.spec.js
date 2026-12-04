@@ -232,3 +232,22 @@ test('completed steps chime, a stop needing you sounds, and "Chime and voice" al
   await sound.selectOption('off');
   expect(await page.evaluate(() => localStorage.getItem('jobapp.automation.sound'))).toBe('off');
 });
+
+test('after you send the drafts of a finished run, it announces the result and the automation ends', async ({page, app}) => {
+  await page.addInitScript(() => {
+    window.__spoken = [];
+    window.AudioContext = class { constructor() { this.state = 'running'; this.currentTime = 0; this.destination = {}; }
+      createOscillator() { return {frequency: {}, connect() {}, start() {}, stop() {}}; }
+      createGain() { return {gain: {setValueAtTime() {}, exponentialRampToValueAtTime() {}}, connect() {}}; } };
+    window.speechSynthesis.speak = u => window.__spoken.push(u.text);
+  });
+  await seed(page, run('review', {status: 'finished', done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply', 'keywords', 'save', 'queue', 'draft']}));
+  await page.goto(app.url + '/applications/r1');
+  const panel = page.locator('#automation-panel');
+  await expect(panel).toContainText('Automation finished');
+  // The outreach queue raises this event when its Send batch ends; no email is sent in this test.
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('nmp-emails-sent', {detail: {sent: 2, uncertain: 0, notSent: 0}})));
+  await expect(panel).toHaveCount(0);
+  expect(await page.evaluate(() => window.__spoken)).toEqual(['Sending finished. 2 emails sent. Automation complete.']);
+  expect(await page.evaluate(() => localStorage.getItem('jobapp.automation.run'))).toBeNull();
+});
