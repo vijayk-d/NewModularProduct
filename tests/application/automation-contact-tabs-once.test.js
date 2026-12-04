@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createAutomation, RUN_KEY} from '../../src/interfaces/http/application-automation.js';
+import {startRun} from '../../src/domain/workflow/automation-run.js';
+
+// A minimal page: enough elements for the progress panel, two search-tab buttons that count their clicks.
+class El {
+  constructor(tag) { this.tag = tag; this.style = {}; this.dataset = {}; this.children = []; this.textContent = ''; }
+  setAttribute() {} addEventListener() {} append(...c) { this.children.push(...c); } replaceChildren(...c) { this.children = c; } remove() {} after() {}
+  querySelector() { return null; } querySelectorAll() { return []; } dispatchEvent() { return true; } closest() { return null; }
+}
+function page(storage) {
+  const company = Object.assign(new El('button'), {textContent: 'Company People tab', clicks: 0}), global = Object.assign(new El('button'), {textContent: 'LinkedIn people search', clicks: 0});
+  for (const b of [company, global]) { b.dataset.openSearchTabs = '[]'; b.click = () => { b.clicks++; b.dataset.openSearchTabsNext = '0'; }; }
+  const box = Object.assign(new El('input'), {checked: true});
+  const doc = {
+    body: new El('body'), createElement: t => new El(t), createTextNode: t => t,
+    getElementById: () => null,
+    querySelector: s => (s === 'input[name="reviewId"]' ? {value: 'r1'} : null),
+    querySelectorAll: s => (s === '[data-open-search-tabs]' ? [company, global] : s === '[data-auto-import-tabs]' ? [box] : []),
+    defaultView: {localStorage: storage, Event: class { constructor(type) { this.type = type; } }, location: {pathname: '/'}, navigator: {}}
+  };
+  return {doc, company, global};
+}
+function memoryStorage() { const m = new Map(); return {getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k)}; }
+
+test('the contacts step opens the LinkedIn tabs once per run, even when the step runs again', async () => {
+  const storage = memoryStorage();
+  storage.setItem(RUN_KEY, JSON.stringify({...startRun({maxUsd: 0.1, now: 1000}), step: 'contacts', reviewId: 'r1'}));
+  const contactsOnce = async () => {
+    const {doc, company, global} = page(storage);
+    let t = 1000;
+    // The first wait ends the run, so the step stops waiting for imports and returns.
+    const automation = createAutomation(doc, {now: () => (t += 10), fetchImpl: async () => ({ok: true, json: async () => ({ok: true, linked: [], unlinked: []})}),
+      wait: async () => { const r = JSON.parse(storage.getItem(RUN_KEY)); storage.setItem(RUN_KEY, JSON.stringify({...r, status: 'stopped'})); }});
+    const outcome = await automation.steps.contacts(automation.read());
+    const r = JSON.parse(storage.getItem(RUN_KEY)); storage.setItem(RUN_KEY, JSON.stringify({...r, status: 'running'}));
+    return {outcome, clicks: [company.clicks, global.clicks]};
+  };
+  const first = await contactsOnce();
+  assert.deepEqual(first.clicks, [1, 1]);
+  assert.ok(JSON.parse(storage.getItem(RUN_KEY)).contactTabsOpenedAt, 'the run records that the tabs were opened');
+  // A page reload or a second app tab runs the step again: it waits for contacts without reopening the tabs.
+  const again = await contactsOnce();
+  assert.deepEqual(again.clicks, [0, 0]);
+});

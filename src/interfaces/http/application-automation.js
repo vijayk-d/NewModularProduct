@@ -181,8 +181,10 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     async contacts(run) {
       const buttons = [...doc.querySelectorAll('[data-open-search-tabs]')].sort((a, b) => (/Company People/i.test(b.textContent) ? 1 : 0) - (/Company People/i.test(a.textContent) ? 1 : 0));
       if (!buttons.length) return skip(run, 'contacts', 'No LinkedIn search tabs for this organisation; only the job poster is used.');
-      if (run.acknowledged !== 'contacts') {
+      // The tabs open once per run: Continue automation, a timeout or a page reload waits for contacts without reopening them.
+      if (run.acknowledged !== 'contacts' && !run.contactTabsOpenedAt) {
         for (const box of doc.querySelectorAll('[data-auto-import-tabs]')) if (!box.checked) { box.checked = true; changed(box); }
+        write({...read(), contactTabsOpenedAt: now()});
         for (const b of buttons) b.click();
         const blocked = buttons.some(b => b.dataset.openSearchTabsNext && b.dataset.openSearchTabsNext !== '0');
         if (blocked) return stop('The browser blocked some LinkedIn tabs. Click the tab buttons on this page to open the rest (or allow pop-ups for this site), then Continue automation.');
