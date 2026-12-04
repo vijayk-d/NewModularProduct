@@ -1,5 +1,5 @@
 // Subtle audio cues while automation runs: a soft chime when a step completes, a two-note chime when the run
-// finishes, and a lower note when it stops and needs you. "Chime and voice" also says what happened.
+// finishes, a three-note chime with a spoken summary once you have sent the emails, and a lower note when it stops and needs you. "Chime and voice" also says what happened.
 // Local only (Web Audio and the browser's speech), remembered in this browser. If the browser blocks audio
 // (for example straight after a page load with no click), the cue is simply skipped.
 
@@ -32,6 +32,15 @@ export function completionCue(before, after) {
   return {kind: 'step', step: id, text: SPOKEN[id] || ''};
 }
 
+// After you send the drafts: the counts from the Send batch, spoken in full.
+export function sentCue({sent = 0, uncertain = 0, notSent = 0} = {}) {
+  const n = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+  const parts = [sent ? `${n(sent, 'email')} sent` : 'No emails were confirmed sent'];
+  if (uncertain) parts.push(`${uncertain} uncertain`);
+  if (notSent) parts.push(`${notSent} not sent`);
+  return {kind: 'sent', text: `Sending finished. ${parts.join(', ')}. Automation complete.`};
+}
+
 export function readSoundChoice(storage) {
   try { const v = storage?.getItem(SOUND_KEY); return SOUND_CHOICES.some(([c]) => c === v) ? v : 'chime'; } catch { return 'chime'; }
 }
@@ -40,7 +49,7 @@ export function saveSoundChoice(storage, value) {
 }
 
 // Notes as [frequency Hz, start s, length s]: quiet sine tones with a soft fade, under half a second.
-const NOTES = {step: [[880, 0, 0.18]], finished: [[660, 0, 0.18], [990, 0.16, 0.3]], stopped: [[440, 0, 0.3]]};
+const NOTES = {step: [[880, 0, 0.18]], finished: [[660, 0, 0.18], [990, 0.16, 0.3]], sent: [[660, 0, 0.16], [880, 0.14, 0.16], [1320, 0.28, 0.35]], stopped: [[440, 0, 0.3]]};
 
 export function createSoundCues(win, storage, {choice = () => readSoundChoice(storage)} = {}) {
   let context = null;
@@ -76,7 +85,8 @@ export function createSoundCues(win, storage, {choice = () => readSoundChoice(st
     play(cue) {
       const mode = choice();
       if (!cue || mode === 'off') return {chime: false, voice: false};
-      return {chime: chime(cue.kind), voice: mode === 'voice' ? speak(cue.text) : false};
+      // The end of sending is always spoken (unless sound is off): it is the announcement you asked for.
+      return {chime: chime(cue.kind), voice: mode === 'voice' || cue.kind === 'sent' ? speak(cue.text) : false};
     }
   };
 }

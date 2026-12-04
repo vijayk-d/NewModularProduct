@@ -409,6 +409,8 @@ function startOutreachQueue() {
       const sent=batch.results.filter(r=>['sent','sent_attention'].includes(r.kind)),uncertain=batch.results.filter(r=>r.kind==='uncertain').length;
       const completed=new Set(sent.map(r=>r.id));tbody.querySelectorAll('.outreach-queue-checkbox').forEach(b=>{if(completed.has(b.value))b.checked=false;});for(const id of completed)selected.delete(id);
       const message=`Batch finished: ${sent.length} confirmed sent · ${uncertain} uncertain · ${batch.results.length-sent.length-uncertain} skipped/not sent. See Batch results.`;
+      // Tells the page (for example a finished automation run) that this Send batch is over, with its counts only.
+      try{document.dispatchEvent(new CustomEvent('nmp-emails-sent',{detail:{sent:sent.length,uncertain,notSent:batch.results.length-sent.length-uncertain}}));}catch{}
       try{await refresh();await refreshHistory();}catch{status.textContent=message+' Refresh failed; do not resend completed rows.';return;}
       status.textContent=message;
     }catch(e){status.textContent=e.message;}
