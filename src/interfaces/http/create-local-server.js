@@ -240,6 +240,7 @@ export function createLocalServer({
   jobImportService = null,
   applicationPackExporter = null,
   applicationOutputFolder = null,
+  folderOpener = null,
   researchOrganization = null,
   organisationResearchService = null,
   cvTailoringService = null,
@@ -506,7 +507,7 @@ export function createLocalServer({
   const handleSavedDelete=createSavedApplicationDeleteHandler({store:reviewStore,contactStore:recruiterContactStore,outreachRepository,sendJson,sendText});
   const handleOrganisationContacts=createOrganisationContactHandler({contactStore:recruiterContactStore,outreachRepository,getReview:id=>reviewStore.get(id),sendJson});
   const letterUpdates=outreachRepository?createUnsentLetterUpdateService({getReview:id=>reviewStore.get(id),repository:outreachRepository,draftUpdates:gmailDraftUpdatePort||createGmailDraftUpdatePort({linkTracker})}):null;
-  const handleApplications=createApplicationReviewHandler({onThemeSaved:emailThemeDefault?id=>emailThemeDefault.record(id):null,outcomeFor:insightsStore?id=>{const o=currentOutcome(insightsStore.history(id));return o?{label:outcomeLabel(o.outcome),occurredOn:o.occurredOn}:null;}:null,store:reviewStore,renderReview:renderCompleteReview,sendJson,sendHtml,sendText,applicationPackExporter,letterUpdates,outputFolder:applicationOutputFolder});
+  const handleApplications=createApplicationReviewHandler({onThemeSaved:emailThemeDefault?id=>emailThemeDefault.record(id):null,outcomeFor:insightsStore?id=>{const o=currentOutcome(insightsStore.history(id));return o?{label:outcomeLabel(o.outcome),occurredOn:o.occurredOn}:null;}:null,store:reviewStore,renderReview:renderCompleteReview,sendJson,sendHtml,sendText,applicationPackExporter,letterUpdates,outputFolder:applicationOutputFolder,folderOpener});
   const handleSystemCheck=createSystemCheckHandler({runCheck:systemCheck,sendJson,sendHtml});
   // The owner's saved certifications (maintenance command), used by polishing and application answers.
   const savedCertifications=()=>{try{return normaliseCertifications(typeof ownerCertifications==='function'?ownerCertifications():[]);}catch{return [];}};

@@ -10,6 +10,7 @@ import {createCvPolisher} from '../../infrastructure/refinement/perplexity-cv-po
 import {createWordPdfConverter} from '../../infrastructure/documents/word-pdf-converter.js';
 import {createTailoredPdfFiles} from '../../infrastructure/applications/tailored-cv-pdf-files.js';
 import {createApplicationOutputFolder} from '../../infrastructure/applications/application-output-folder.js';
+import {createExplorerFolderOpener} from '../../infrastructure/applications/explorer-folder-opener.js';
 import {createWorkflowAutomationStore} from '../../infrastructure/applications/sqlite-workflow-automation-store.js';
 import {createOrganisationResearchService} from '../../application/organisation-research-cache.js';
 import {providerTimeLimitMs} from '../../infrastructure/provider-time-limit.js';
@@ -206,6 +207,7 @@ const applicationOutputFolder=createApplicationOutputFolder({folder:process.env.
 
 const server = createLocalServer({
   applicationOutputFolder,
+  folderOpener:createExplorerFolderOpener(),
   assignmentEvidenceStore,
   applicationIntelligence,
   coverLetterRefinementMaxWords:config.application.coverLetterRefinementMaxWords,

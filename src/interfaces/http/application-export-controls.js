@@ -17,6 +17,13 @@ export async function saveToFolderFromEditor({save,getVersions,isDirty,getCvRole
  if(!response.ok||!data.ok)throw new Error(data.error||'Save to folder failed. Nothing was written.');
  return data;
 }
+// Asks the server to open this review's saved pack folder in Explorer. Only the review id is sent, never a path.
+export async function openSavedFolder({reviewId,fetchImpl}){
+ const response=await fetchImpl('/api/application-reviews/open-folder',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({reviewId})});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok||!data.ok)throw new Error(data.error||'The folder could not be opened.');
+ return data;
+}
 export const CV_CHOICES=[['none','No CV'],['saved','CV as saved'],['pdf','CV as PDF'],['docx','CV as DOCX'],['both','CV as PDF and DOCX'],['tailored','Tailored CV (DOCX)']];
 export function packSummary(choice,cvCode){
  const cv=choice==='none'?'no CV':!cvCode?'no CV selected yet':`CV ${cvCode} ${{saved:'in its saved format',pdf:'as PDF',docx:'as DOCX',both:'as PDF and DOCX',tailored:'tailored for this job (DOCX)'}[choice]}`;
@@ -39,7 +46,11 @@ export function attachApplicationExportControls({doc,bar,save,getVersions,isDirt
  folderButton.addEventListener('click',async()=>{
   if(folderButton.disabled)return;folderButton.disabled=true;button.disabled=true;select.disabled=true;message.textContent='Saving and writing files to the output folder…';
   const includeCv=select.value!=='none';
-  try{const r=await saveToFolderFromEditor({save,getVersions,isDirty,reviewId,fetchImpl,includeCv,cvFormat:includeCv?select.value:'saved',getCvRoleCode:cvCode});const fresh=r.files.length-(r.unchanged?.length||0);message.textContent=`${fresh?`Saved ${fresh} file(s)`:'No new files'}${r.unchanged?.length?`; ${r.unchanged.length} already saved and unchanged`:''} in ${r.folder}. Not an ATS submission.`;}
+  try{const r=await saveToFolderFromEditor({save,getVersions,isDirty,reviewId,fetchImpl,includeCv,cvFormat:includeCv?select.value:'saved',getCvRoleCode:cvCode});const fresh=r.files.length-(r.unchanged?.length||0);message.textContent=`${fresh?`Saved ${fresh} file(s)`:'No new files'}${r.unchanged?.length?`; ${r.unchanged.length} already saved and unchanged`:''} in `;
+   // The folder path is a button: the server opens Explorer there, because browsers block file:// links.
+   const open=doc.createElement('button'),note=doc.createElement('span');open.type='button';open.className='save-bar-folder-link';open.dataset.exportOpenFolder='';open.textContent=r.folder;open.title='Open this folder in Windows Explorer';
+   open.addEventListener('click',async()=>{if(open.disabled)return;open.disabled=true;note.textContent=' Opening in Explorer…';try{await openSavedFolder({reviewId,fetchImpl});note.textContent=' Opened in Explorer.';}catch(e){note.textContent=' '+e.message;}finally{open.disabled=false;}});
+   message.append(open,'. Not an ATS submission.',note);}
   catch(e){message.textContent=e.message+' Queue/Gmail unchanged.';}
   finally{folderButton.disabled=false;button.disabled=false;select.disabled=false;}
  });
