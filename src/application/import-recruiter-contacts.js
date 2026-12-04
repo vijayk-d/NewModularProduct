@@ -1,5 +1,6 @@
 ﻿import { createRecruiterContact } from "./recruiter-contact.js";
 import { normaliseRecruiterContact } from "./normalise-recruiter-contact.js";
+import { peopleSearchOrganisation, roleNamesOrganisation } from "../domain/outreach/people-search-scope.js";
 
 export function createRecruiterContactImportService({ contactStore }) {
   return {
@@ -13,7 +14,25 @@ export function createRecruiterContactImportService({ contactStore }) {
         sourceUrl
       });
 
-      const incomingContacts = recruiters.map((recruiter) =>
+      // A global people search also returns people who only mention the organisation: keep those whose role names it.
+      const organisation = peopleSearchOrganisation(sourceUrl);
+      const inScope = organisation
+        ? recruiters.filter((recruiter) => roleNamesOrganisation(recruiter?.role, organisation))
+        : recruiters;
+      const notAtOrganisation = recruiters.length - inScope.length;
+
+      if (!inScope.length) {
+        return {
+          ok: true,
+          organisationId,
+          imported: 0,
+          duplicates: 0,
+          total: 0,
+          notAtOrganisation
+        };
+      }
+
+      const incomingContacts = inScope.map((recruiter) =>
         createRecruiterContact(
           normaliseRecruiterContact(recruiter, { organisationId })
         )
@@ -29,7 +48,8 @@ export function createRecruiterContactImportService({ contactStore }) {
         organisationId,
         imported: result.imported,
         duplicates: result.duplicates,
-        total: result.imported + result.duplicates
+        total: result.imported + result.duplicates,
+        notAtOrganisation
       };
     }
   };
