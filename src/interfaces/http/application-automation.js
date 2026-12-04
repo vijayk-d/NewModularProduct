@@ -2,14 +2,17 @@
 // It never sends, never retries an external step, and stops (keeping what is done) whenever something needs you.
 // The run is remembered in this browser so it carries on across the page loads that Generate and Polish cause.
 import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
+import {completionCue, createSoundCues, readSoundChoice, saveSoundChoice, SOUND_CHOICES} from './automation-sound.js';
 
 export const RUN_KEY = 'jobapp.automation.run';
 const DEFAULT_LIMIT_KEY = 'jobapp.automation.limitUsd';
 
-export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(...a), wait = ms => new Promise(r => setTimeout(r, ms)), now = () => Date.now()} = {}) {
+export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(...a), wait = ms => new Promise(r => setTimeout(r, ms)), now = () => Date.now(), sound = null} = {}) {
   const store = doc.defaultView.localStorage;
+  const cues = sound || createSoundCues(doc.defaultView, store);
   const read = () => { try { return JSON.parse(store.getItem(RUN_KEY) || 'null'); } catch { return null; } };
-  const write = run => { if (run) run = {...run, updatedAt: now()}; try { if (run) store.setItem(RUN_KEY, JSON.stringify(run)); else store.removeItem(RUN_KEY); } catch {} render(); return run; };
+  // A completed step, the end of the run or a stop that needs you plays a subtle cue (see automation-sound.js).
+  const write = run => { const before = read(); if (run) run = {...run, updatedAt: now()}; try { if (run) store.setItem(RUN_KEY, JSON.stringify(run)); else store.removeItem(RUN_KEY); } catch {} try { cues.play(completionCue(before, run)); } catch {} render(); return run; };
   const $ = s => doc.querySelector(s);
   const note = (kind, text) => { const r = read(); if (r) write(logEvent(r, {kind, text}, now())); };
   const live = () => { const r = read(); return Boolean(r && isLive(r, now()) && r.status === 'running'); };
@@ -34,7 +37,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
   const changed = el => el.dispatchEvent(new (doc.defaultView.Event)('change', {bubbles: true}));
 
   // ---- Progress panel: every step with its state, the reason for a stop, and Stop / Continue automation.
-  let panel;
+  let panel, soundLabel;
   function render() {
     const run = read();
     if (!isLive(run, now()) && run?.status !== 'finished') { panel?.remove(); panel = null; return; }
@@ -71,6 +74,16 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       catch { const area = doc.createElement('textarea'); area.value = report(); area.rows = 8; area.style.width = '100%'; area.readOnly = true; panel.append(area); area.select(); }
     });
     copy.dataset.automationDiagnostics = '';
+    // Sound for completed steps: remembered in this browser; the change itself makes no sound.
+    // Built once and moved into each render, so an open list is not rebuilt while the run updates.
+    if (!soundLabel) {
+      soundLabel = doc.createElement('label'); soundLabel.style.display = 'flex'; soundLabel.style.gap = '4px'; soundLabel.style.alignItems = 'center'; soundLabel.textContent = 'Sound ';
+      const select = doc.createElement('select'); select.dataset.automationSound = ''; select.setAttribute('aria-label', 'Sound when a step completes');
+      for (const [value, text] of SOUND_CHOICES) { const o = doc.createElement('option'); o.value = value; o.textContent = text; select.append(o); }
+      select.value = readSoundChoice(store); select.addEventListener('change', () => saveSoundChoice(store, select.value));
+      soundLabel.append(select);
+    }
+    actions.append(soundLabel);
     children.push(actions);
     if (run.log?.length) {
       const what = doc.createElement('details'); what.dataset.automationLog = '';

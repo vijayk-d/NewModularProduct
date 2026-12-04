@@ -209,3 +209,26 @@ test('the evidence CV is the highest ATS-scored CV, even when another CV has str
   expect(log).toContain('Chosen: evidence CV PM; role codes PM');
   expect(log).toContain('chosen by highest ATS score (84)');
 });
+
+test('completed steps chime, a stop needing you sounds, and "Chime and voice" also speaks', async ({page, app}) => {
+  // Records tones and speech instead of playing them.
+  await page.addInitScript(() => {
+    window.__tones = []; window.__spoken = [];
+    window.AudioContext = class { constructor() { this.state = 'running'; this.currentTime = 0; this.destination = {}; }
+      createOscillator() { return {frequency: {}, connect() {}, start: () => window.__tones.push(this.currentTime), stop() {}}; }
+      createGain() { return {gain: {setValueAtTime() {}, exponentialRampToValueAtTime() {}}, connect() {}}; } };
+    window.speechSynthesis.speak = u => window.__spoken.push(u.text);
+    localStorage.setItem('jobapp.automation.sound', 'voice');
+  });
+  await seed(page, run('keywords', {done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply']}));
+  await page.goto(app.url + '/applications/r1');
+  const panel = page.locator('#automation-panel');
+  await expect(panel).toContainText('Automation stopped', {timeout: 30000});
+  const spoken = await page.evaluate(() => window.__spoken);
+  expect(spoken).toEqual(expect.arrayContaining(['Keywords checked.', 'Letter saved.', 'Automation stopped. It needs you.']));
+  expect(await page.evaluate(() => window.__tones.length)).toBeGreaterThanOrEqual(3);
+  const sound = panel.getByRole('combobox', {name: 'Sound when a step completes'});
+  await expect(sound).toHaveValue('voice');
+  await sound.selectOption('off');
+  expect(await page.evaluate(() => localStorage.getItem('jobapp.automation.sound'))).toBe('off');
+});
