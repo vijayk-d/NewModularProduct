@@ -1,7 +1,7 @@
 // The URL fallback is plain-text metadata, immediately following the application opening.
 const escape=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 export function safeAdvertUrl(value){try{const u=new URL(String(value||''));return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password&&!/[\r\n{}]/.test(String(value))?u.href:null;}catch{return null;}}
-const opening=/^I am applying for the (.+?) opportunity(?=\.| at | advertised by )[^\r\n]*$/m;
+const opening=/^I am applying for the (.+?) opportunity(?=\.| at | advertised by | \()[^\r\n]*$/m;
 export function linkedOpeningParts(text){
  const value=String(text).replace(/\r\n/g,'\n'),match=opening.exec(value);
  if(!match)return null;

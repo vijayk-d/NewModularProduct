@@ -10,7 +10,7 @@ export function outreachRedirection(relationship='direct-employer',{organisation
  return outreachClosing({relationship,organisationName,jobDescriptionText});
 }
 
-export function composeOutreachLetter({ draft, jobTitle, organisationName, advertUrl, candidateName, allowUnknownOrganisation = false, advertiserRelationship = 'direct-employer', excludedEmployers = ['micro1'], clearanceLine = '', jobDescriptionText = '' }) {
+export function composeOutreachLetter({ draft, jobTitle, organisationName, advertUrl, candidateName, allowUnknownOrganisation = false, advertiserRelationship = 'direct-employer', excludedEmployers = ['micro1'], clearanceLine = '', jobDescriptionText = '', jobLocation = '', jobReference = '' }) {
   const singleLine = (value, label) => {
     const text = String(value || '').trim();
     if (!text || /[\r\n{}]/.test(text)) throw new Error(`${label} must be supplied as plain single-line text.`);
@@ -31,13 +31,25 @@ export function composeOutreachLetter({ draft, jobTitle, organisationName, adver
     'Dear {{firstname}},',
     // A recruiter's emailed advert has no public page: thank them and print no link.
     parsed.hostname===RECRUITER_EMAIL_HOST?`Thank you for getting in touch about the ${title} opportunity. I would like to be considered for it.`:
-    `I am applying for the ${title} opportunity${organisation?(advertiserRelationship==='direct-employer'?' at '+organisation:advertiserRelationship==='recruitment-intermediary'?' advertised by '+organisation:''):''}.\nRole details: ${parsed.href}`,
+    `I am applying for the ${title} opportunity${organisation?(advertiserRelationship==='direct-employer'?' at '+organisation:advertiserRelationship==='recruitment-intermediary'?' advertised by '+organisation:''):''}${roleReference(parsed, jobReference, jobLocation)}.\nRole details: ${parsed.href}`,
     bodyText,
     // After the strong-fit paragraph (the last body paragraph), before the closing: Vijay's chosen place, 1 Dec 2026.
     ...(clearance ? [clearance] : []),
     outreachRedirection(advertiserRelationship, { organisationName: organisation, jobDescriptionText }),
     `Warm regards,\n${name}`
   ].join('\n\n');
+}
+
+// Plain words that name the vacancy even if a mail server strips the advert link: " (LinkedIn job 4242, London)".
+// The LinkedIn job number comes from the advert address; other sites use the vacancy reference, when there is one.
+export function roleReference(advert, jobReference = '', jobLocation = '') {
+  const clean = value => String(value || '').replace(/\([^)]*\)/g, ' ').replace(/[(){}\[\]]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[,;\s]+|[,;\s]+$/g, '');
+  let url = advert;
+  if (!(url instanceof URL)) { try { url = new URL(String(advert || '')); } catch { url = null; } }
+  const linkedIn = url && /(^|\.)linkedin\.com$/i.test(url.hostname) ? (/\/jobs\/view\/(\d{4,})/.exec(url.pathname)?.[1] || url.searchParams.get('currentJobId')?.match(/^\d{4,}$/)?.[0] || '') : '';
+  const reference = clean(jobReference).slice(0, 60), location = clean(jobLocation).slice(0, 80);
+  const parts = [linkedIn ? `LinkedIn job ${linkedIn}` : reference ? `reference ${reference}` : '', location].filter(Boolean);
+  return parts.length ? ` (${parts.join(', ')})` : '';
 }
 
 // The application's organisation name is spelt correctly in the opening ("Rolls-Royce"). Any copy the AI wrote in

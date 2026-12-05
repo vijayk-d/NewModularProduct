@@ -44,6 +44,8 @@ export function createSelectedCvEvidenceLoader({ inventoryRepository, documentEx
         ...(review.formData?.jobTitle ? {
           applicationJobTitle: String(review.formData.jobTitle).trim(),
           jobAdvertLink: String(review.formData.jobAdvertLink || '').trim(),
+          jobLocation: String(review.formData.jobLocation || '').trim(),
+          jobReference: String(review.formData.jobReference || '').trim(),
           protectOutreachStructure: true
         } : {}),
         ...profileEvidence, ...achievementEvidence, selectedCvText: text, jobDescriptionText, candidateDisplayName: 'Vijay DAFAL' };

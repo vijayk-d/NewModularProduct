@@ -251,6 +251,8 @@ function validateProposal(result, request) {
       allowUnknownOrganisation:request.allowUnknownOrganisation===true,
       advertiserRelationship:request.advertiserRelationship||'direct-employer',
       advertUrl: request.jobAdvertLink,
+      jobLocation: request.jobLocation,
+      jobReference: request.jobReference,
       candidateName: request.candidateDisplayName,
         excludedEmployers: normalizeExcludedEmployers(request.excludedEmployers),
       clearanceLine: clearanceLineFor({jobDescriptionText: request.jobDescriptionText, certifications: request.candidateCertifications}),

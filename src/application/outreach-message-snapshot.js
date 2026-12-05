@@ -2,6 +2,7 @@ import {freezeEmailPalette} from './email-palette.js';
 import {renderLinkedRoleOpening,restoreLinkedOpeningPlain,canonicalLinkedOpeningPlain} from '../domain/shared/linked-role-opening.js';
 import { recipientFirstName } from './outreach-recipient-identity.js';
 import {normalizeLegacyAdvertSnapshot} from '../domain/shared/legacy-advert-normalization.js';
+import {isRecruiterEmailAdvert} from './web-advert-import.js';
 function invalid(message) { const error = new Error(message); error.statusCode = 400; throw error; }
 export function escapeHtml(value) {
   return String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -100,6 +101,17 @@ function personalize(text,values,html=false) {
   if(/\{\{|\}\}/.test(result)) invalid('Queued message contains an unsupported or unresolved placeholder.');
   return result;
 }
+// A mail server may strip the linked role title. The advert address is printed once more as small monospaced
+// text just above the sign-off, so every character can be read and copied. Email HTML only: the plain-text
+// part already shows the address under the opening. Queue items made before this have no flag and stay as drafted.
+const SIGN_OFF=/(?:Warm regards|Kind regards|Best regards|Regards|Sincerely),?/g;
+export function withAdvertReferenceLine(html,advertUrl){
+ const text=String(html||'');let url;try{url=new URL(String(advertUrl||''));}catch{return text;}
+ if(!['http:','https:'].includes(url.protocol)||url.username||url.password||isRecruiterEmailAdvert(url.href)||text.includes('data-advert-reference'))return text;
+ let at=-1;for(const m of text.matchAll(SIGN_OFF))at=m.index;if(at<0)return text;
+ const line='<span data-advert-reference="true" style="font-family:Consolas,'+"'Courier New'"+',monospace;font-size:12px;color:#5f6368">Job advert: '+escapeHtml(url.href)+'</span><br><br>';
+ return text.slice(0,at)+line+text.slice(at);
+}
 export function stripEditorHighlightMetadata(html){return String(html).replace(/\sdata-(?:highlight-origin|highlight-id|highlight-quote|job-aligned|highlight|highlight-manual)="[^"]*"/g,'');}
 export function prepareDraftSnapshot(item) {
   if(!item || typeof item.id!=='string' || !item.id || item.status!=='new') invalid('Choose new queue items with valid string IDs.');
@@ -108,6 +120,7 @@ export function prepareDraftSnapshot(item) {
   if(typeof item.bodyPlainText!=='string' || !item.bodyPlainText.trim()) invalid('Queued message body is empty.');
   const values=valuesFor(item);
   let html=item.bodyHtml?sanitizeSnapshotHtml(item.bodyHtml).html:(renderLinkedRoleOpening(item.bodyPlainText) ?? String(item.bodyPlainText||'').split('\n').map(escapeHtml).join('<br>'));
+  if(item.application?.advertReferenceLine===true)html=withAdvertReferenceLine(html,item.application?.jobAdvertLink);
   html=personalize(html,values,true);
   const body=personalize(item.bodyPlainText,values);
   const attachment=item.attachment ? structuredClone(item.attachment) : null;

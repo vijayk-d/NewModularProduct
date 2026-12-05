@@ -71,7 +71,7 @@ export function createOutreachQueueService({ repository, contactStore, getReview
           application: {
             jobTitle: form.jobTitle || '', organisationName: form.organisationName || '',
             organisationUrl: form.organisationUrl || '', jobAdvertLink: advert,
-            jobReference: form.jobReference || '', selectedCvRoleCode: review.selectedCvRoleCode || '', emailTheme:freezeEmailPalette(review.emailTheme)
+            jobReference: form.jobReference || '', selectedCvRoleCode: review.selectedCvRoleCode || '', emailTheme:freezeEmailPalette(review.emailTheme), advertReferenceLine:true
           },
           subject, ...finalSnapshot,
         ...(finalSnapshot.bodyHtml ? {firstname:recipientFirstName(contact),
