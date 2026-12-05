@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         New Modular Product - Clean LinkedIn Contact Bridge
 // @namespace    local.new-modular-product
-// @version      0.9.0
+// @version      0.9.1
 // @description  Review clean LinkedIn People contacts and import to production (3100), development (3000), or both. Tabs opened by the app's search-tab buttons import automatically when the app's tick box "Import contacts automatically from these tabs" is ticked, and close themselves after a confirmed import when "Close these tabs" is ticked; reads one page only, no scrolling, paging or clicking.
 // @match        https://www.linkedin.com/company/*/people/*
 // @match        https://www.linkedin.com/search/results/people/*
@@ -25,7 +25,7 @@
   const DOMAIN_KEY="nmp.lastSavedEmailDomain";
   // Tabs opened from the app's search-tab buttons, remembered briefly so only those tabs import automatically.
   const PENDING_KEY="pendingAutoTabs",PENDING_TTL_MS=3*60*1000;
-  const VERSION="0.9.0";
+  const VERSION="0.9.1";
   const HOSTNAME=String(window.__nmpTestHostname||location.hostname);
   console.info(`[NMP contact bridge ${VERSION}] running on ${HOSTNAME}${location.pathname}`);
   // A short visible message, so you can see the script is running and what it will do.
@@ -326,7 +326,8 @@
     if(!claim.close)return false;
     const result=transaction.results.get(claim.target.id);if(result?.kind!=="confirmed")return false;
     toast(`Contact bridge ${VERSION}: ${result.imported} contact(s) imported into ${claim.target.label}. Closing this tab…`);
-    setTimeout(()=>window.close(),Number(window.__nmpCloseDelayMs)||2500);
+    // Back to the JobApp tab that opened this one, so you do not have to find it yourself.
+    setTimeout(()=>{try{window.opener?.focus();}catch{}window.close();},Number(window.__nmpCloseDelayMs)||2500);
     return true;
   }
   function beginImport(askDomain=false){

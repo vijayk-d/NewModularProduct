@@ -1,11 +1,11 @@
-// Tampermonkey contact bridge v0.9.0: automatic import only for tabs the app opened, when the app's tick box is ticked.
+// Tampermonkey contact bridge v0.9.1: automatic import only for tabs the app opened, when the app's tick box is ticked.
 // Runs the real userscript on local stand-in pages with stubbed GM_* functions; nothing reaches LinkedIn.
 import {test as base, expect} from '@playwright/test';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
 
-const SCRIPT = readFileSync(new URL('../../tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.0-dual-port.user.js', import.meta.url), 'utf8');
+const SCRIPT = readFileSync(new URL('../../tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.1-dual-port.user.js', import.meta.url), 'utf8');
 const card = (name, role) => `<li><a href="https://www.linkedin.com/in/${name.toLowerCase().replace(/\s+/g, '-')}/" aria-label="View ${name} profile"><span>${name}</span></a><div>${role}</div><div>London, United Kingdom</div></li>`;
 const PEOPLE = `<!doctype html><html><body><main><ul>${card('Alex Morgan', 'Head of Talent Acquisition at Acme')}${card('Sam Patel', 'Engineering Director at Acme')}</ul></main></body></html>`;
 const APP = `<!doctype html><html><body><nav><label><input type="checkbox" data-auto-import-tabs checked> Import contacts automatically from these tabs</label><label><input type="checkbox" data-close-import-tabs checked> Close these tabs</label><button type="button" data-open-search-tabs='["https://www.linkedin.com/company/acme/people/?keywords=talent","https://www.linkedin.com/search/results/people/?keywords=director&currentCompany=%5B%22123%22%5D"]'>Open tabs</button></nav></body></html>`;

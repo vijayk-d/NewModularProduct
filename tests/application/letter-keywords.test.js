@@ -145,3 +145,11 @@ test('shortcuts map to toolbar commands; the browser keeps its own bold and ital
   assert.equal(shortcutFor({key: 'k', code: ''}), null, 'no Ctrl, no shortcut');
   assert.equal(new Set(SHORTCUTS.map(s => s.keys)).size, SHORTCUTS.length);
 });
+
+test('names not to highlight: the advertiser, and capitalised names the advert does not contain', async () => {
+  const {namesNotToHighlight} = await import('../../src/application/letter-keywords.js');
+  const names = namesNotToHighlight('At Arabia Insurance I used the Scaled Agile Framework. Duck Creek Technologies needs this.', 'Experience with the Scaled Agile Framework and insurance software.', 'Duck Creek Technologies');
+  assert.ok(names.includes('Duck Creek Technologies'));
+  assert.ok(names.some(n => /Arabia Insurance/.test(n)));
+  assert.ok(!names.some(n => /Scaled Agile Framework/.test(n)), 'a phrase the advert uses stays highlightable');
+});

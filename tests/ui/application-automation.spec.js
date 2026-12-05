@@ -14,17 +14,16 @@ const test = base.extend({app: async ({}, use) => {
 const seed = (page, run) => page.addInitScript(r => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('jobapp.automation.run', JSON.stringify({...r, startedAt: Date.now(), updatedAt: Date.now()})); } }, run);
 const run = (step, extra = {}) => ({version: 1, status: 'running', step, done: [], warnings: [], jobImportId: 'j1', jobTitle: 'Delivery Manager', maxUsd: 0.1, spentUsd: 0, reviewId: 'r1', message: '', ...extra});
 
-test('Automate sits beside Generate application and will not start without an imported advert', async ({page, app}) => {
+test('Automate sits beside Generate application with its spend limit inline, and will not start without an imported advert', async ({page, app}) => {
   page.on('dialog', d => { throw new Error('No browser dialog expected: ' + d.message()); });
   await page.goto(app.url + '/');
-  const automate = page.getByRole('button', {name: 'Automate', exact: true});
-  await expect(automate).toBeVisible();
-  await automate.click();
   const box = page.locator('[data-automation-approval]');
-  await expect(box).toContainText('Nothing is sent');
-  await expect(box.getByLabel('Approve up to (USD) for paid steps in this run:')).toHaveValue('0.10');
-  await box.getByRole('button', {name: 'Start automation'}).click();
-  await expect(box.getByRole('status')).toHaveText('Choose an imported advert first, and wait until its details are applied to the form.');
+  const limit = box.getByLabel('Spend limit (USD):');
+  await expect(limit).toBeVisible();
+  await expect(limit).toHaveValue('0.10');
+  await expect(limit).toHaveAttribute('title', /Nothing is sent/);
+  await box.getByRole('button', {name: 'Automate', exact: true}).click();
+  await expect(page.locator('[data-automation-start-status]')).toHaveText('Choose an imported advert first, and wait until its details are applied to the form.');
   await expect(page.locator('#automation-panel')).toHaveCount(0);
 });
 

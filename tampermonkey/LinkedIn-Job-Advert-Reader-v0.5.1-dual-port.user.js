@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LinkedIn Job Advert - Diagnostic Reader
 // @namespace    local.linkedin-job-reader
-// @version      0.5.0
+// @version      0.5.1
 // @description  Review LinkedIn jobs and import to production (3100), development (3000), or both.
 // @match        https://www.linkedin.com/*
 // @run-at       document-idle
@@ -123,7 +123,7 @@
     const workplaceTypes = [...new Set(([workplace.value, ...preferences, primary.value].join("\n").match(/\b(?:hybrid|remote|on[- ]site)\b/gi) || []).map(value => /^hybrid$/i.test(value) ? "Hybrid" : /^remote$/i.test(value) ? "Remote" : "On-site"))];
     const id = location.pathname.match(JOB_PATH)?.[1] || "";
     return {
-      scriptVersion: "0.5.0", extractedAt: new Date().toISOString(), jobId: id, jobUrl: `https://www.linkedin.com/jobs/view/${id}/`, sourceUrl: location.href,
+      scriptVersion: "0.5.1", extractedAt: new Date().toISOString(), jobId: id, jobUrl: `https://www.linkedin.com/jobs/view/${id}/`, sourceUrl: location.href,
       jobTitle: clean(title.value),
       advertiser: {name: clean(company.value), linkedinUrl: companyAnchor ? absoluteUrl(companyAnchor.getAttribute("href")) : "", note: "Company/agency shown on the advert; not independently verified as the employer."},
       location: {raw: locationMatch.value, workplaceTypes, primaryDetailsRaw: primary.value, jobPreferencesRaw: preferences},
@@ -134,6 +134,8 @@
       diagnostics: {descriptionExpansionAttempted: expansionReport.job.attempted, expansionReport, matchedSelectors, warnings: [], mainTextSnapshot: text(document.querySelector("main"))}
     };
   }
+  // LinkedIn button and menu labels that must never be taken for a company name.
+  const UI_LABEL = /^(?:send|share|save|saved|apply|easy apply|message|follow|following|more|show more|show more options|report|report this job|promoted|reposted|unfollow|copy link|dismiss|close)$/i;
   function applyTextFallbacks(result) {
     const lines = linesOf(result.diagnostics.mainTextSnapshot), sources = {};
     const mark = (field, source) => {sources[field] = source;};
@@ -143,7 +145,8 @@
     const metadata = header.findIndex(line => /[·•]/.test(line) && /\b(?:applicants?|ago|reposted|promoted)\b/i.test(line));
     if (metadata >= 2) {
       if (!result.jobTitle) {result.jobTitle = header[metadata - 1]; mark("jobTitle", "Header line before posting metadata");}
-      if (!result.advertiser.name) {result.advertiser.name = header[metadata - 2]; mark("advertiser.name", "Header line two positions before posting metadata");}
+      // The line above the title is usually the company, but LinkedIn's buttons (Send, Share, Save…) can sit there too.
+      if (!result.advertiser.name) {const line = header.slice(0, metadata - 1).reverse().find(value => value && !UI_LABEL.test(clean(value))); if (line) {result.advertiser.name = clean(line); mark("advertiser.name", "Nearest header line above the title that is not a button label");}}
       if (!result.location.raw) {result.location.raw = clean(header[metadata].split(/[·•]/)[0]); mark("location.raw", "Location portion of header metadata");}
       if (!result.location.primaryDetailsRaw) result.location.primaryDetailsRaw = header[metadata];
     }
@@ -173,6 +176,8 @@
     }
     const warnings = result.diagnostics.warnings;
     if (!result.jobTitle) warnings.push("Job title was not found.");
+    if (result.advertiser.name && UI_LABEL.test(result.advertiser.name)) {warnings.push("Ignored a button label (" + result.advertiser.name + ") found where the company name should be."); result.advertiser.name = "";}
+    if (!result.advertiser.name) {const first = linesOf(result.aboutTheCompany?.sectionText || "").find(value => !/^About the company$/i.test(value) && !UI_LABEL.test(value)); if (first && first.length <= 120) {result.advertiser.name = clean(first); mark("advertiser.name", "First line of About the company");}}
     if (!result.advertiser.name) warnings.push("Advertising company was not found.");
     if (!result.location.raw) warnings.push("Location was not found.");
     if (!result.aboutTheJob) warnings.push("About the job was not found.");
@@ -254,7 +259,7 @@
       jobPosters:includePosters ? (r.hiringTeamOrJobPoster.identifiedJobPosters || [])
         .filter(p=>p.identification==='Explicit "Job poster" label')
         .map(p=>({fullName:p.fullName,headline:p.headline,linkedinUrl:p.linkedinUrl,identification:"explicit-job-poster-label"})) : [],
-      extraction:{readerVersion:"0.5.0",extractedAt:r.extractedAt,descriptionStatus:r.descriptionDetails.possiblyTruncated ? "possibly-truncated" : "unknown"}
+      extraction:{readerVersion:"0.5.1",extractedAt:r.extractedAt,descriptionStatus:r.descriptionDetails.possiblyTruncated ? "possibly-truncated" : "unknown"}
     };
   }
   function createImportTransaction(result, includePosters) {
