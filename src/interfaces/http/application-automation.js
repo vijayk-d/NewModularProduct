@@ -101,24 +101,27 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     const actions = f.querySelector('.form-actions'); if (!actions) return;
     const automate = doc.createElement('button'); automate.type = 'button'; automate.textContent = 'Automate'; automate.dataset.automate = '';
     automate.title = 'Prepare and generate this application, polish the letter, find contacts and create Gmail drafts. Stops before sending.';
-    const box = doc.createElement('div'); box.hidden = true; box.dataset.automationApproval = ''; box.className = 'notice';
-    const limit = doc.createElement('input'); limit.type = 'number'; limit.min = '0'; limit.max = '5'; limit.step = '0.01'; limit.id = 'automation-limit';
+    // The spending limit sits beside the button: set it, press Automate, and the run starts (no extra prompt).
+    const box = doc.createElement('span'); box.dataset.automationApproval = ''; box.className = 'automation-inline';
+    box.style.cssText = 'display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap';
+    const limit = doc.createElement('input'); limit.type = 'number'; limit.min = '0'; limit.max = '5'; limit.step = '0.01'; limit.id = 'automation-limit'; limit.style.width = '5.5em';
     try { limit.value = store.getItem(DEFAULT_LIMIT_KEY) || '0.10'; } catch { limit.value = '0.10'; }
-    const label = doc.createElement('label'); label.htmlFor = 'automation-limit'; label.textContent = 'Approve up to (USD) for paid steps in this run: ';
-    const explain = doc.createElement('p');
-    explain.textContent = 'Paid step: Polish cover letter, using the model and estimate shown on the application page. Organisation research runs as it does today when the application is generated. If an estimate is above this amount, automation stops and nothing more is spent. Nothing is sent: it ends with Gmail drafts for you to review.';
-    const start = doc.createElement('button'); start.type = 'button'; start.textContent = 'Start automation'; start.dataset.automationStart = '';
-    const status = doc.createElement('p'); status.setAttribute('role', 'status');
-    box.append(explain, label, limit, start, status);
-    actions.append(automate); actions.after(box);
-    automate.addEventListener('click', () => { box.hidden = false; limit.focus(); });
+    const label = doc.createElement('label'); label.htmlFor = 'automation-limit'; label.textContent = 'Spend limit (USD):';
+    limit.title = 'Paid step: Polish cover letter, using the model and estimate shown on the application page. If an estimate is above this amount, automation stops and nothing more is spent. Nothing is sent: it ends with Gmail drafts for you to review.';
+    label.title = limit.title;
+    const start = automate; start.dataset.automationStart = '';
+    const status = doc.createElement('p'); status.setAttribute('role', 'status'); status.dataset.automationStartStatus = '';
+    box.append(label, limit, automate);
+    actions.append(box); actions.after(status);
     start.addEventListener('click', () => {
       const jobImportId = f.elements.namedItem('jobImportId')?.value || '';
       if (!jobImportId || f.dataset.pendingReviewedAdvert) { status.textContent = 'Choose an imported advert first, and wait until its details are applied to the form.'; return; }
       try {
-        const run = startRun({jobImportId, jobTitle: f.elements.namedItem('jobTitle')?.value || '', maxUsd: limit.value, now: now()});
+        // A recruiter's emailed advert (internal link on recruiter-email.invalid): the recruiter is the contact, no LinkedIn search.
+        let emailAdvert = false; try { emailAdvert = new URL(f.elements.namedItem('jobAdvertLink')?.value || '').hostname === 'recruiter-email.invalid'; } catch {}
+        const run = {...startRun({jobImportId, jobTitle: f.elements.namedItem('jobTitle')?.value || '', maxUsd: limit.value, now: now()}), emailAdvert};
         try { store.setItem(DEFAULT_LIMIT_KEY, String(limit.value)); } catch {}
-        box.hidden = true; write(run); go();
+        status.textContent = ''; write(run); go();
       } catch (e) { status.textContent = e.message; }
     });
   }
@@ -192,6 +195,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       return done(run, 'repeat');
     },
     async contacts(run) {
+      if (run.emailAdvert) return skip(run, 'contacts', 'Recruiter email advert: the recruiter from the email is the contact, so no LinkedIn search was run.');
       // Only the company People tab: the global LinkedIn people search also finds people who merely mention the organisation.
       // That button stays on the page for you to use yourself.
       const buttons = [...doc.querySelectorAll('[data-open-search-tabs]')].filter(b => /Company People/i.test(b.dataset.openSearchTabsTitle || b.textContent));
@@ -214,6 +218,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
           const total = counts.at(-1) || 0;
           const next = s.timedOut && !total ? skipStep(read(), 'contacts', 'No organisation contacts arrived from the LinkedIn tabs (is the Tampermonkey contact bridge on?). Only the job poster is used.', {now: now()}) : completeStep(read(), 'contacts', {now: now()});
           write(next);
+          try { doc.defaultView.focus(); } catch {} // back to this tab once the LinkedIn tabs are done
           doc.querySelector('.refresh-imported-contacts-button')?.click();
           await wait(1500);
           return 'next';
@@ -359,6 +364,24 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
   };
   const roleNeeded = () => [...doc.querySelectorAll('details.application-role-title-review')].find(d => /confirmation required/i.test(d.querySelector('summary')?.textContent || ''));
   const ROLE_REASON = 'the saved job title and the advert title differ. Choose the title to use and click Confirm application role (highlighted on this page).';
+  // The part of the page each step works on: it is scrolled into view and its heading takes keyboard focus,
+  // so you can follow the run without moving the cursor. Input fields and the letter editor are never focused.
+  const STEP_AREA = {
+    prepare: ['#preferred-role-list', '#achievement-cv'], generate: ['.form-actions'], repeat: ['#repeat-application-warning'],
+    contacts: ['[data-open-search-tabs]'], scenarios: ['[data-scenario-picker]'], polish: ['form[action="/cover-letter-refinement"]'],
+    apply: ['#apply-refinement-form', '#proposed-cover-letter'], keywords: ['[data-keyword-check]'], save: ['#cover-letter-draft'],
+    queue: ['.available-imported-contacts-body', '.linked-imported-contacts-body'], draft: ['.queue-select-all'], review: ['.queue-select-all']
+  };
+  const showStep = id => {
+    const el = (STEP_AREA[id] || []).map(sel => doc.querySelector(sel)).find(Boolean); if (!el) return;
+    const area = el.closest('section, details, fieldset, .panel') || el;
+    const heading = area.querySelector('h2, h3, legend, summary') || area;
+    try { area.scrollIntoView({block: 'start', behavior: 'smooth'}); } catch {}
+    if (!/^(INPUT|TEXTAREA|SELECT)$/.test(heading.tagName) && !heading.isContentEditable) {
+      if (!heading.hasAttribute('tabindex') && !/^(SUMMARY|A|BUTTON)$/.test(heading.tagName)) heading.setAttribute('tabindex', '-1');
+      try { heading.focus({preventScroll: true}); } catch {}
+    }
+  };
   const done = (run, id, options = {}) => { write(completeStep(read(), id, {now: now(), ...options})); return 'next'; };
   const skip = (run, id, reason) => { write(skipStep(read(), id, reason, {now: now()})); return 'next'; };
 
@@ -374,6 +397,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
         if (run.reviewId && reviewId() && run.reviewId !== reviewId()) break; // another application's page: leave it alone
         const step = steps[run.step]; if (!step) break;
         write(logEvent({...run, message: ''}, {kind: 'start', text: stepLabel(run.step)}, now()));
+        showStep(run.step);
         const began = now();
         let outcome;
         try { outcome = await withTimeout(step(run), STEP_LIMIT_MS[run.step] || 60000, 'This step took longer than expected.'); }

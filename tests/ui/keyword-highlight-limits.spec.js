@@ -84,3 +84,18 @@ test('the job title is never highlighted, even with extras in the saved title or
   expect(result.texts.join(' | ')).toMatch(/complex digital delivery/);
   expect(result.texts.join(' | ')).toMatch(/PI planning/);
 });
+
+test('company and employer names are never highlighted, even when they contain a keyword', async ({page, app}) => {
+  await page.goto(app.url + '/applications/r1');
+  const texts = await page.evaluate(async () => {
+    const {markKeywordPhrases} = await import('/letter-keyword-controls.js');
+    const editor = document.createElement('div');
+    editor.innerHTML = '<p>At Arabia Insurance, I led delivery of a policy platform.</p><p>I bring insurance domain knowledge to Duck Creek Technologies.</p>';
+    document.body.append(editor);
+    markKeywordPhrases(editor, [{term: 'insurance', stems: ['insur'], category: 'sector', priority: 'essential'}, {term: 'Duck Creek', stems: ['duck', 'creek'], category: 'skill', priority: 'essential'}],
+      {skipNames: ['Arabia Insurance', 'Duck Creek Technologies']});
+    return [...editor.querySelectorAll('mark')].map(m => m.textContent);
+  });
+  expect(texts.join(' | ')).not.toMatch(/Arabia|Duck Creek/);
+  expect(texts.join(' | ')).toMatch(/insurance domain knowledge/);
+});

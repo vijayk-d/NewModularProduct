@@ -87,6 +87,23 @@ export function priorityKeywordsFrom(report, limit = PRIORITY_KEYWORD_LIMIT) {
 const advertHash = text => createHash('sha256').update(String(text)).digest('hex').slice(0, 24);
 
 // cvText(reviewId): the selected CV's own text, read line by line as further evidence after your curated lines.
+// Names that are never highlighted as keywords: the advertiser's own name, and any capitalised name of two or more
+// words in the letter that the advert does not contain (employers and clients from your CV, such as "Arabia Insurance").
+// A capitalised phrase the advert also uses (for example "Scaled Agile Framework") stays highlightable.
+// Words run on only across spaces (never across a full stop), so two sentences never join into one name.
+const NAME_RUN = /\b[A-Z][A-Za-z0-9&'-]*(?:[ \t\u00a0]+(?:(?:of|and|for|the|&)[ \t\u00a0]+)?[A-Z][A-Za-z0-9&'-]*)+/g;
+export function namesNotToHighlight(letterText = '', jobDescriptionText = '', organisationName = '') {
+  const jd = String(jobDescriptionText).toLowerCase().replace(/\s+/g, ' ');
+  const out = new Set();
+  const org = String(organisationName || '').trim(); if (org) out.add(org);
+  for (const m of String(letterText).matchAll(NAME_RUN)) {
+    const name = m[0].replace(/['-]+$/, '').trim();
+    if (name.split(/\s+/).length < 2) continue;
+    if (!jd.includes(name.toLowerCase().replace(/\s+/g, ' '))) out.add(name);
+  }
+  return [...out].slice(0, 100);
+}
+
 export function createLetterKeywordService({reviews, evidence = async () => [], cvText = async () => '', reader = null, store = null, activity = null}) {
   const inFlight = new Map();
   function local(review, note) {
@@ -142,7 +159,7 @@ export function createLetterKeywordService({reviews, evidence = async () => [], 
       if (text.length > 40000) throw Object.assign(new Error('The letter is too long to check.'), {statusCode: 413});
       const r = reviewFor(reviewId);
       const reading = await requirementsFor(reviewId, r, {allowPaid: true, readAgain: body.readAdvertAgain === true});
-      return {...keywordReport({requirements: reading.requirements, letterText: text, evidence: await allEvidence(reviewId), source: reading.source}), note: reading.note, canReadAgain: Boolean(reading.canReadAgain), jobTitle: String(r.formData?.jobTitle || '')};
+      return {...keywordReport({requirements: reading.requirements, letterText: text, evidence: await allEvidence(reviewId), source: reading.source}), note: reading.note, canReadAgain: Boolean(reading.canReadAgain), jobTitle: String(r.formData?.jobTitle || ''), skipNames: namesNotToHighlight(text, r.formData?.jobDescriptionText, r.formData?.organisationName)};
     },
     // For polishing: never fails the polish; an empty list when anything is missing.
     async priorityKeywords(reviewId, letterText, {allowPaid = false} = {}) {

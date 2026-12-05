@@ -123,7 +123,7 @@ const titlePattern = title => { const w = String(title || '').split(/\s*[(|,]|\s
 // Marks, as automatic highlights (the kind "Clear automatic highlights" removes), the phrase around the first use of
 // each term. Text already highlighted or linked is left alone. Returns the number of phrases highlighted.
 // Each line of a paragraph counts on its own, so letters saved with line breaks are highlighted throughout.
-export function markKeywordPhrases(editor, terms, {jobTitle = ''} = {}) {
+export function markKeywordPhrases(editor, terms, {jobTitle = '', skipNames = []} = {}) {
   const doc = editor.ownerDocument;
   const blocks = new Map();
   const entryFor = el => {
@@ -145,11 +145,14 @@ export function markKeywordPhrases(editor, terms, {jobTitle = ''} = {}) {
   }
   let remaining = (terms || []).filter(t => t && !TITLE_TERM.test(String(t.term || '').trim())).map(t => termPattern(t.stems)).filter(Boolean);
   const jobs = [], title = titlePattern(jobTitle);
+  // Company and employer names are masked like the job title (see namesNotToHighlight on the server).
+  const names = (skipNames || []).map(n => String(n || '').trim().split(/\s+/).filter(Boolean).map(escapeRe)).filter(w => w.length).map(w => new RegExp('\\b' + w.join('[\\s\\u00a0]+') + '\\b', 'gi'));
   for (const entry of blocks.values()) {
     if (!remaining.length) break;
     let text = entry.text;
     for (const s of entry.segs) if (s.skip) text = text.slice(0, s.start) + ' '.repeat(s.end - s.start) + text.slice(s.end);
     if (title) text = text.replace(title, m => ' '.repeat(m.length));
+    for (const n of names) text = text.replace(n, m => ' '.repeat(m.length));
     for (let a = 0; a < text.length && remaining.length;) {
       const nl = text.indexOf('\n', a), b = nl < 0 ? text.length : nl;
       const only = ' '.repeat(a) + text.slice(a, b) + ' '.repeat(text.length - b);
@@ -263,7 +266,7 @@ export function attachLetterKeywordControls(doc = document, fetchImpl = fetch, c
       const data = await r.json();
       if (!r.ok || !data.ok) throw new Error(data.error || 'The keyword check failed.');
       const g = data.groups, s = data.summary;
-      const marked = mark ? markKeywordPhrases(editor, g.inLetter, {jobTitle: data.jobTitle}) : 0;
+      const marked = mark ? markKeywordPhrases(editor, g.inLetter, {jobTitle: data.jobTitle, skipNames: data.skipNames}) : 0;
       if (marked) editor.dispatchEvent(new (doc.defaultView?.InputEvent || doc.defaultView?.Event || Event)('input', {bubbles: true}));
       const detail = el(doc, 'p', {class: 'keyword-evidence', 'data-keyword-evidence': '', hidden: ''});
       const reading = data.source === 'ai' ? 'Requirements read from the advert by AI (saved for this application).' : 'Requirements from the built-in advert reader.';

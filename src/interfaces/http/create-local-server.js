@@ -29,6 +29,8 @@ import {newApplicationPolishingModel} from '../../application/new-review-default
 import {createAchievementPreparationHandler} from './achievement-preparation-http.js';
 import {createJobImportHandler} from './job-import-http.js';
 import {importJobPosters} from '../../application/import-job-posters.js';
+import {importEmailRecruiter} from '../../application/import-email-recruiter.js';
+import {isRecruiterEmailAdvert} from '../../application/web-advert-import.js';
 import {usesCandidateValues,contextMode} from '../../domain/cover-letter/advertiser-context.js';
 import {createSavedApplicationDeleteHandler} from './saved-application-delete-http.js';
 import {createOrganisationContactHandler} from './organisation-contact-http.js';
@@ -739,7 +741,9 @@ export function createLocalServer({
       });
       if(applicationIntelligence){try{await applicationIntelligence.capture(reviewId);}catch{console.warn('[APPLICATION_INTELLIGENCE] ASSESSMENT_NOT_RECORDED');}}
       // Research the organisation once for its first application, or reuse a recent copy. Never retried automatically.
-      if(organisationResearchService){try{const auto=await organisationResearchService.forNewApplication({organisationName:formData.organisationName,organisationUrl:formData.organisationUrl,jobTitle:formData.jobTitle});writeDiagnostic('organisation_research_automatic',{requestId,reviewId,source:auto.source,status:auto.research?.status||'none'});if(auto.research){const current=reviewStore.get(reviewId);reviewStore.set(reviewId,{...current,research:auto.research,researchedAt:Date.now()});await adoptFoundEmailDomain(reviewId);}}catch(error){if(isContactStoreLoadError(error))throw error;console.warn('[ORGANISATION_RESEARCH] AUTOMATIC_RESEARCH_NOT_RECORDED');}}
+      // A recruiter's emailed advert names the agency, not the employer: no organisation research is run for it.
+      if(organisationResearchService&&!isRecruiterEmailAdvert(formData.jobAdvertLink)){try{const auto=await organisationResearchService.forNewApplication({organisationName:formData.organisationName,organisationUrl:formData.organisationUrl,jobTitle:formData.jobTitle});writeDiagnostic('organisation_research_automatic',{requestId,reviewId,source:auto.source,status:auto.research?.status||'none'});if(auto.research){const current=reviewStore.get(reviewId);reviewStore.set(reviewId,{...current,research:auto.research,researchedAt:Date.now()});await adoptFoundEmailDomain(reviewId);}}catch(error){if(isContactStoreLoadError(error))throw error;console.warn('[ORGANISATION_RESEARCH] AUTOMATIC_RESEARCH_NOT_RECORDED');}}
+      if(importedJob?.channel==='recruiter-email'){try{await importEmailRecruiter({record:importedJob,contactStore:recruiterContactStore,reviewId});}catch{const r=reviewStore.get(reviewId);reviewStore.set(reviewId,{...r,jobPosterImportError:'Application saved, but the recruiter from the email was not added as a contact. Add them in the contacts table; nothing was sent.'});}}
       if(importedJob&&formData.importJobPosters){try{await importJobPosters({record:importedJob,contactStore:recruiterContactStore,reviewId});}catch{const r=reviewStore.get(reviewId);reviewStore.set(reviewId,{...r,jobPosterImportError:'Application saved, but optional poster import was not fully completed. Review/retry explicitly; no email was inferred or sent.'});}}
 
         sendHtml(
