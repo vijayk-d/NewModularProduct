@@ -43,6 +43,12 @@ test('a run carries on with Keywords and Save, then stops at the queue when no c
   expect(await page.evaluate(() => localStorage.getItem('jobapp.automation.run'))).toBeNull();
 });
 
+test('when no LinkedIn contacts arrived, the queue stop says to look at each LinkedIn tab', async ({page, app}) => {
+  await seed(page, run('queue', {warnings: ['No organisation contacts arrived from the LinkedIn tabs within 2 minutes.'], done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply', 'keywords', 'save']}));
+  await page.goto(app.url + '/applications/r1');
+  await expect(page.locator('#automation-panel [data-automation-message]')).toHaveText(/No contact with an email address to queue yet. If the LinkedIn tabs are still open, look at each one/, {timeout: 30000});
+});
+
 test('a paid step above the approved amount stops before anything is spent', async ({page, app}) => {
   page.on('dialog', d => { throw new Error('No browser dialog expected: ' + d.message()); });
   const posts = [];

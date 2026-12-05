@@ -216,7 +216,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
         const s = contactsSettled(counts, startedAt, now());
         if (s.settled) {
           const total = counts.at(-1) || 0;
-          const next = s.timedOut && !total ? skipStep(read(), 'contacts', 'No organisation contacts arrived from the LinkedIn tabs (is the Tampermonkey contact bridge on?). Only the job poster is used.', {now: now()}) : completeStep(read(), 'contacts', {now: now()});
+          const next = s.timedOut && !total ? skipStep(read(), 'contacts', 'No organisation contacts arrived from the LinkedIn tabs within 2 minutes. The contact bridge imports only while a tab is visible, so look at each LinkedIn tab (and check the bridge is on); contacts that arrive later are still queued.', {now: now()}) : completeStep(read(), 'contacts', {now: now()});
           write(next);
           try { doc.defaultView.focus(); } catch {} // back to this tab once the LinkedIn tabs are done
           doc.querySelector('.refresh-imported-contacts-button')?.click();
@@ -327,7 +327,9 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       await press([...doc.querySelectorAll('.linked-contact-actions button')].find(b => b.textContent.trim() === 'Queue selected linked contacts'), linked);
       // Organisation contacts can be dozens of company people with guessed addresses: only those the page ticked are queued.
       await press($('[data-org-queue]'), organisation, false);
-      if (!queued) return stop('No contact with an email address to queue. Add or check a contact email on this page, then Continue automation.');
+      if (!queued) return stop(run.warnings?.some(w => /No organisation contacts arrived/.test(w))
+        ? 'No contact with an email address to queue yet. If the LinkedIn tabs are still open, look at each one for a few seconds: the contact bridge only imports while a tab is visible. Then Continue automation.'
+        : 'No contact with an email address to queue. Add or check a contact email on this page, then Continue automation.');
       return done(read(), 'queue');
     },
     async draft(run) {
@@ -344,7 +346,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       const section = draft.closest('section');
       const statusText = () => (section?.querySelector('.outreach-queue-status') || section?.querySelector('[role="status"]'))?.textContent || '';
       await until(() => /Creating draft/.test(statusText()), 5000);
-      const finished = await until(() => !/Creating draft/.test(statusText()) && !draft.disabled, 180000, 1000);
+      const finished = await until(() => !/Creating draft/.test(statusText()) && !draft.disabled, Math.min(1740000, Math.max(180000, rows(queueSection) * 25000)), 1000);
       if (!finished) return stop('Gmail drafts are still being created. Check the outreach queue, then Continue automation.');
       // The queue reports "N draft(s) created; M error(s)" with a line per row; anything else is an error message.
       const result = statusText(), counts = /(\d+) draft\(s\) created; (\d+) error\(s\)/.exec(result);
@@ -387,7 +389,8 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
 
   // Each go() has its own generation; Continue automation starts a new one and any older loop ends at its next check.
   let generation = 0;
-  const STEP_LIMIT_MS = {prepare: 120000, contacts: 180000, keywords: 120000, draft: 300000};
+  // Drafting takes about 10 seconds a row, so a long queue needs time: the draft step waits up to 30 minutes.
+  const STEP_LIMIT_MS = {prepare: 120000, contacts: 180000, keywords: 120000, draft: 1800000};
   async function go() {
     const mine = ++generation;
     {
