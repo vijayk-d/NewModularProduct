@@ -64,6 +64,9 @@ test('a recruiter emailed advert is saved without a link and applied with the ag
   await page.getByLabel('A recruiter emailed me').check();
   await expect(page.locator('[data-web-advert="jobAdvertLink"]')).toBeHidden();
   await expect(page.locator('[data-web-advert-email-note]')).toContainText('the end client is never guessed');
+  const order = await page.locator('.web-advert-paste [data-web-advert]').evaluateAll(es => es.filter(e => e.offsetParent).map(e => e.dataset.webAdvert));
+  expect(order.indexOf('recruiterEmail')).toBeLessThan(order.indexOf('jobDescriptionText'));
+  expect(order.indexOf('recruiterName')).toBeLessThan(order.indexOf('jobTitle'));
   await page.locator('[data-web-advert="recruiterName"]').fill('Sam Recruiter');
   await page.locator('[data-web-advert="recruiterEmail"]').fill('Sam.Recruiter@agency.test');
   await page.locator('[data-web-advert="agencyName"]').fill('Example Talent');
