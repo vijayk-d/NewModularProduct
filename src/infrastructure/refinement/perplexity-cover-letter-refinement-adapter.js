@@ -1,3 +1,4 @@
+import { isRecruiterEmailAdvert } from '../../application/web-advert-import.js';
 import {selectScenariosForRole,evidenceBulletWarnings,polishParameters,bulletEvidenceLines} from '../../application/evidence-bullet-policy.js';
 import {strongFitWarnings,clearanceWarnings,clearanceLineFor} from '../../application/strong-fit-check.js';
 import {normalizeWritingReferenceExamples,WRITING_REFERENCE_POLICY} from '../../application/writing-reference-selection.js';
@@ -140,7 +141,9 @@ function buildPrompt(request) {
     applicationMode: 'direct recruiter outreach',
     protectedSectionsAddedLocally: request.protectOutreachStructure === true,
     ...(request.protectOutreachStructure === true && clearanceLineFor({jobDescriptionText: request.jobDescriptionText, certifications: request.candidateCertifications}) ? {clearanceLineAddedLocally: true} : {}),
-    jobAdvertLink: normalizeText(request.jobAdvertLink),
+    // A recruiter's emailed advert has only an internal link: it is not sent, and the client stays undisclosed.
+    jobAdvertLink: isRecruiterEmailAdvert(request.jobAdvertLink) ? '' : normalizeText(request.jobAdvertLink),
+    ...(isRecruiterEmailAdvert(request.jobAdvertLink) ? {advertSource: 'A recruitment agency approached the candidate directly by email with this job description. Write to that recruiter.', endClientPolicy: 'The end client is not disclosed unless the job description names it. Never name, guess or describe the client beyond the words of the job description, and never invent sector or client facts.'} : {}),
     fullJobDescription: normalizeText(request.jobDescriptionText),
     selectedCvText: normalizeText(request.selectedCvText),
     candidateLinkedInText: normalizeText(request.candidateLinkedInText),

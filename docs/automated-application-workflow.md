@@ -152,3 +152,12 @@ Checked against `src/interfaces/http/review-page.js` (`openSearchTabsStep`) and
 - The run's choices (role codes, CV) stored in the existing owner preferences table.
 - Tests with fake adapters for each stop rule, a fake contact bridge for stage 4, and a Playwright spec that runs the
   whole flow up to the pause before **Send emails**.
+
+## Adverts from a recruiter's email
+
+Under "Add an advert from any job site", choose **A recruiter emailed me**. Enter the recruiter name and email, the agency (optional), the job title and the job description from the email. Enter the end client only if the email names it.
+
+- The advert gets an internal link on the reserved host `recruiter-email.invalid`, so status tracking and repeat checks work. That link is never sent to the AI or printed in a letter.
+- Generate adds the recruiter as a contact (address as typed, not verified) and links them to the application. No organisation research runs for the agency.
+- The letter is written from the CV and evidence only. The end client is never named, guessed or described beyond the words of the job description. The opening thanks the recruiter and has no link.
+- Automate skips the LinkedIn contacts step and queues the recruiter.

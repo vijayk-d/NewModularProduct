@@ -1,4 +1,5 @@
 import { assertLetterBodySafe } from './cover-letter-controls.js';
+import { RECRUITER_EMAIL_HOST } from './web-advert-import.js';
 import { outreachClosing, isClosingParagraph } from '../domain/cover-letter/outreach-closing.js';
 
 // The closing used before 1 Dec 2026. Kept so older letters are still recognised; no new letter uses it.
@@ -28,6 +29,8 @@ export function composeOutreachLetter({ draft, jobTitle, organisationName, adver
 
   return [
     'Dear {{firstname}},',
+    // A recruiter's emailed advert has no public page: thank them and print no link.
+    parsed.hostname===RECRUITER_EMAIL_HOST?`Thank you for getting in touch about the ${title} opportunity. I would like to be considered for it.`:
     `I am applying for the ${title} opportunity${organisation?(advertiserRelationship==='direct-employer'?' at '+organisation:advertiserRelationship==='recruitment-intermediary'?' advertised by '+organisation:''):''}.\nRole details: ${parsed.href}`,
     bodyText,
     // After the strong-fit paragraph (the last body paragraph), before the closing: Vijay's chosen place, 1 Dec 2026.

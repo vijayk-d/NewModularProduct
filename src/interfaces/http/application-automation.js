@@ -117,7 +117,9 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       const jobImportId = f.elements.namedItem('jobImportId')?.value || '';
       if (!jobImportId || f.dataset.pendingReviewedAdvert) { status.textContent = 'Choose an imported advert first, and wait until its details are applied to the form.'; return; }
       try {
-        const run = startRun({jobImportId, jobTitle: f.elements.namedItem('jobTitle')?.value || '', maxUsd: limit.value, now: now()});
+        // A recruiter's emailed advert (internal link on recruiter-email.invalid): the recruiter is the contact, no LinkedIn search.
+        let emailAdvert = false; try { emailAdvert = new URL(f.elements.namedItem('jobAdvertLink')?.value || '').hostname === 'recruiter-email.invalid'; } catch {}
+        const run = {...startRun({jobImportId, jobTitle: f.elements.namedItem('jobTitle')?.value || '', maxUsd: limit.value, now: now()}), emailAdvert};
         try { store.setItem(DEFAULT_LIMIT_KEY, String(limit.value)); } catch {}
         status.textContent = ''; write(run); go();
       } catch (e) { status.textContent = e.message; }
@@ -193,6 +195,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       return done(run, 'repeat');
     },
     async contacts(run) {
+      if (run.emailAdvert) return skip(run, 'contacts', 'Recruiter email advert: the recruiter from the email is the contact, so no LinkedIn search was run.');
       // Only the company People tab: the global LinkedIn people search also finds people who merely mention the organisation.
       // That button stays on the page for you to use yourself.
       const buttons = [...doc.querySelectorAll('[data-open-search-tabs]')].filter(b => /Company People/i.test(b.dataset.openSearchTabsTitle || b.textContent));

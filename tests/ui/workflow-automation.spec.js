@@ -57,6 +57,28 @@ test('an advert pasted from another job site is saved, chosen and applied withou
   await expect(choice.locator('option:checked')).toHaveText(/reed\.co\.uk/);
 });
 
+test('a recruiter emailed advert is saved without a link and applied with the agency, recruiter and agency relationship', async ({page, app}) => {
+  page.on('dialog', dialog => { throw new Error('No confirmation should be needed on an empty form: ' + dialog.message()); });
+  await page.goto(app.url + '/');
+  await page.getByText('Add an advert from any job site').click();
+  await page.getByLabel('A recruiter emailed me').check();
+  await expect(page.locator('[data-web-advert="jobAdvertLink"]')).toBeHidden();
+  await expect(page.locator('[data-web-advert-email-note]')).toContainText('the end client is never guessed');
+  await page.locator('[data-web-advert="recruiterName"]').fill('Sam Recruiter');
+  await page.locator('[data-web-advert="recruiterEmail"]').fill('Sam.Recruiter@agency.test');
+  await page.locator('[data-web-advert="agencyName"]').fill('Example Talent');
+  await page.locator('[data-web-advert="jobTitle"]').fill('Synthetic Emailed Delivery Lead');
+  await page.locator('[data-web-advert="jobDescriptionText"]').fill('Synthetic description from a recruiter email for a delivery lead role in insurance software, with agile teams.');
+  await page.getByRole('button', {name: 'Save advert'}).click();
+  await expect(page.locator('[name="jobTitle"]')).toHaveValue('Synthetic Emailed Delivery Lead');
+  await expect(page.locator('[name="jobAdvertLink"]')).toHaveValue(/^https:\/\/recruiter-email\.invalid\/advert\/[a-f0-9]{16}$/);
+  await expect(page.locator('[name="organisationName"]')).toHaveValue('Example Talent');
+  await expect(page.locator('[name="recruiterName"]')).toHaveValue('Sam Recruiter');
+  await expect(page.locator('form [name="advertiserRelationship"]').first()).toHaveValue('recruitment-intermediary');
+  const choice = page.getByRole('combobox', {name: 'Choose a stored advert'});
+  await expect(choice.locator('option:checked')).toHaveText(/Recruiter email/);
+});
+
 test('the export CV choice is remembered after a reload', async ({page, app}) => {
   await page.goto(app.url + '/applications/saved');
   const choice = page.getByRole('combobox', {name: 'CV to include in export'});

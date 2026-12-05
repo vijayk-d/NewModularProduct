@@ -35,8 +35,46 @@ function text(value, max, label, required = false) {
   return v;
 }
 
+// A direct approach by email from a recruitment agency: no advert page, only the recruiter and the job description.
+// It gets a stable internal link on a reserved host (never a real site) so status tracking, repeat checks and the advert
+// ID work as for any other advert. The letter never prints this link (see compose-outreach-letter.js).
+export const RECRUITER_EMAIL_HOST = 'recruiter-email.invalid';
+export function isRecruiterEmailAdvert(link) { try { return new URL(String(link || '')).hostname === RECRUITER_EMAIL_HOST; } catch { return false; } }
+const EMAIL = /^[^\s@<>()",;:]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,63}$/;
+export function normalizeRecruiterEmailImport(input, {now = () => new Date(), id = randomUUID} = {}) {
+  const allowed = ['channel', 'recruiterName', 'recruiterEmail', 'agencyName', 'endClient', 'jobTitle', 'jobDescriptionText', 'location'];
+  if (Object.keys(input).some(k => !allowed.includes(k))) reject('Unsupported advert fields.');
+  const recruiterName = text(input.recruiterName, 160, 'Recruiter name', true);
+  if (/[\r\n<>@{}\/:]/.test(recruiterName)) reject('Recruiter name must be a person name.');
+  const recruiterEmail = text(input.recruiterEmail, 254, 'Recruiter email', true).toLowerCase();
+  if (!EMAIL.test(recruiterEmail)) reject('Enter the recruiter email address exactly as it appears in the email.');
+  const agencyName = text(input.agencyName, 300, 'Agency');
+  const endClient = text(input.endClient, 300, 'End client');
+  const jobTitle = text(input.jobTitle, 300, 'Job title', true);
+  const jobDescriptionText = text(input.jobDescriptionText, 48000, 'Job description', true);
+  if (Buffer.byteLength(jobDescriptionText) > 48000) reject('Job description exceeds 48 KiB; it will not be truncated.');
+  if (jobDescriptionText.length < 80) reject('Paste the whole job description from the email (at least 80 characters).');
+  // Same recruiter and job title: the same advert (sending it again updates it rather than adding another).
+  const key = createHash('sha256').update(recruiterEmail + '\n' + jobTitle.toLowerCase().replace(/\s+/g, ' ')).digest('hex').slice(0, 16);
+  const jobAdvertLink = canonicalAdvertUrl('https://' + RECRUITER_EMAIL_HOST + '/advert/' + key), jobId = webAdvertId(jobAdvertLink);
+  if (!jobAdvertLink || !jobId) reject('The emailed advert could not be stored.');
+  return {
+    schemaVersion: 1, source: 'web', channel: 'recruiter-email', requestId: id(), jobId, jobAdvertLink, sourceSite: 'Recruiter email',
+    jobTitle, jobDescriptionText,
+    advertiser: {name: agencyName, linkedinUrl: '', companyLinkedinUrl: ''},
+    recruiter: {name: recruiterName, email: recruiterEmail},
+    // Only what you typed: an empty end client means not disclosed, and nothing is guessed.
+    endClient: {name: endClient, disclosed: Boolean(endClient)},
+    stakeholderPageUrl: '',
+    location: {text: text(input.location, 300, 'Location'), workplaceType: 'unknown', workingPatternText: ''},
+    jobPosters: [],
+    extraction: {readerVersion: 'email-v1', extractedAt: now().toISOString(), descriptionStatus: 'unknown'}
+  };
+}
+
 export function normalizeWebImport(input, {now = () => new Date(), id = randomUUID} = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) reject('Advert details required.');
+  if (input.channel === 'recruiter-email') return normalizeRecruiterEmailImport(input, {now, id});
   const allowed = ['jobAdvertLink', 'jobTitle', 'jobDescriptionText', 'advertiserName', 'location'];
   if (Object.keys(input).some(k => !allowed.includes(k))) reject('Unsupported advert fields.');
   const raw = text(input.jobAdvertLink, 2048, 'Advert link', true);
