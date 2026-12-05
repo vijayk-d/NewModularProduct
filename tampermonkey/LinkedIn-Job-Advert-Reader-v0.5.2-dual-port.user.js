@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LinkedIn Job Advert - Diagnostic Reader
 // @namespace    local.linkedin-job-reader
-// @version      0.5.1
+// @version      0.5.2
 // @description  Review LinkedIn jobs and import to production (3100), development (3000), or both.
 // @match        https://www.linkedin.com/*
 // @run-at       document-idle
@@ -123,7 +123,7 @@
     const workplaceTypes = [...new Set(([workplace.value, ...preferences, primary.value].join("\n").match(/\b(?:hybrid|remote|on[- ]site)\b/gi) || []).map(value => /^hybrid$/i.test(value) ? "Hybrid" : /^remote$/i.test(value) ? "Remote" : "On-site"))];
     const id = location.pathname.match(JOB_PATH)?.[1] || "";
     return {
-      scriptVersion: "0.5.1", extractedAt: new Date().toISOString(), jobId: id, jobUrl: `https://www.linkedin.com/jobs/view/${id}/`, sourceUrl: location.href,
+      scriptVersion: "0.5.2", extractedAt: new Date().toISOString(), jobId: id, jobUrl: `https://www.linkedin.com/jobs/view/${id}/`, sourceUrl: location.href,
       jobTitle: clean(title.value),
       advertiser: {name: clean(company.value), linkedinUrl: companyAnchor ? absoluteUrl(companyAnchor.getAttribute("href")) : "", note: "Company/agency shown on the advert; not independently verified as the employer."},
       location: {raw: locationMatch.value, workplaceTypes, primaryDetailsRaw: primary.value, jobPreferencesRaw: preferences},
@@ -136,19 +136,34 @@
   }
   // LinkedIn button and menu labels that must never be taken for a company name.
   const UI_LABEL = /^(?:send|share|save|saved|apply|easy apply|message|follow|following|more|show more|show more options|report|report this job|promoted|reposted|unfollow|copy link|dismiss|close)$/i;
+  // Job title, company and location from the header text lines. LinkedIn shows either
+  //   Company / Title / "London, United Kingdom · 2 days ago · 30 applicants"
+  // or (seen December 2026) the location on its own line above a status line:
+  //   Company / Title / "London Area, United Kingdom" / "Promoted by hirer · Responses managed off LinkedIn".
+  // The line above the title is usually the company, but LinkedIn's buttons (Send, Share, Save…) can sit there too.
+  function headerFields(header) {
+    const metadata = header.findIndex(line => /[·•]/.test(line) && /\b(?:applicants?|ago|reposted|promoted)\b/i.test(line));
+    if (metadata < 2) return null;
+    const first = clean(header[metadata].split(/[·•]/)[0]), above = clean(header[metadata - 1]);
+    const status = /^(?:promoted|reposted|posted|over \d|\d+\+?\s+(?:applicants?|people)|responses managed|actively|be an early)|\bago$/i.test(first);
+    const place = /,|\b(?:area|remote|united kingdom|england|scotland|wales|northern ireland|ireland|united states|united arab emirates|uae)\b/i.test(above) && !UI_LABEL.test(above);
+    const locationOwnLine = status && place && metadata >= 3;
+    const titleAt = locationOwnLine ? metadata - 2 : metadata - 1;
+    const company = header.slice(0, titleAt).reverse().find(value => value && !UI_LABEL.test(clean(value)));
+    return {metadata, locationOwnLine, title: clean(header[titleAt]), company: company ? clean(company) : "", location: locationOwnLine ? above : first};
+  }
   function applyTextFallbacks(result) {
     const lines = linesOf(result.diagnostics.mainTextSnapshot), sources = {};
     const mark = (field, source) => {sources[field] = source;};
     const boundary = lines.findIndex(line => /^(People you can reach out to|Meet the hiring team|About the job|About the company|More jobs)$/i.test(line));
     const header = boundary >= 0 ? lines.slice(0, boundary) : [];
     result.diagnostics.headerTextUsedForFallback = header.join("\n");
-    const metadata = header.findIndex(line => /[·•]/.test(line) && /\b(?:applicants?|ago|reposted|promoted)\b/i.test(line));
-    if (metadata >= 2) {
-      if (!result.jobTitle) {result.jobTitle = header[metadata - 1]; mark("jobTitle", "Header line before posting metadata");}
-      // The line above the title is usually the company, but LinkedIn's buttons (Send, Share, Save…) can sit there too.
-      if (!result.advertiser.name) {const line = header.slice(0, metadata - 1).reverse().find(value => value && !UI_LABEL.test(clean(value))); if (line) {result.advertiser.name = clean(line); mark("advertiser.name", "Nearest header line above the title that is not a button label");}}
-      if (!result.location.raw) {result.location.raw = clean(header[metadata].split(/[·•]/)[0]); mark("location.raw", "Location portion of header metadata");}
-      if (!result.location.primaryDetailsRaw) result.location.primaryDetailsRaw = header[metadata];
+    const fields = headerFields(header);
+    if (fields) {
+      if (!result.jobTitle) {result.jobTitle = fields.title; mark("jobTitle", fields.locationOwnLine ? "Header line above the location line" : "Header line before posting metadata");}
+      if (!result.advertiser.name && fields.company) {result.advertiser.name = fields.company; mark("advertiser.name", "Nearest header line above the title that is not a button label");}
+      if (!result.location.raw) {result.location.raw = fields.location; mark("location.raw", fields.locationOwnLine ? "Header location line above the posting status" : "Location portion of header metadata");}
+      if (!result.location.primaryDetailsRaw) result.location.primaryDetailsRaw = fields.locationOwnLine ? fields.location + " · " + header[fields.metadata] : header[fields.metadata];
     }
     if (!result.location.workplaceTypes.length) {
       result.location.workplaceTypes = [...new Set(header.filter(line => /^(remote|hybrid|on[- ]site)$/i.test(line)).map(line => /^remote$/i.test(line) ? "Remote" : /^hybrid$/i.test(line) ? "Hybrid" : "On-site"))];
@@ -259,7 +274,7 @@
       jobPosters:includePosters ? (r.hiringTeamOrJobPoster.identifiedJobPosters || [])
         .filter(p=>p.identification==='Explicit "Job poster" label')
         .map(p=>({fullName:p.fullName,headline:p.headline,linkedinUrl:p.linkedinUrl,identification:"explicit-job-poster-label"})) : [],
-      extraction:{readerVersion:"0.5.1",extractedAt:r.extractedAt,descriptionStatus:r.descriptionDetails.possiblyTruncated ? "possibly-truncated" : "unknown"}
+      extraction:{readerVersion:"0.5.2",extractedAt:r.extractedAt,descriptionStatus:r.descriptionDetails.possiblyTruncated ? "possibly-truncated" : "unknown"}
     };
   }
   function createImportTransaction(result, includePosters) {
