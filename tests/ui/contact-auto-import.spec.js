@@ -1,17 +1,19 @@
-// Tampermonkey contact bridge v0.9.1: automatic import only for tabs the app opened, when the app's tick box is ticked.
+// Tampermonkey contact bridge v0.9.2: automatic import only for tabs the app opened, when the app's tick box is ticked.
 // Runs the real userscript on local stand-in pages with stubbed GM_* functions; nothing reaches LinkedIn.
 import {test as base, expect} from '@playwright/test';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
 
-const SCRIPT = readFileSync(new URL('../../tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.1-dual-port.user.js', import.meta.url), 'utf8');
+const SCRIPT = readFileSync(new URL('../../tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.2-dual-port.user.js', import.meta.url), 'utf8');
 const card = (name, role) => `<li><a href="https://www.linkedin.com/in/${name.toLowerCase().replace(/\s+/g, '-')}/" aria-label="View ${name} profile"><span>${name}</span></a><div>${role}</div><div>London, United Kingdom</div></li>`;
 const PEOPLE = `<!doctype html><html><body><main><ul>${card('Alex Morgan', 'Head of Talent Acquisition at Acme')}${card('Sam Patel', 'Engineering Director at Acme')}</ul></main></body></html>`;
+// A People page that shows two people, then two more each time Show more results is pressed (three loads in all).
+const MORE = '<!doctype html><html><body><main><ul id="people">' + card('Alex Morgan', 'Head of Talent Acquisition at Acme') + card('Sam Patel', 'Engineering Director at Acme') + '</ul><button type="button" id="more">Show more results</button></main><script>' + "let n=0;const names=[['Jo Reed','Delivery Lead at Acme'],['Kim Lowe','Programme Manager at Acme'],['Lee Hart','Head of PMO at Acme'],['Max Ford','CTO at Acme'],['Ned Cole','COO at Acme'],['Oli Webb','Product Director at Acme']];document.getElementById('more').addEventListener('click',()=>{setTimeout(()=>{for(const [name,role] of names.slice(n,n+2))document.getElementById('people').insertAdjacentHTML('beforeend','<li><a href=\"https://www.linkedin.com/in/'+name.toLowerCase().replace(/ /g,'-')+'/\" aria-label=\"View '+name+' profile\"><span>'+name+'</span></a><div>'+role+'</div><div>London</div></li>');n+=2;if(n>=names.length)document.getElementById('more').remove();},50);});" + '</scr' + 'ipt></body></html>';
 const APP = `<!doctype html><html><body><nav><label><input type="checkbox" data-auto-import-tabs checked> Import contacts automatically from these tabs</label><label><input type="checkbox" data-close-import-tabs checked> Close these tabs</label><button type="button" data-open-search-tabs='["https://www.linkedin.com/company/acme/people/?keywords=talent","https://www.linkedin.com/search/results/people/?keywords=director&currentCompany=%5B%22123%22%5D"]'>Open tabs</button></nav></body></html>`;
 
 const test = base.extend({site: async ({}, use) => {
-  const server = createServer((req, res) => { res.writeHead(200, {'content-type': 'text/html; charset=utf-8'}); res.end(req.url.startsWith('/app') ? APP : PEOPLE); });
+  const server = createServer((req, res) => { res.writeHead(200, {'content-type': 'text/html; charset=utf-8'}); res.end(req.url.startsWith('/app') ? APP : req.url.includes('more=1') ? MORE : PEOPLE); });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   try { await use('http://127.0.0.1:' + server.address().port); } finally { await new Promise(r => server.close(r)); }
 }});
@@ -122,4 +124,19 @@ test('unticking "Close these tabs" in the app keeps the opened tabs open', async
   await page.locator('[data-close-import-tabs]').uncheck();
   await page.getByRole('button', {name: 'Open tabs'}).click();
   expect(await page.evaluate(() => window.__gm.pendingAutoTabs.close)).toBe(false);
+});
+
+test('the bridge loads the rest of the People results (Show more results) before importing, then stops when no one new appears', async ({page, site}) => {
+  await load(page, site + '/company/acme/people/?keywords=talent&more=1', {store: pending('https://www.linkedin.com/company/acme/people/?keywords=talent&more=1')});
+  const panel = page.getByRole('region', {name: 'LinkedIn contact import review'});
+  await expect(panel.getByRole('heading')).toContainText('Automatic import: 8 clean LinkedIn contact(s)', {timeout: 15000});
+  await expect(panel.getByRole('status')).toContainText('CONFIRMED');
+  expect(await page.evaluate(() => window.__requests.map(r => r.count))).toEqual([8]);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test('the Import button also loads the rest of the results before the review', async ({page, site}) => {
+  await load(page, site + '/company/acme/people/?more=1', {store: {emailDomain: {domain: 'acme.test'}}});
+  await page.getByRole('button', {name: 'Import clean LinkedIn contacts'}).click();
+  await expect(page.getByRole('region', {name: 'LinkedIn contact import review'})).toContainText('8 clean LinkedIn contact', {timeout: 15000});
 });
