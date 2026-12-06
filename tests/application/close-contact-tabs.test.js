@@ -7,8 +7,8 @@ const tab = (closed = false) => ({closed, closeCalls: 0, close() { this.closeCal
 function fakeDoc(ticked) {
   const box = {checked: ticked, dataset: {}, listeners: {}, addEventListener(t, f) { this.listeners[t] = f; }};
   const status = {textContent: ''};
-  const listeners = [];
-  return {box, status, listeners,
+  const listeners = [], events = [];
+  return {box, status, listeners, events, dispatchEvent: e => events.push(e.type),
     querySelector: s => (s === '[data-close-import-tabs]' ? box : s === '[data-open-search-tabs-status]' ? status : null),
     querySelectorAll: s => (s === '[data-close-import-tabs]' ? [box] : []),
     addEventListener: (type, f) => listeners.push([type, f])};
@@ -27,6 +27,14 @@ test('unticked: nothing is closed', () => {
   assert.equal(closeOpenedSearchTabs(doc, tabs), 0);
   assert.equal(t.closeCalls, 0);
   assert.equal(tabs.length, 1);
+  assert.deepEqual(doc.events, []);
+});
+
+test('ticked: drafting signals the contact bridge to close its tabs, even when this page holds none (after a reload)', () => {
+  const doc = fakeDoc(true);
+  assert.equal(closeOpenedSearchTabs(doc, []), 0);
+  assert.deepEqual(doc.events, ['nmp-close-search-tabs']);
+  assert.match(doc.status.textContent, /Gmail drafting started, so the LinkedIn tabs this page opened are being closed/);
 });
 
 test('only a click on the queue Draft button closes the tabs, and the listener is attached once', () => {

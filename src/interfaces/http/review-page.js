@@ -719,8 +719,8 @@ export function openSearchTabsStep(button, openImpl) {
 // The automatic-import choice for the search tabs, remembered in this browser (development and production separately).
 // The Tampermonkey contact bridge reads the tick box when a search-tab button is clicked.
 export const AUTO_IMPORT_TABS_KEY = 'nmp.autoImportTabs';
-// Whether the LinkedIn tabs close once their contacts are imported (the bridge closes each tab after a confirmed
-// import) or, at the latest, when Gmail drafting starts (this page closes the tabs it opened). Remembered the same way.
+// Whether the LinkedIn tabs close when Gmail drafting starts (this page closes the tabs it opened, and tells the contact
+// bridge 0.9.6 or later to close them even after a reload). Remembered the same way.
 export const CLOSE_IMPORT_TABS_KEY = 'nmp.closeImportTabs';
 export function attachAutoImportChoice(doc = document, storage = globalThis.localStorage) {
   for (const [selector, key] of [['[data-auto-import-tabs]', AUTO_IMPORT_TABS_KEY], ['[data-close-import-tabs]', CLOSE_IMPORT_TABS_KEY]]) {
@@ -732,12 +732,17 @@ export function attachAutoImportChoice(doc = document, storage = globalThis.loca
   }
 }
 // The LinkedIn tabs this page opened (kept only while the page stays open). Closing them touches nothing else.
+// The page also signals "nmp-close-search-tabs": contact bridge 0.9.6 or later then closes every tab it imported from for
+// this app, even if this page was reloaded since the tabs were opened.
 export function closeOpenedSearchTabs(doc, tabs) {
-  if (!tabs.length || !doc.querySelector('[data-close-import-tabs]')?.checked) return 0;
+  if (!doc.querySelector('[data-close-import-tabs]')?.checked) return 0;
+  try { doc.dispatchEvent?.(new (doc.defaultView?.CustomEvent || CustomEvent)('nmp-close-search-tabs')); } catch {}
   let closed = 0;
   for (const tab of tabs.splice(0)) { try { if (!tab.closed) { tab.close(); closed++; } } catch {} }
   const status = doc.querySelector('[data-open-search-tabs-status]');
-  if (closed && status) status.textContent = `Gmail drafting started, so the ${closed} LinkedIn tab${closed === 1 ? '' : 's'} still open ${closed === 1 ? 'was' : 'were'} closed.`;
+  if (status) status.textContent = closed
+    ? `Gmail drafting started, so the ${closed} LinkedIn tab${closed === 1 ? '' : 's'} still open ${closed === 1 ? 'was' : 'were'} closed.`
+    : 'Gmail drafting started, so the LinkedIn tabs this page opened are being closed.';
   return closed;
 }
 // Drafting (by you or by automation) clicks the queue's Draft button: the contact step is over by then.

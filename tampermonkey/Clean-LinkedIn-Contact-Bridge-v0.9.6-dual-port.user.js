@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         New Modular Product - Clean LinkedIn Contact Bridge
 // @namespace    local.new-modular-product
-// @version      0.9.5
-// @description  Review clean LinkedIn People contacts and import to production (3100), development (3000), or both. Tabs opened by the app's search-tab buttons import automatically when the app's tick box "Import contacts automatically from these tabs" is ticked, and close themselves after a confirmed import when "Close these tabs" is ticked; reads one page only, no scrolling, paging or clicking.
+// @version      0.9.6
+// @description  Review clean LinkedIn People contacts and import to production (3100), development (3000), or both. Tabs opened by the app's search-tab buttons import automatically when the app's tick box "Import contacts automatically from these tabs" is ticked, and close when Gmail drafting starts in the app when "Close these tabs" is ticked; reads one page only, no scrolling, paging or clicking.
 // @match        https://www.linkedin.com/company/*/people/*
 // @match        https://www.linkedin.com/search/results/people/*
 // @match        http://127.0.0.1:3000/*
@@ -28,7 +28,9 @@
   const PENDING_KEY="pendingAutoTabs",PENDING_TTL_MS=3*60*1000;
   // The outcome of the latest import from any LinkedIn tab, read by this script on the JobApp page.
   const LAST_IMPORT_KEY="lastImport";
-  const VERSION="0.9.5";
+  // Set by this script on the JobApp page when Gmail drafting starts; LinkedIn tabs opened by the app then close.
+  const CLOSE_TABS_KEY="closeSearchTabs";
+  const VERSION="0.9.6";
   const HOSTNAME=String(window.__nmpTestHostname||location.hostname);
   console.info(`[NMP contact bridge ${VERSION}] running on ${HOSTNAME}${location.pathname}`);
   // A short visible message, so you can see the script is running and what it will do.
@@ -62,6 +64,8 @@
       document.dispatchEvent(new CustomEvent("nmp-contacts-imported",{detail:JSON.stringify(v)}));};
     if(typeof GM_addValueChangeListener==="function")GM_addValueChangeListener(LAST_IMPORT_KEY,(key,old,value)=>relay(value));
     else setInterval(()=>relay(GM_getValue(LAST_IMPORT_KEY,null)),2000);
+    // Gmail drafting started on this page with "Close these tabs" ticked: tell the LinkedIn tabs it opened to close.
+    document.addEventListener("nmp-close-search-tabs",()=>GM_setValue(CLOSE_TABS_KEY,{at:Date.now(),port:location.port}));
     return;
   }
   const BUTTON_ID = "clean-linkedin-contact-import";
@@ -198,11 +202,11 @@
     return new Promise((resolve,reject)=>{
       let finished=false,handle,timer;
       const finish=(error,result)=>{if(finished)return;finished=true;clearTimeout(timer);error ? reject(error) : resolve(result);};
-      timer=setTimeout(()=>{finish(failure("No receipt before the deadline. The server may already have stored the contacts."));try{handle?.abort();}catch{}},13000);
+      timer=setTimeout(()=>{finish(failure("No receipt before the deadline. The server may already have stored the contacts."));try{handle?.abort();}catch{}},(Number(window.__nmpRequestMs)||60000)+2000);
       try {
         handle=GM_xmlhttpRequest({
           method:"POST",url:target.origin+API_PATH,anonymous:true,redirect:"error",
-          headers:{"Content-Type":"application/json"},data:transaction.json,timeout:12000,
+          headers:{"Content-Type":"application/json"},data:transaction.json,timeout:Number(window.__nmpRequestMs)||60000,
           onload(response){
             if(response.finalUrl){
               try{const final=new URL(response.finalUrl);if(final.origin!==target.origin || final.pathname!==API_PATH){finish(failure("Unexpected response destination. No confirmation accepted."));return;}}
@@ -356,14 +360,22 @@
     try{showReview(createTransaction(contacts,stored.domain,location.href),contacts,{autoTarget:claim.target,afterSend:transaction=>closeWhenImported(claim,transaction)});}
     catch(error){notice("Automatic import stopped: "+error.message+" Use the Import button to review them.");}
   }
-  // "Close these tabs" ticked in the app: once the app confirms the import, this tab closes itself after a short notice.
-  // Without a confirmed receipt the tab stays open, so you can see what happened and retry yourself.
+  // "Close these tabs" ticked in the app: after the import this tab stays open (so you can still use Import yourself)
+  // and closes only when Gmail drafting starts on the JobApp page that opened it.
   function closeWhenImported(claim,transaction){
     if(!claim.close)return false;
     const result=transaction.results.get(claim.target.id);if(result?.kind!=="confirmed")return false;
-    toast(`Contact bridge ${VERSION}: ${result.imported} contact(s) imported into ${claim.target.label}. Closing this tab…`);
-    // Back to the JobApp tab that opened this one, so you do not have to find it yourself.
-    setTimeout(()=>{try{window.opener?.focus();}catch{}window.close();},Number(window.__nmpCloseDelayMs)||2500);
+    toast(`Contact bridge ${VERSION}: ${result.imported} contact(s) imported into ${claim.target.label}. This tab closes when Gmail drafting starts.`);
+    return true;
+  }
+  function closeOnDrafting(claim){
+    if(!claim.close)return false;
+    const since=Date.now(),port=new URL(claim.target.origin).port;
+    const check=v=>{if(!v||Number(v.at||0)<=since||String(v.port)!==port)return;
+      toast(`Contact bridge ${VERSION}: Gmail drafting started, so this tab is closing…`);
+      setTimeout(()=>{try{window.opener?.focus();}catch{}window.close();},Number(window.__nmpCloseDelayMs)||1500);};
+    if(typeof GM_addValueChangeListener==="function")GM_addValueChangeListener(CLOSE_TABS_KEY,(key,old,value)=>check(value));
+    else setInterval(()=>check(GM_getValue(CLOSE_TABS_KEY,null)),2000);
     return true;
   }
   async function beginImport(askDomain=false){
@@ -390,7 +402,7 @@
     else{document.getElementById(BUTTON_ID)?.remove();document.getElementById(PANEL_ID)?.remove();}
   }
   installWhenSupported();
-  if(pageIsSupported()&&autoEnabled()){const claim=claimPendingTab();if(claim)autoImport(claim);}
+  if(pageIsSupported()&&autoEnabled()){const claim=claimPendingTab();if(claim){closeOnDrafting(claim);autoImport(claim);}}
   new MutationObserver(installWhenSupported).observe(document.documentElement,{childList:true,subtree:true});
   window.addEventListener("popstate",installWhenSupported);
   window.addEventListener("locationchange",installWhenSupported);

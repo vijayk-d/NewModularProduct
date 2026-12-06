@@ -1,11 +1,11 @@
-// Tampermonkey contact bridge v0.9.5: automatic import only for tabs the app opened, when the app's tick box is ticked.
+// Tampermonkey contact bridge v0.9.6: automatic import only for tabs the app opened, when the app's tick box is ticked.
 // Runs the real userscript on local stand-in pages with stubbed GM_* functions; nothing reaches LinkedIn.
 import {test as base, expect} from '@playwright/test';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
 
-const SCRIPT = readFileSync(new URL('../../tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.5-dual-port.user.js', import.meta.url), 'utf8');
+const SCRIPT = readFileSync(new URL('../../tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.6-dual-port.user.js', import.meta.url), 'utf8');
 const card = (name, role) => `<li><a href="https://www.linkedin.com/in/${name.toLowerCase().replace(/\s+/g, '-')}/" aria-label="View ${name} profile"><span>${name}</span></a><div>${role}</div><div>London, United Kingdom</div></li>`;
 const PEOPLE = `<!doctype html><html><body><main><ul>${card('Alex Morgan', 'Head of Talent Acquisition at Acme')}${card('Sam Patel', 'Engineering Director at Acme')}</ul></main></body></html>`;
 // A People page that shows two people, then two more each time Show more results is pressed (three loads in all).
@@ -99,11 +99,27 @@ test('a tab opened while the app box was unticked does not import', async ({page
 });
 
 
-test('with "Close these tabs" ticked, the tab closes itself once the app confirms the import', async ({page, site}) => {
+test('with "Close these tabs" ticked, the tab stays open after the import and closes when Gmail drafting starts', async ({page, site}) => {
   const store = pending('https://www.linkedin.com/company/acme/people/?keywords=talent'); store.pendingAutoTabs.close = true;
   await load(page, site + '/company/acme/people/?keywords=talent', {store});
-  await expect(page.locator('#nmp-bridge-toast')).toContainText('2 contact(s) imported into Development (3000). Closing this tab');
-  await expect.poll(() => page.evaluate(() => window.__closed)).toBe(1);
+  await expect(page.locator('#nmp-bridge-toast')).toContainText('2 contact(s) imported into Development (3000). This tab closes when Gmail drafting starts');
+  await page.waitForTimeout(2500);
+  expect(await page.evaluate(() => window.__closed)).toBe(0);
+  // Drafting started in the other app: nothing closes.
+  await page.evaluate(() => { window.__gm.closeSearchTabs = {at: Date.now() + 1, port: '3100'}; });
+  await page.waitForTimeout(2500);
+  expect(await page.evaluate(() => window.__closed)).toBe(0);
+  await page.evaluate(() => { window.__gm.closeSearchTabs = {at: Date.now() + 2, port: '3000'}; });
+  await expect.poll(() => page.evaluate(() => window.__closed), {timeout: 6000}).toBe(1);
+});
+
+test('on the app, Gmail drafting starting tells the LinkedIn tabs to close', async ({page, site}) => {
+  await load(page, site + '/app', {hostname: '127.0.0.1'});
+  const port = new URL(site).port;
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('nmp-close-search-tabs')));
+  const signal = await page.evaluate(() => window.__gm.closeSearchTabs);
+  expect(signal.port).toBe(port);
+  expect(signal.at).toBeGreaterThan(Date.now() - 10000);
 });
 
 test('the tab stays open when the box was unticked, or when the import is not confirmed', async ({page, site}) => {
