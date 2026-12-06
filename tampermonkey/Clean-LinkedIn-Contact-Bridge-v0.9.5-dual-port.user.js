@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         New Modular Product - Clean LinkedIn Contact Bridge
 // @namespace    local.new-modular-product
-// @version      0.9.4
+// @version      0.9.5
 // @description  Review clean LinkedIn People contacts and import to production (3100), development (3000), or both. Tabs opened by the app's search-tab buttons import automatically when the app's tick box "Import contacts automatically from these tabs" is ticked, and close themselves after a confirmed import when "Close these tabs" is ticked; reads one page only, no scrolling, paging or clicking.
 // @match        https://www.linkedin.com/company/*/people/*
 // @match        https://www.linkedin.com/search/results/people/*
@@ -16,6 +16,7 @@
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_addValueChangeListener
 // @grant        window.close
 // ==/UserScript==
 
@@ -25,7 +26,9 @@
   const DOMAIN_KEY="nmp.lastSavedEmailDomain";
   // Tabs opened from the app's search-tab buttons, remembered briefly so only those tabs import automatically.
   const PENDING_KEY="pendingAutoTabs",PENDING_TTL_MS=3*60*1000;
-  const VERSION="0.9.4";
+  // The outcome of the latest import from any LinkedIn tab, read by this script on the JobApp page.
+  const LAST_IMPORT_KEY="lastImport";
+  const VERSION="0.9.5";
   const HOSTNAME=String(window.__nmpTestHostname||location.hostname);
   console.info(`[NMP contact bridge ${VERSION}] running on ${HOSTNAME}${location.pathname}`);
   // A short visible message, so you can see the script is running and what it will do.
@@ -53,6 +56,12 @@
     },true);
     const sync=()=>{try{const v=JSON.parse(localStorage.getItem(DOMAIN_KEY)||"null");if(v&&typeof v.domain==="string"&&v.domain.trim())GM_setValue("emailDomain",{domain:v.domain.trim().toLowerCase(),organisation:String(v.organisation||""),savedAt:String(v.savedAt||""),port:location.port});}catch{}};
     sync();document.addEventListener("nmp-email-domain-saved",sync);window.addEventListener("storage",event=>{if(event.key===DOMAIN_KEY)sync();});
+    // A LinkedIn tab finished an import into this app: pass it to the page (as JSON text), which refreshes its contacts.
+    let seenImport=Number(GM_getValue(LAST_IMPORT_KEY,null)?.at||0);
+    const relay=v=>{if(!v||Number(v.at||0)<=seenImport)return;seenImport=Number(v.at);if(String(v.port)!==String(location.port))return;
+      document.dispatchEvent(new CustomEvent("nmp-contacts-imported",{detail:JSON.stringify(v)}));};
+    if(typeof GM_addValueChangeListener==="function")GM_addValueChangeListener(LAST_IMPORT_KEY,(key,old,value)=>relay(value));
+    else setInterval(()=>relay(GM_getValue(LAST_IMPORT_KEY,null)),2000);
     return;
   }
   const BUTTON_ID = "clean-linkedin-contact-import";
@@ -224,6 +233,9 @@
       transaction.results.set(target.id,{kind:"sending",message:"Waiting for import receipt…"});onUpdate();
       try{const receipt=await importContacts(transaction,target);transaction.results.set(target.id,{kind:"confirmed",...receipt});}
       catch(error){transaction.results.set(target.id,{kind:error.importKind || "unconfirmed",message:error.message});}
+      // Tell the JobApp page on that port what happened, so it refreshes its contacts and shows the domain they went under.
+      const r=transaction.results.get(target.id);
+      try{GM_setValue(LAST_IMPORT_KEY,{at:Date.now(),port:new URL(target.origin).port,kind:r.kind,imported:r.imported||0,duplicates:r.duplicates||0,count:transaction.contactCount,emailDomain:transaction.emailDomain,message:String(r.message||"").slice(0,240)});}catch{}
       onUpdate();
     }));
   }

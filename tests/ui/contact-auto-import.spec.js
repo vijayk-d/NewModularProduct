@@ -1,11 +1,11 @@
-// Tampermonkey contact bridge v0.9.4: automatic import only for tabs the app opened, when the app's tick box is ticked.
+// Tampermonkey contact bridge v0.9.5: automatic import only for tabs the app opened, when the app's tick box is ticked.
 // Runs the real userscript on local stand-in pages with stubbed GM_* functions; nothing reaches LinkedIn.
 import {test as base, expect} from '@playwright/test';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
 
-const SCRIPT = readFileSync(new URL('../../tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.4-dual-port.user.js', import.meta.url), 'utf8');
+const SCRIPT = readFileSync(new URL('../../tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.5-dual-port.user.js', import.meta.url), 'utf8');
 const card = (name, role) => `<li><a href="https://www.linkedin.com/in/${name.toLowerCase().replace(/\s+/g, '-')}/" aria-label="View ${name} profile"><span>${name}</span></a><div>${role}</div><div>London, United Kingdom</div></li>`;
 const PEOPLE = `<!doctype html><html><body><main><ul>${card('Alex Morgan', 'Head of Talent Acquisition at Acme')}${card('Sam Patel', 'Engineering Director at Acme')}</ul></main></body></html>`;
 // A People page that shows two people, then two more each time Show more results is pressed (three loads in all).
@@ -155,4 +155,21 @@ test('loading more people stops at the per-tab limit, so a few tabs cannot send 
   const panel = page.getByRole('region', {name: 'LinkedIn contact import review'});
   await expect(panel.getByRole('status')).toContainText('CONFIRMED', {timeout: 15000});
   expect(await page.evaluate(() => window.__requests.map(r => r.count))).toEqual([5]);
+});
+
+test('a confirmed import is recorded for the JobApp page, and the page side passes it on as an event', async ({page, site}) => {
+  await load(page, site + '/company/acme/people/?keywords=talent', {store: pending('https://www.linkedin.com/company/acme/people/?keywords=talent')});
+  await expect(page.getByRole('region', {name: 'LinkedIn contact import review'}).getByRole('status')).toContainText('CONFIRMED');
+  const last = await page.evaluate(() => window.__gm.lastImport);
+  expect(last).toMatchObject({port: '3000', kind: 'confirmed', imported: 2, duplicates: 0, count: 2, emailDomain: 'acme.test'});
+
+  const app = await page.context().newPage();
+  await load(app, site + '/app', {hostname: '127.0.0.1', store: {}});
+  await app.evaluate(() => { window.__events = []; document.addEventListener('nmp-contacts-imported', e => window.__events.push(JSON.parse(e.detail))); });
+  const port = new URL(site).port;
+  await app.evaluate(p => { window.__gm.lastImport = {at: Date.now(), port: p, kind: 'confirmed', imported: 3, duplicates: 1, emailDomain: 'acme.test'}; }, port);
+  await expect.poll(() => app.evaluate(() => window.__events.length), {timeout: 6000}).toBe(1);
+  await app.evaluate(() => { window.__gm.lastImport = {at: Date.now() + 1, port: '1', kind: 'confirmed'}; });
+  await app.waitForTimeout(2500);
+  expect(await app.evaluate(() => window.__events.length)).toBe(1);
 });
