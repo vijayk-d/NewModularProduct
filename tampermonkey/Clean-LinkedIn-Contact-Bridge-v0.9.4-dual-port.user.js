@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         New Modular Product - Clean LinkedIn Contact Bridge
 // @namespace    local.new-modular-product
-// @version      0.9.3
+// @version      0.9.4
 // @description  Review clean LinkedIn People contacts and import to production (3100), development (3000), or both. Tabs opened by the app's search-tab buttons import automatically when the app's tick box "Import contacts automatically from these tabs" is ticked, and close themselves after a confirmed import when "Close these tabs" is ticked; reads one page only, no scrolling, paging or clicking.
 // @match        https://www.linkedin.com/company/*/people/*
 // @match        https://www.linkedin.com/search/results/people/*
@@ -25,7 +25,7 @@
   const DOMAIN_KEY="nmp.lastSavedEmailDomain";
   // Tabs opened from the app's search-tab buttons, remembered briefly so only those tabs import automatically.
   const PENDING_KEY="pendingAutoTabs",PENDING_TTL_MS=3*60*1000;
-  const VERSION="0.9.3";
+  const VERSION="0.9.4";
   const HOSTNAME=String(window.__nmpTestHostname||location.hostname);
   console.info(`[NMP contact bridge ${VERSION}] running on ${HOSTNAME}${location.pathname}`);
   // A short visible message, so you can see the script is running and what it will do.
@@ -300,13 +300,13 @@
   }
   // LinkedIn shows the first dozen or so people and loads more as you scroll (company People pages also have a
   // "Show more results" button). Scroll down and press that button, a load at a time, until no new people appear,
-  // then go back to the top. Bounded: at most MORE_ROUNDS loads and MAX_CONTACTS people. Waiting counts only while the
-  // tab is visible, because LinkedIn may not load a background tab. It only loads this page's results: no other page.
-  const MAX_CONTACTS=150;
+  // then go back to the top. Bounded: at most 3 loads and 40 people a tab (v0.9.3 allowed 8 and 150, so four tabs could send
+  // 250+ contacts and slow the import and the application page). It only loads this page's results: no other page.
+  const MAX_CONTACTS=()=>Number(window.__nmpMaxContacts)||40;
   const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   async function loadMoreProfiles(domain,contacts,onProgress=()=>{}){
-    const rounds=Number(window.__nmpMoreRounds)||8,stepMs=Number(window.__nmpAutoStepMs)||1000,settleSteps=Number(window.__nmpMoreSettleSteps)||4;
-    for(let round=0;round<rounds&&contacts.length<MAX_CONTACTS;round++){
+    const rounds=Number(window.__nmpMoreRounds)||3,stepMs=Number(window.__nmpAutoStepMs)||1000,settleSteps=Number(window.__nmpMoreSettleSteps)||4;
+    for(let round=0;round<rounds&&contacts.length<MAX_CONTACTS();round++){
       const before=contacts.length;
       try{window.scrollTo(0,document.documentElement.scrollHeight);}catch{}
       const more=[...document.querySelectorAll("button")].find(b=>!b.disabled&&/^\s*show more results\s*$/i.test(b.textContent||""));
@@ -318,7 +318,7 @@
       await sleep(stepMs);contacts=extractProfiles(domain);onProgress(contacts.length);
     }
     try{window.scrollTo(0,0);}catch{}
-    return contacts.slice(0,MAX_CONTACTS);
+    return contacts.slice(0,MAX_CONTACTS());
   }
   // Waits for the results to finish loading (the contact count stops changing), counting only time the tab is visible,
   // because LinkedIn may not render a background tab. Then loads the rest of the results (loadMoreProfiles).
