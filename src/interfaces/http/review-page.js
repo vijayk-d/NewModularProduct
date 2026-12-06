@@ -761,6 +761,33 @@ export async function startContactImportActivity(button, result, doc = document,
     return true;
   } catch { return false; }
 }
+// After a LinkedIn tab sends its contacts, the contact bridge (running on this page) passes on the server's answer as the
+// nmp-contacts-imported event. The page then refreshes its contacts and says what arrived, and under which email domain.
+export function bridgeImportMessage(detail, pageDomain = '') {
+  const d = detail && typeof detail === 'object' ? detail : {};
+  const domain = String(d.emailDomain || '').trim().toLowerCase(), here = String(pageDomain || '').trim().toLowerCase();
+  if (d.kind !== 'confirmed') return {ok: false, text: 'Contact bridge: an import from a LinkedIn tab was not confirmed' + (d.message ? ': ' + d.message : '.') + ' Look at that tab, then press Import there if needed.'};
+  const n = Number(d.imported || 0) + Number(d.duplicates || 0);
+  const text = 'Contact bridge: ' + n + ' contact(s) received for ' + (domain || 'no domain') + ' (' + Number(d.imported || 0) + ' new, ' + Number(d.duplicates || 0) + ' already stored). Contacts refreshed.';
+  if (here && domain && domain !== here) return {ok: false, text: text + ' They went under ' + domain + ', but this application uses ' + here + ', so they do not show here. Open the LinkedIn tabs again from this page, or press Import on that tab.'};
+  return {ok: true, text};
+}
+export function attachBridgeImportNotices(doc = document, refresh = refreshImportedContacts, schedule = (f, ms) => setTimeout(f, ms)) {
+  if (doc.__bridgeImportNotices) return false;
+  doc.__bridgeImportNotices = true;
+  let pending = false;
+  doc.addEventListener('nmp-contacts-imported', event => {
+    let detail = event.detail; try { if (typeof detail === 'string') detail = JSON.parse(detail); } catch { detail = null; }
+    const message = bridgeImportMessage(detail, doc.getElementById('email-domain-input')?.value);
+    for (const status of doc.querySelectorAll('[data-open-search-tabs-status]')) status.textContent = message.text;
+    const reviewId = doc.querySelector('.refresh-imported-contacts-button')?.dataset.reviewId;
+    // Several tabs often finish together: one refresh shortly after the last of them.
+    if (!reviewId || pending) return;
+    pending = true;
+    schedule(() => { pending = false; Promise.resolve().then(() => refresh(reviewId)).catch(() => {}); }, 800);
+  });
+  return true;
+}
 // The LinkedIn tabs import under the domain the contact bridge last received. A domain found by organisation research is
 // shown in the field but was neither saved nor sent to the bridge, so the tabs filed their contacts under the previous
 // organisation's domain. Opening the tabs sends this page's domain to the bridge at once, and saves a researched one.
@@ -857,6 +884,6 @@ function publishSavedDomainOnLoad() {
   if (input && input.dataset.manual === 'true' && input.value.trim()) publishEmailDomain(input.value);
 }
 if (typeof document !== 'undefined') {
-  const start = () => { attachSearchTabButtons(); attachAutoImportChoice(); attachCloseTabsOnDrafting(document, openedSearchTabs); publishSavedDomainOnLoad(); attachContactRefreshOnReturn(); attachAutoApplyProposal(); setTimeout(() => startAutomaticDomainLookup(), 0); };
+  const start = () => { attachSearchTabButtons(); attachAutoImportChoice(); attachCloseTabsOnDrafting(document, openedSearchTabs); publishSavedDomainOnLoad(); attachContactRefreshOnReturn(); attachBridgeImportNotices(); attachAutoApplyProposal(); setTimeout(() => startAutomaticDomainLookup(), 0); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
 }
