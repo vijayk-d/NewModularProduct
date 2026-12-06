@@ -1,11 +1,11 @@
-// Tampermonkey contact bridge v0.9.3: automatic import only for tabs the app opened, when the app's tick box is ticked.
+// Tampermonkey contact bridge v0.9.4: automatic import only for tabs the app opened, when the app's tick box is ticked.
 // Runs the real userscript on local stand-in pages with stubbed GM_* functions; nothing reaches LinkedIn.
 import {test as base, expect} from '@playwright/test';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
 
-const SCRIPT = readFileSync(new URL('../../tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.3-dual-port.user.js', import.meta.url), 'utf8');
+const SCRIPT = readFileSync(new URL('../../tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.4-dual-port.user.js', import.meta.url), 'utf8');
 const card = (name, role) => `<li><a href="https://www.linkedin.com/in/${name.toLowerCase().replace(/\s+/g, '-')}/" aria-label="View ${name} profile"><span>${name}</span></a><div>${role}</div><div>London, United Kingdom</div></li>`;
 const PEOPLE = `<!doctype html><html><body><main><ul>${card('Alex Morgan', 'Head of Talent Acquisition at Acme')}${card('Sam Patel', 'Engineering Director at Acme')}</ul></main></body></html>`;
 // A People page that shows two people, then two more each time Show more results is pressed (three loads in all).
@@ -147,4 +147,12 @@ test('a background tab (never looked at) still imports the contacts it has, inst
   const panel = page.getByRole('region', {name: 'LinkedIn contact import review'});
   await expect(panel.getByRole('status')).toContainText('CONFIRMED', {timeout: 15000});
   expect(await page.evaluate(() => window.__requests.map(r => r.count))).toEqual([2]);
+});
+
+test('loading more people stops at the per-tab limit, so a few tabs cannot send hundreds of contacts', async ({page, site}) => {
+  await page.addInitScript(() => { window.__nmpMaxContacts = 5; });
+  await load(page, site + '/company/acme/people/?keywords=talent&more=1', {store: pending('https://www.linkedin.com/company/acme/people/?keywords=talent&more=1')});
+  const panel = page.getByRole('region', {name: 'LinkedIn contact import review'});
+  await expect(panel.getByRole('status')).toContainText('CONFIRMED', {timeout: 15000});
+  expect(await page.evaluate(() => window.__requests.map(r => r.count))).toEqual([5]);
 });
