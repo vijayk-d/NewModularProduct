@@ -235,14 +235,15 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
         const s = contactsSettled(counts, startedAt, now());
         if (s.settled) {
           const total = counts.at(-1) || 0;
-          if (s.timedOut && !total) {
+          // Checked even when nothing arrived: contacts filed under another email domain show here as none at all.
+          const gaps = await checkGaps();
+          if (s.timedOut && !total && !gaps?.problems.some(p => /email domain/i.test(p))) {
             write(skipStep(read(), 'contacts', 'No organisation contacts arrived from the LinkedIn tabs within 2 minutes. The contact bridge imports only while a tab is visible, so look at each LinkedIn tab (and check the bridge is on); contacts that arrive later are still queued.', {now: now()}));
             try { doc.defaultView.focus(); } catch {} // back to this tab once the LinkedIn tabs are done
             doc.querySelector('.refresh-imported-contacts-button')?.click();
             await wait(1500);
             return 'next';
           }
-          const gaps = await checkGaps();
           if (gaps?.problems.length) {
             write({...read(), contactGapAsked: true});
             try { doc.defaultView.focus(); } catch {}

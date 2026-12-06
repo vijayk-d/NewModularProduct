@@ -761,10 +761,22 @@ export async function startContactImportActivity(button, result, doc = document,
     return true;
   } catch { return false; }
 }
+// The LinkedIn tabs import under the domain the contact bridge last received. A domain found by organisation research is
+// shown in the field but was neither saved nor sent to the bridge, so the tabs filed their contacts under the previous
+// organisation's domain. Opening the tabs sends this page's domain to the bridge at once, and saves a researched one.
+export function domainForSearchTabs(doc = document, publish = publishEmailDomain, save = (id, value) => saveEmailDomain(id, value)) {
+  const input = doc.getElementById('email-domain-input'), value = String(input?.value || '').trim().toLowerCase();
+  if (!value) return {published: false, saving: null};
+  publish(value);
+  if (input.dataset.manual === 'true') return {published: true, saving: null};
+  const reviewId = doc.querySelector('.find-email-domain-button')?.dataset.reviewId || doc.querySelector('.refresh-imported-contacts-button')?.dataset.reviewId || '';
+  return {published: true, saving: reviewId ? Promise.resolve().then(() => save(reviewId, value)).catch(() => null) : null};
+}
 function attachSearchTabButtons() {
   for (const button of document.querySelectorAll('[data-open-search-tabs]')) {
     if (button.dataset.tabsAttached) continue; button.dataset.tabsAttached = 'true';
     button.addEventListener('click', () => {
+      domainForSearchTabs();
       const result = openSearchTabsStep(button, (url, target) => { const tab = window.open(url, target); if (tab) openedSearchTabs.push(tab); return tab; });
       const status = button.closest('nav')?.querySelector('[data-open-search-tabs-status]');
       if (status) status.textContent = result.message;
