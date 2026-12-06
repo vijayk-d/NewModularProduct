@@ -14,6 +14,11 @@ export function readTrackingAlerts({after, expectedAddress, env = process.env, s
   return runReader({action: 'find_tracking_alerts', after, expectedAddress}, 'alerts', {env, spawnImpl, timeoutMs});
 }
 
+// Read-only: the LinkedIn job-alert emails (jobalerts-noreply@linkedin.com) received since a date (YYYY/MM/DD), for Job Scout.
+export function readJobAlerts({after, expectedAddress, env = process.env, spawnImpl = spawn, timeoutMs = 90000}) {
+  return runReader({action: 'find_job_alerts', after, expectedAddress}, 'alerts', {env, spawnImpl, timeoutMs});
+}
+
 function runReader(request, listKey, {env, spawnImpl, timeoutMs}) {
   const expectedAddress = request.expectedAddress;
   return new Promise(resolve => {

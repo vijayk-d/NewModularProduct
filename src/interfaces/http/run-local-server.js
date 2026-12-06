@@ -67,6 +67,12 @@ import {
 import { createCvDocumentAdapter } from '../../infrastructure/documents/cv-document-adapter.js';
 import { createSelectedCvEvidenceLoader } from '../../application/selected-cv-evidence-loader.js';
 import { createLocalServer } from './create-local-server.js';
+import {featureEnabled} from '../../config/feature-toggles.js';
+import {createSqliteJobScoutStore,JOB_SCOUT_DB} from '../../infrastructure/job-scout/sqlite-job-scout-store.js';
+import {createGmailJobAlertSource} from '../../application/job-scout/advert-sources.js';
+import {createJobScoutDailyTrigger} from '../../application/job-scout/daily-trigger.js';
+import {createJobScoutReviewer} from '../../infrastructure/refinement/perplexity-job-scout-adapter.js';
+import {readJobAlerts,gmailReplyReadingEnabled} from '../../application/gmail-reply-reader.js';
 import { installCvLibrary } from './cv-library-v1.js';
 import {resolveCvLibraryRuntime,assertSharedCvReady} from '../../config/shared-cv-library-runtime.js';
 import {resolveEvidenceLibraryPath} from '../../config/evidence-library-runtime.js';
@@ -205,7 +211,21 @@ try{
 // Save to folder: only an explicit APPLICATION_OUTPUT_FOLDER, never a default. Checked on every save; when unset the page explains how to set it.
 const applicationOutputFolder=createApplicationOutputFolder({folder:process.env.APPLICATION_OUTPUT_FOLDER||'',forbidden:[projectRoot,deployment.state,config.storage.cvFolder,'D:\\NewModularProduct-Production']});
 
+// Job Scout keeps its own new database; if it cannot open, the page explains and nothing else changes.
+let jobScoutStore=null;
+try{jobScoutStore=createSqliteJobScoutStore({filePath:path.join(deployment.state,JOB_SCOUT_DB)});}catch{console.warn('[JOB_SCOUT] LOCAL_STORE_UNAVAILABLE');}
+const jobScoutOn=featureEnabled('job-scout')&&gmailReplyReadingEnabled();
+const jobScoutSources=jobScoutOn?[createGmailJobAlertSource({read:args=>readJobAlerts(args),expectedAddress:String(process.env.GMAIL_FROM_ADDRESS||'').trim()})]:[];
+let jobScoutRoles=[];
+const jobScoutReviewer=createJobScoutReviewer({apiKey:config.integrations.perplexity.apiKey,enabled:featureEnabled('job-scout-ai'),roles:()=>jobScoutRoles});
+cvInventoryRepository.load().then(inv=>{jobScoutRoles=(inv?.cv_inventory?.cvs||inv?.cvs||[]).map(c=>String(c.role_name||c.role_code||'')).filter(Boolean);}).catch(()=>{});
+
 const server = createLocalServer({
+  jobScoutStore,
+  jobScoutSources,
+  jobScoutReviewer,
+  jobScoutDailyTime:process.env.JOB_SCOUT_DAILY_TIME,
+  jobScoutEnabled:()=>({scout:jobScoutOn,daily:jobScoutOn&&featureEnabled('job-scout-daily')}),
   applicationOutputFolder,
   folderOpener:createExplorerFolderOpener(),
   assignmentEvidenceStore,
@@ -342,7 +362,10 @@ server.listen(config.server.port, config.server.host, () => {
   );
 });
 
-server.on("close", () => {outreachRepository.close();applicationReviewStore.close();jobImportService.close();applicationIntelligenceStore?.close();assignmentEvidenceStore?.close();});
+// The daily Job Scout run: only when its toggle is on (off by default), and only while JobApp is running.
+const jobScoutDaily=jobScoutOn&&featureEnabled('job-scout-daily')?createJobScoutDailyTrigger({scout:server.jobScout,log:line=>console.log(line)}):null;
+jobScoutDaily?.start();
+server.on("close", () => {jobScoutDaily?.stop();jobScoutStore?.close();outreachRepository.close();applicationReviewStore.close();jobImportService.close();applicationIntelligenceStore?.close();assignmentEvidenceStore?.close();});
 
 
 
