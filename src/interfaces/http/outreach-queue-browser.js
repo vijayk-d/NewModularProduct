@@ -103,6 +103,8 @@ function startOutreachQueue() {
   function knownItems(){const onPage=new Set(pageItems.map(i=>i.id));return [...pageItems,...[...selected.values()].filter(i=>i&&!onPage.has(i.id))];}
   function renderPager(data){
     view.total=Number.isSafeInteger(data.total)?data.total:data.items.length;view.offset=Number.isSafeInteger(data.offset)?data.offset:view.offset;
+    // The floating section rail shows this total next to "Outreach queue".
+    section.dataset.queueTotal=String(Number.isSafeInteger(data.scopeTotal)?data.scopeTotal:view.total);
     const pages=Math.max(1,Math.ceil(view.total/view.limit)),page=Math.floor(view.offset/view.limit)+1;
     const first=view.total?view.offset+1:0,last=Math.min(view.total,view.offset+data.items.length);
     const filtered=Number.isSafeInteger(data.scopeTotal)&&data.scopeTotal!==view.total?` (filtered from ${data.scopeTotal})`:'';
