@@ -126,6 +126,8 @@ test('after contacts the run carries on in place, even when the letter has unsav
   page.on('dialog', d => { dialogs.push(d.type()); d.dismiss(); });
   let calls = 0; // the bridge imports one contact after the first check, then the count holds
   await page.route('**/api/recruiter-contacts/linking**', route => route.fulfill({json: {ok: true, linked: calls++ ? [{id: 1}] : [], unlinked: []}}));
+  // What the bridge sent matches what the application shows (one receipt per opened tab), so the contact check passes.
+  await page.route('**/api/recruiter-contacts/import-check**', route => route.fulfill({json: {ok: true, expectedDomain: 'example.test', shown: 1, receipts: ['a', 'b', 'c', 'd'].map((t, i) => ({sourceUrl: t, emailDomain: 'example.test', sent: i ? 0 : 1, total: i ? 0 : 1}))}}));
   await seed(page, run('contacts', {maxUsd: 0, acknowledged: 'contacts', done: ['prepare', 'generate', 'repeat']}));
   await page.goto(app.url + '/applications/r1');
   // Another page feature touching the letter makes it count as unsaved, as it did in the live run.
@@ -135,6 +137,19 @@ test('after contacts the run carries on in place, even when the letter has unsav
   await expect(panel.locator('[data-automation-message]')).toHaveText(/above what is left of your approved \$0\.00/, {timeout: 30000});
   await expect(panel).toContainText('last update');
   expect(dialogs).toEqual([]);
+});
+
+test('the contact check stops the run when the bridge filed contacts under another email domain, and says how to fix it', async ({page, app}) => {
+  test.setTimeout(90000);
+  let calls = 0;
+  await page.route('**/api/recruiter-contacts/linking**', route => route.fulfill({json: {ok: true, linked: calls++ ? [{id: 1}] : [], unlinked: []}}));
+  await page.route('**/api/recruiter-contacts/import-check**', route => route.fulfill({json: {ok: true, expectedDomain: 'example.test', shown: 1, receipts: ['a', 'b', 'c', 'd'].map(t => ({sourceUrl: t, emailDomain: 'old-employer.test', sent: 6, total: 6}))}}));
+  await seed(page, run('contacts', {maxUsd: 0, acknowledged: 'contacts', done: ['prepare', 'generate', 'repeat']}));
+  await page.goto(app.url + '/applications/r1');
+  const panel = page.locator('#automation-panel');
+  await expect(panel.locator('[data-automation-message]')).toHaveText(/contacts look incomplete\. 24 contact\(s\) were imported under the email domain old-employer\.test, not this application's example\.test/, {timeout: 60000});
+  await expect(panel.locator('[data-automation-step="contacts"]')).toHaveAttribute('data-state', 'stopped');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('jobapp.automation.run')).contactGapAsked)).toBe(true);
 });
 
 test('Continue automation restarts a stopped step straight away', async ({page, app}) => {

@@ -35,6 +35,7 @@ import {usesCandidateValues,contextMode} from '../../domain/cover-letter/adverti
 import {createSavedApplicationDeleteHandler} from './saved-application-delete-http.js';
 import {createOrganisationContactHandler} from './organisation-contact-http.js';
 import {newlyImportedForReview} from '../../application/review-contact-freshness.js';
+import {createContactImportReceipts} from '../../application/contact-import-receipts.js';
 import { refinementAttemptLogFields } from '../../application/refinement-attempt-log.js';
 import { buildPolishingApiRequest } from '../../infrastructure/refinement/perplexity-cover-letter-refinement-adapter.js';
 import { estimatePolishingApiRequest } from '../../application/polishing-cost-estimator.js';
@@ -235,6 +236,7 @@ export function createLocalServer({
     throw new Error('Application preparation is not configured.');
   },
   recruiterContactImportService = null,
+  contactImportReceipts = createContactImportReceipts(),
   recruiterContactStore = null,
   outreachRepository = null,
   applicationReviewStore = null,
@@ -1715,6 +1717,7 @@ export function createLocalServer({
           recruiters: body.recruiters
         });
 
+        try { contactImportReceipts.record({sourceUrl: body.sourceUrl, emailDomain: body.emailDomain, organisationId: result.organisationId, sent: Array.isArray(body.recruiters) ? body.recruiters.length : 0, imported: result.imported, duplicates: result.duplicates, notAtOrganisation: result.notAtOrganisation}); } catch {}
         // Contacts from the LinkedIn tabs count towards the running "Importing contacts" activity.
         try { activityLog.pulse("contacts", Number(result.imported) || 0); } catch {}
         writeDiagnostic("recruiter_contacts_imported", {
@@ -1818,6 +1821,22 @@ export function createLocalServer({
         ok: true,
         resolution
       });
+      return;
+    }
+
+    // Automate's contact check: what the bridge sent since the tabs opened, the application's email domain, and how
+    // many contacts of that organisation the application shows. Local read only.
+    if (method === "GET" && url.pathname === "/api/recruiter-contacts/import-check") {
+      const reviewId = url.searchParams.get("reviewId") || "", review = reviewId ? reviewStore.get(reviewId) : null;
+      if (!review) { sendJson(response, 404, {ok: false, error: "Application review not found."}); return; }
+      try {
+        const linking = await loadContactLinking(reviewId), expectedDomain = String(review.formData?.emailDomain || "").trim().toLowerCase();
+        const shown = (linking.linked || []).length + (linking.unlinked || []).filter(c => c.sameOrganisation).length;
+        sendJson(response, 200, {ok: true, expectedDomain, shown, receipts: contactImportReceipts.since(Number(url.searchParams.get("since")) || 0)});
+      } catch (error) {
+        if (isContactStoreLoadError(error)) throw error;
+        sendJson(response, 400, {ok: false, error: error instanceof Error ? error.message : "Unable to check imported contacts."});
+      }
       return;
     }
 

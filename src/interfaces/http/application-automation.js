@@ -1,7 +1,7 @@
 // Automate: one advert from the form to Gmail drafts, using the page's own controls, and a pause before sending.
 // It never sends, never retries an external step, and stops (keeping what is done) whenever something needs you.
 // The run is remembered in this browser so it carries on across the page loads that Generate and Polish cause.
-import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, sendingSettled, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
+import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, contactImportGaps, sendingSettled, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
 import {completionCue, sentCue, createSoundCues, readSoundChoice, saveSoundChoice, SOUND_CHOICES} from './automation-sound.js';
 
 export const RUN_KEY = 'jobapp.automation.run';
@@ -208,6 +208,25 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
         const blocked = buttons.some(b => b.dataset.openSearchTabsNext && b.dataset.openSearchTabsNext !== '0');
         if (blocked) return stop('The browser blocked some LinkedIn tabs. Click the tab buttons on this page to open the rest (or allow pop-ups for this site), then Continue automation.');
       }
+      const tabsOpened = buttons.reduce((n, b) => { try { return n + JSON.parse(b.dataset.openSearchTabs || '[]').length; } catch { return n; } }, 0);
+      // What the bridge sent since the tabs opened against what this application shows (see contactImportGaps).
+      const checkGaps = async () => {
+        try {
+          const c = await api('/api/recruiter-contacts/import-check?reviewId=' + encodeURIComponent(reviewId()) + '&since=' + encodeURIComponent(read()?.contactTabsOpenedAt || 0));
+          const g = contactImportGaps({receipts: c.receipts, tabsOpened, expectedDomain: c.expectedDomain, shown: c.shown});
+          note('info', `Contact check: bridge sent ${g.sent} from ${g.tabsSent} of ${tabsOpened} tab(s); ${g.received} for this organisation; ${g.shown} shown.`);
+          return g;
+        } catch (e) { note('info', 'Contact check unavailable: ' + (e?.message || e)); return null; }
+      };
+      const finish = (gaps, extra = []) => {
+        const warning = [...extra, ...(gaps?.notes || [])].join(' ');
+        write(completeStep(read(), 'contacts', {now: now(), warning}));
+        try { doc.defaultView.focus(); } catch {}
+        doc.querySelector('.refresh-imported-contacts-button')?.click();
+        return wait(1500).then(() => 'next');
+      };
+      // You chose Continue after the contact check asked: check once more, then carry on with what is here.
+      if (run.contactGapAsked && run.acknowledged === 'contacts') { const g = await checkGaps(); return finish(g, g?.problems || []); }
       const startedAt = now(), counts = [], mine = generation;
       write({...read(), message: 'LinkedIn tabs are open. Waiting for the contact bridge to import contacts (up to 2 minutes)…'});
       for (;;) {
@@ -216,12 +235,21 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
         const s = contactsSettled(counts, startedAt, now());
         if (s.settled) {
           const total = counts.at(-1) || 0;
-          const next = s.timedOut && !total ? skipStep(read(), 'contacts', 'No organisation contacts arrived from the LinkedIn tabs within 2 minutes. The contact bridge imports only while a tab is visible, so look at each LinkedIn tab (and check the bridge is on); contacts that arrive later are still queued.', {now: now()}) : completeStep(read(), 'contacts', {now: now()});
-          write(next);
-          try { doc.defaultView.focus(); } catch {} // back to this tab once the LinkedIn tabs are done
-          doc.querySelector('.refresh-imported-contacts-button')?.click();
-          await wait(1500);
-          return 'next';
+          if (s.timedOut && !total) {
+            write(skipStep(read(), 'contacts', 'No organisation contacts arrived from the LinkedIn tabs within 2 minutes. The contact bridge imports only while a tab is visible, so look at each LinkedIn tab (and check the bridge is on); contacts that arrive later are still queued.', {now: now()}));
+            try { doc.defaultView.focus(); } catch {} // back to this tab once the LinkedIn tabs are done
+            doc.querySelector('.refresh-imported-contacts-button')?.click();
+            await wait(1500);
+            return 'next';
+          }
+          const gaps = await checkGaps();
+          if (gaps?.problems.length) {
+            write({...read(), contactGapAsked: true});
+            try { doc.defaultView.focus(); } catch {}
+            doc.querySelector('.refresh-imported-contacts-button')?.click();
+            return ask('the contacts look incomplete. ' + gaps.problems.join(' ') + ' Fix that, or carry on with the contacts already here.', doc.querySelector('.refresh-imported-contacts-button')?.closest('section, details') || null);
+          }
+          return finish(gaps);
         }
         await wait(5000);
       }
