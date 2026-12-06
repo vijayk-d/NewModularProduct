@@ -52,7 +52,10 @@ import { normaliseBusinessDomain, adoptResearchedDomain } from "../../applicatio
 import { createCvTailoringHandler } from "./cv-tailoring-http.js";
 import { createSystemCheckHandler } from "./system-check-http.js";
 import { createApplicationOutcomesHandler } from "./application-outcomes-http.js";
-import { createRepeatApplicationHandler } from "./repeat-application-http.js";
+import { createRepeatApplicationHandler, savedApplications } from "./repeat-application-http.js";
+import { createJobScoutHandler } from "./job-scout-http.js";
+import { createJobScout, createMemoryJobScoutStore } from "../../application/job-scout/run-job-scout.js";
+import { featureEnabled } from "../../config/feature-toggles.js";
 import { createApplicationAutomationHandler } from "./application-automation-http.js";
 import { createApplicationQuestionsHandler } from "./application-questions-http.js";
 import { createRecruiterReplyHandler } from "./recruiter-reply-http.js";
@@ -285,6 +288,12 @@ export function createLocalServer({
   cvInventoryRepository = null,
   coverLetterRefinementMaxWords = 500,
   achievementEvidenceService = null,
+  jobScoutStore = null,
+  jobScoutSources = [],
+  jobScoutReviewer = null,
+  jobScoutCvs = null,
+  jobScoutDailyTime = undefined,
+  jobScoutEnabled = () => ({scout: featureEnabled("job-scout"), daily: featureEnabled("job-scout-daily")}),
   localDiagnosticsEnabled = false,
   diagnosticsWriter = process.stdout,
 } = {}) {
@@ -553,6 +562,14 @@ export function createLocalServer({
   // Possible repeat applications (same role, another LinkedIn ID or an agency copy): read-only, local, warns only.
   const handleRepeats=createRepeatApplicationHandler({store:reviewStore,sendJson,sendText,outcomeFor:insightsStore?id=>{const o=currentOutcome(insightsStore.history(id));return o?{label:outcomeLabel(o.outcome)}:null;}:null});
   const handleAutomation=createApplicationAutomationHandler({sendText});
+  // Job Scout: one use case for the manual button and the daily trigger (started by run-local-server when its toggle is on).
+  const scoutCvs=jobScoutCvs||(async()=>{if(!achievementEvidenceService)return [];const out=[];for(const r of await achievementEvidenceService.roles()){let statements=[];if(r.hasDocument!==false){try{statements=(await achievementEvidenceService.load({roleCode:r.roleCode})).candidates.map(c=>c.text);}catch{statements=[];}}out.push({roleCode:r.roleCode,roleName:r.roleName,statements});}return out;});
+  const scoutEngagement=id=>{let opens=0,clicks=0;try{const b=emailOpenSignalsStore?.read?.()?.byReview?.[id];opens=Number(b?.opens)||0;clicks=Number(b?.clicks)||0;}catch{}try{if(linkClickService.latestByReview()[id])clicks+=1;}catch{}return {opens,clicks};};
+  const scoutImports=()=>{const out=[];if(!jobImportService?.list)return out;for(let page=1;page<=20;page++){const d=jobImportService.list({page,pageSize:100});for(const i of d.items||[])out.push({id:"import:"+i.jobId,kind:"import",organisationName:i.advertiserName,jobTitle:i.jobTitle,jobDescriptionText:"",jobAdvertLink:i.jobAdvertLink,jobLocation:i.location,savedAt:String(i.receivedAt||"").slice(0,10)});if(page>=(d.pages||1))break;}return out;};
+  const jobScout=createJobScout({store:jobScoutStore||createMemoryJobScoutStore(),sources:jobScoutSources,reviewer:jobScoutReviewer,loadCvs:scoutCvs,dailyTime:jobScoutDailyTime,
+    history:()=>(insightsSnapshot?.read?.()?.rows||[]).map(r=>({jobTitle:r.jobTitle,organisation:r.organisation,outcome:r.outcome,...scoutEngagement(r.reviewId)})),
+    past:()=>[...savedApplications(reviewStore).map(p=>({...p,kind:"applied"})),...scoutImports()],importFor:id=>jobImportService?.lookup?.(id)||null});
+  const handleJobScout=createJobScoutHandler({scout:jobScout,enabled:jobScoutEnabled,sendJson,sendHtml,sendText});
   const handleCvTailoring=createCvTailoringHandler({service:cvTailoringService,getReview:id=>reviewStore.get(id),sendJson,sendText,candidateName:candidateDisplayName,outputFolder:applicationOutputFolder});
   const handleCvDocument=createCvDocumentHandler({store:reviewStore,inventory:cvInventoryRepository,adapter:cvDocumentAdapter});
   const handleIntelligence=createApplicationIntelligenceHttp({service:applicationIntelligence});
@@ -568,7 +585,7 @@ export function createLocalServer({
 
   // Third-party dependency status for /healthz from settings only: no network call, never changes ok (ship relies on it).
   const linkTrackerHealth=()=>{try{const s=linkTracker?.status?.();return !s?.enabled?'off':s.ready?'ready':'not-set-up';}catch{return 'unknown';}};
-  return createServer((request, response) => {
+  const server = createServer((request, response) => {
     handleRequest(request, response).catch((error) => {
       try {
         sendSafeRequestFailure(request, response, error);
@@ -577,6 +594,8 @@ export function createLocalServer({
       }
     });
   });
+  server.jobScout = jobScout;
+  return server;
 
   async function handleRequest(request, response) {
     if(!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$/i.test(String(request.headers.host||''))){sendJson(response,403,{ok:false,error:'This local application accepts loopback Host names only.'});return;}
@@ -596,6 +615,7 @@ export function createLocalServer({
     if (await handleSystemCheck(request,response,url)) return;
     if (await handleOutcomes(request,response,url)) return;
     if (await handleRepeats(request,response,url)) return;
+    if (await handleJobScout(request,response,url)) return;
     if (await handleAutomation(request,response,url)) return;
     if (await handleEmailOpens(request,response,url)) return;
     if (await handleLinkClicks(request,response,url)) return;

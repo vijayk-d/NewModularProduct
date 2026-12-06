@@ -145,11 +145,61 @@ def find_tracking_alerts(request, service_factory=None, env=os.environ):
     return {'ok': True, 'mailbox': mailbox, 'alerts': alerts}
 
 
+JOB_ALERT_QUERY = 'from:jobalerts-noreply@linkedin.com'
+MAX_JOB_ALERTS, MAX_JOB_ALERT_TEXT = 30, 30000
+JOB_HREF = re.compile(r'(?is)<a\b[^>]*\bhref\s*=\s*["\']([^"\']+)["\'][^>]*>(.*?)</a>')
+
+
+def job_alert_text(payload):
+    """The alert as text with its job links kept: plain text when the email has it, otherwise the HTML with each link's
+    address written after its text (an HTML-only alert would otherwise lose the linkedin.com/jobs/view links)."""
+    plain = [_decode(p.get('body', {}).get('data', '')) for p in _parts(payload) if p.get('mimeType') == 'text/plain' and p.get('body', {}).get('data')]
+    if plain:
+        return '\n'.join(plain)
+    rich = '\n'.join(_decode(p.get('body', {}).get('data', '')) for p in _parts(payload) if p.get('mimeType') == 'text/html' and p.get('body', {}).get('data'))
+    rich = JOB_HREF.sub(lambda m: m.group(2) + '\n' + html.unescape(m.group(1)) + '\n' if '/jobs/view/' in m.group(1) else m.group(2), rich)
+    return _html_to_text(rich)
+
+
+def find_job_alerts(request, service_factory=None, env=os.environ):
+    """find_job_alerts: the LinkedIn job-alert emails (from jobalerts-noreply@linkedin.com) received since a date, for Job
+    Scout. A fixed search; read-only (messages.list and messages.get only, which change no read state or labels);
+    at most MAX_JOB_ALERTS, newest first."""
+    expected = str(request.get('expectedAddress', '')).strip()
+    if not expected or expected.lower() != str(env.get('GMAIL_FROM_ADDRESS', '')).strip().lower():
+        return {'ok': False, 'code': 'SENDER_MISMATCH', 'error': 'The configured Gmail address does not match.'}
+    after = str(request.get('after', '') or '')
+    if not re.fullmatch(r'\d{4}/\d{2}/\d{2}', after):
+        return {'ok': False, 'code': 'INVALID_REQUEST', 'error': 'Invalid search date.'}
+    try:
+        service = (service_factory or _service)()
+        mailbox = str(service.users().getProfile(userId='me').execute().get('emailAddress', ''))
+        if mailbox.lower() != expected.lower():
+            return {'ok': False, 'code': 'SENDER_MISMATCH', 'error': 'The authorised Gmail mailbox is not the configured sender.'}
+        listed = service.users().messages().list(userId='me', q=JOB_ALERT_QUERY + ' after:' + after, maxResults=MAX_JOB_ALERTS).execute().get('messages') or []
+        alerts = []
+        for item in listed[:MAX_JOB_ALERTS]:
+            m = service.users().messages().get(userId='me', id=item['id'], format='full').execute()
+            headers = (m.get('payload') or {}).get('headers')
+            text = re.sub(r'[ \t]+', ' ', job_alert_text(m.get('payload') or {}))
+            alerts.append({'messageId': m.get('id', ''), 'internalDate': int(m.get('internalDate') or 0), 'subject': _header(headers, 'Subject'),
+                           'text': (text.strip() or str(m.get('snippet', '')))[:MAX_JOB_ALERT_TEXT]})
+    except Exception as error:
+        status, text = _status(error), str(error)
+        if status == 403 or 'insufficient' in text.lower() or 'scope' in text.lower():
+            return {'ok': False, 'code': 'SCOPE_MISSING', 'error': 'Gmail has not granted read access. Re-authorise Gmail with read-only access first.'}
+        return {'ok': False, 'code': 'READ_FAILED', 'error': 'Gmail could not be read. Nothing was changed.'}
+    alerts.sort(key=lambda a: -a['internalDate'])
+    return {'ok': True, 'mailbox': mailbox, 'alerts': alerts}
+
+
 def process_request(request, service_factory=None, env=os.environ):
     """find_replies: replies in the threads of emails you sent (by thread ID, or found from the sent message ID), plus
     recent messages from this application's contact addresses. Read-only; at most MAX_FOUND replies, newest first."""
     if isinstance(request, dict) and request.get('action') == 'find_tracking_alerts':
         return find_tracking_alerts(request, service_factory, env)
+    if isinstance(request, dict) and request.get('action') == 'find_job_alerts':
+        return find_job_alerts(request, service_factory, env)
     if not isinstance(request, dict) or request.get('action') != 'find_replies':
         return {'ok': False, 'code': 'INVALID_REQUEST', 'error': 'Only reading replies is allowed.'}
     expected = str(request.get('expectedAddress', '')).strip()
