@@ -57,8 +57,16 @@ function sections(doc){
  const main=doc.querySelector('main');if(!main)return [];
  const findTitle=match=>[...main.querySelectorAll('h2')].find(e=>match(e.textContent.trim()))?.closest('section');
  const nodes={vacancy:doc.querySelector('.panel--vacancy'),email:doc.getElementById('email-domain-resolution'),cv:doc.querySelector('.panel--decision'),tailored:doc.getElementById('tailored-cv'),questions:doc.getElementById('application-questions'),outcome:doc.getElementById('application-outcome'),achievements:doc.querySelector('.achievement-selection-summary')||doc.getElementById('achievement-preparation'),research:doc.querySelector('.panel--research'),polishing:doc.querySelector('.refinement-panel'),proposal:doc.querySelector('.refinement-proposal'),letter:doc.querySelector('.panel--current'),contacts:doc.querySelector('form[action="/recruiter-contacts/link"]')?.closest('section'),organisation:doc.querySelector('.organisation-contact-summary'),queue:doc.querySelector('.outreach-queue-section'),history:doc.querySelector('.sent-history-table')?.closest('section'),import:findTitle(t=>t.startsWith('Imported')&&t.includes('advert')),reply:doc.getElementById('recruiter-reply')};
- return labels.map(([key,label])=>({key,label,target:nodes[key]})).filter(x=>x.target&&!x.target.hidden);
+ return labels.map(([key,label])=>({key,label:withCount(label,SECTION_COUNTS[key]?.(doc)),target:nodes[key]})).filter(x=>x.target&&!x.target.hidden);
 }
+// Outreach rail items show how many contacts each holds, e.g. "Organisation contacts (19)". People, not rows: an organisation
+// contact can have a row per email. The queue count is its total across pages, before any search filter.
+export const SECTION_COUNTS=Object.freeze({
+ contacts:doc=>{const boxes=[...doc.querySelectorAll('.linked-imported-contacts-body input[type="checkbox"],.available-imported-contacts-body input[type="checkbox"]')].filter(b=>b.value);return doc.querySelector('.linked-imported-contacts-body,.available-imported-contacts-body')?new Set(boxes.map(b=>b.value)).size:null;},
+ organisation:doc=>{const body=doc.querySelector('.organisation-contact-summary-body');return body?new Set([...body.rows].map((r,i)=>r.dataset?.contactId||r.dataset?.clientKey||'row:'+i)).size:null;},
+ queue:doc=>{const t=doc.querySelector('.outreach-queue-section')?.dataset?.queueTotal;return t===undefined||t===''?null:Number(t);}
+});
+export const withCount=(label,count)=>Number.isSafeInteger(count)&&count>=0?label+' ('+count+')':label;
 // The control each rail link lands on: the section's main button or field, not just the section heading.
 export const SECTION_ACTIONS=Object.freeze({
  vacancy:['[name="jobTitle"]','input','textarea'],

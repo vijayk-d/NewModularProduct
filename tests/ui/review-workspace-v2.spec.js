@@ -115,3 +115,17 @@ test('sections and their rail groups share a colour by group',async({page,worksp
  await expect(rail.locator('.workspace-section-group[data-group="outreach"]')).toHaveCSS('color','rgb(5, 150, 105)');
  await page.screenshot({path:'test-results/section-colours.png',clip:{x:0,y:80,width:1100,height:700}});
 });
+
+test('Outreach rail items show their contact counts in brackets and follow the page', async ({page, workspaceApp}) => {
+  await page.setViewportSize({width: 1440, height: 1000});
+  const id = await workspaceApp.create();
+  await page.goto(workspaceApp.url + '/applications/' + id);
+  await page.waitForLoadState('networkidle'); // the page redraws the organisation table once its contacts load
+  const rail = page.getByRole('navigation', {name: 'Application sections'});
+  const organisation = rail.locator('a[data-section-key="organisation"]');
+  await expect(organisation).toHaveAttribute('aria-label', /^Organisation contacts \(\d+\)$/);
+  const before = Number((await organisation.getAttribute('aria-label')).match(/\((\d+)\)/)[1]);
+  await page.evaluate(() => { const body = document.querySelector('.organisation-contact-summary-body'); const tr = body.insertRow(); tr.dataset.contactId = 'rail-count-test'; tr.insertCell().textContent = 'Synthetic person'; });
+  await expect(organisation).toHaveAttribute('aria-label', `Organisation contacts (${before + 1})`);
+  await expect(organisation).toContainText(`Organisation contacts (${before + 1})`);
+});
