@@ -152,6 +152,18 @@ test('the contact check stops the run when the bridge filed contacts under anoth
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('jobapp.automation.run')).contactGapAsked)).toBe(true);
 });
 
+test('when no contacts arrive because the bridge filed them under another email domain, the run stops and says so', async ({page, app}) => {
+  test.setTimeout(90000);
+  await page.route('**/api/recruiter-contacts/linking**', route => route.fulfill({json: {ok: true, linked: [], unlinked: []}}));
+  await page.route('**/api/recruiter-contacts/import-check**', route => route.fulfill({json: {ok: true, expectedDomain: 'example.test', shown: 0, receipts: [{sourceUrl: 'a', emailDomain: 'old-employer.test', sent: 5, total: 5}]}}));
+  await seed(page, run('contacts', {maxUsd: 0, acknowledged: 'contacts', startedAt: Date.now(), done: ['prepare', 'generate', 'repeat']}));
+  await page.addInitScript(() => { const real = Date.now; let shift = 0; Date.now = () => real() + shift; setTimeout(() => { shift = 3 * 60 * 1000; }, 1500); });
+  await page.goto(app.url + '/applications/r1');
+  const panel = page.locator('#automation-panel');
+  await expect(panel.locator('[data-automation-message]')).toHaveText(/contacts look incomplete\..* 5 contact\(s\) were imported under the email domain old-employer\.test/, {timeout: 60000});
+  await expect(panel.locator('[data-automation-step="contacts"]')).toHaveAttribute('data-state', 'stopped');
+});
+
 test('Continue automation restarts a stopped step straight away', async ({page, app}) => {
   page.on('dialog', d => { throw new Error('No browser dialog expected: ' + d.message()); });
   await seed(page, run('keywords', {status: 'stopped', message: 'Stopped by you.', done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply']}));
