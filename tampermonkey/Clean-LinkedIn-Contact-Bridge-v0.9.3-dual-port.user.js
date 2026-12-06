@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         New Modular Product - Clean LinkedIn Contact Bridge
 // @namespace    local.new-modular-product
-// @version      0.9.2
+// @version      0.9.3
 // @description  Review clean LinkedIn People contacts and import to production (3100), development (3000), or both. Tabs opened by the app's search-tab buttons import automatically when the app's tick box "Import contacts automatically from these tabs" is ticked, and close themselves after a confirmed import when "Close these tabs" is ticked; reads one page only, no scrolling, paging or clicking.
 // @match        https://www.linkedin.com/company/*/people/*
 // @match        https://www.linkedin.com/search/results/people/*
@@ -25,7 +25,7 @@
   const DOMAIN_KEY="nmp.lastSavedEmailDomain";
   // Tabs opened from the app's search-tab buttons, remembered briefly so only those tabs import automatically.
   const PENDING_KEY="pendingAutoTabs",PENDING_TTL_MS=3*60*1000;
-  const VERSION="0.9.2";
+  const VERSION="0.9.3";
   const HOSTNAME=String(window.__nmpTestHostname||location.hostname);
   console.info(`[NMP contact bridge ${VERSION}] running on ${HOSTNAME}${location.pathname}`);
   // A short visible message, so you can see the script is running and what it will do.
@@ -311,8 +311,9 @@
       try{window.scrollTo(0,document.documentElement.scrollHeight);}catch{}
       const more=[...document.querySelectorAll("button")].find(b=>!b.disabled&&/^\s*show more results\s*$/i.test(b.textContent||""));
       if(more)more.click();
-      let waited=0;
-      while(waited<settleSteps){await sleep(stepMs);if(document.visibilityState==="visible")waited++;contacts=extractProfiles(domain);if(contacts.length>before)break;}
+      // Each round waits a fixed time whether or not the tab is visible: LinkedIn may not load more results in a
+      // background tab, and a hidden tab must still send the contacts it already has (v0.9.2 waited until you looked).
+      for(let waited=0;waited<settleSteps;waited++){await sleep(stepMs);contacts=extractProfiles(domain);if(contacts.length>before)break;}
       if(contacts.length<=before)break;
       await sleep(stepMs);contacts=extractProfiles(domain);onProgress(contacts.length);
     }

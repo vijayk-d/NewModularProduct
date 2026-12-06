@@ -76,7 +76,7 @@ each application, and **stops before sending**. Sending stays a manual click on 
 #### Verified: how the contact tabs behave today
 
 Checked against `src/interfaces/http/review-page.js` (`openSearchTabsStep`) and
-`tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.2-dual-port.user.js`.
+`tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.3-dual-port.user.js`.
 
 - **The bridge registers tabs on the button click.** It listens for a click on the app's search-tab button and
   remembers those LinkedIn addresses for **3 minutes**, so only tabs the app opened import automatically. An automated

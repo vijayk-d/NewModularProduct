@@ -1,11 +1,11 @@
-// Tampermonkey contact bridge v0.9.2: automatic import only for tabs the app opened, when the app's tick box is ticked.
+// Tampermonkey contact bridge v0.9.3: automatic import only for tabs the app opened, when the app's tick box is ticked.
 // Runs the real userscript on local stand-in pages with stubbed GM_* functions; nothing reaches LinkedIn.
 import {test as base, expect} from '@playwright/test';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
 
-const SCRIPT = readFileSync(new URL('../../tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.2-dual-port.user.js', import.meta.url), 'utf8');
+const SCRIPT = readFileSync(new URL('../../tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.3-dual-port.user.js', import.meta.url), 'utf8');
 const card = (name, role) => `<li><a href="https://www.linkedin.com/in/${name.toLowerCase().replace(/\s+/g, '-')}/" aria-label="View ${name} profile"><span>${name}</span></a><div>${role}</div><div>London, United Kingdom</div></li>`;
 const PEOPLE = `<!doctype html><html><body><main><ul>${card('Alex Morgan', 'Head of Talent Acquisition at Acme')}${card('Sam Patel', 'Engineering Director at Acme')}</ul></main></body></html>`;
 // A People page that shows two people, then two more each time Show more results is pressed (three loads in all).
@@ -19,14 +19,15 @@ const test = base.extend({site: async ({}, use) => {
 }});
 
 // GM stubs: storage in window.__gm, requests recorded in window.__requests and answered with a confirmed receipt.
-async function load(page, url, {store = {}, hostname = 'www.linkedin.com', importStatus = 200} = {}) {
-  await page.addInitScript(({store, hostname, importStatus}) => {
+async function load(page, url, {store = {}, hostname = 'www.linkedin.com', importStatus = 200, hidden = false} = {}) {
+  await page.addInitScript(({store, hostname, importStatus, hidden}) => {
+    if (hidden) Object.defineProperty(document, 'visibilityState', {get: () => 'hidden'});
     window.__gm = store; window.__requests = []; window.__nmpTestHostname = hostname; window.__nmpAutoStepMs = 100; window.__nmpAutoWaitMs = 3000; window.__nmpCloseDelayMs = 50; window.__closed = 0; window.close = () => { window.__closed++; };
     window.GM_getValue = (k, d) => (k in window.__gm ? JSON.parse(JSON.stringify(window.__gm[k])) : d);
     window.GM_setValue = (k, v) => { window.__gm[k] = JSON.parse(JSON.stringify(v)); };
     window.GM_xmlhttpRequest = o => { const body = JSON.parse(o.data); window.__requests.push({url: o.url, count: body.recruiters.length, domain: body.emailDomain});
       setTimeout(() => o.onload({status: importStatus, finalUrl: o.url, responseText: JSON.stringify({ok: true, imported: body.recruiters.length, duplicates: 0})}), 10); return {abort() {}}; };
-  }, {store, hostname, importStatus});
+  }, {store, hostname, importStatus, hidden});
   await page.goto(url);
   await page.addScriptTag({content: SCRIPT});
 }
@@ -139,4 +140,11 @@ test('the Import button also loads the rest of the results before the review', a
   await load(page, site + '/company/acme/people/?more=1', {store: {emailDomain: {domain: 'acme.test'}}});
   await page.getByRole('button', {name: 'Import clean LinkedIn contacts'}).click();
   await expect(page.getByRole('region', {name: 'LinkedIn contact import review'})).toContainText('8 clean LinkedIn contact', {timeout: 15000});
+});
+
+test('a background tab (never looked at) still imports the contacts it has, instead of waiting to be viewed', async ({page, site}) => {
+  await load(page, site + '/company/acme/people/?keywords=talent', {store: pending('https://www.linkedin.com/company/acme/people/?keywords=talent'), hidden: true});
+  const panel = page.getByRole('region', {name: 'LinkedIn contact import review'});
+  await expect(panel.getByRole('status')).toContainText('CONFIRMED', {timeout: 15000});
+  expect(await page.evaluate(() => window.__requests.map(r => r.count))).toEqual([2]);
 });
