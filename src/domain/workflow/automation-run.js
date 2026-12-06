@@ -85,6 +85,37 @@ export function contactsSettled(counts = [], startedAt, now = Date.now(), wait =
   return now - startedAt >= wait ? {settled: true, timedOut: true} : {settled: false, timedOut: false};
 }
 
+// After the contacts wait: what the contact bridge sent since the tabs opened (receipts kept by the app) against what
+// this application shows. Problems need you (a tab sent nothing, contacts filed under another email domain); notes
+// are checks worth a look (more sent than shown).
+export function contactImportGaps({receipts = [], tabsOpened = 0, expectedDomain = '', shown = 0} = {}) {
+  const list = (Array.isArray(receipts) ? receipts : []).filter(r => r && Number.isFinite(Number(r.sent)));
+  const domain = String(expectedDomain || '').trim().toLowerCase();
+  const sum = (rows, key) => rows.reduce((n, r) => n + (Number(r[key]) || 0), 0);
+  const elsewhere = list.filter(r => domain && String(r.emailDomain || '').trim().toLowerCase() !== domain);
+  const here = list.filter(r => !elsewhere.includes(r));
+  const problems = [], notes = [];
+  const tabsSent = new Set(list.map(r => r.sourceUrl || '')).size;
+  if (tabsOpened > 0 && tabsSent < tabsOpened) problems.push(`Only ${tabsSent} of ${tabsOpened} LinkedIn tab(s) sent contacts. Look at each LinkedIn tab for a few seconds (the contact bridge imports only while a tab is visible, within 3 minutes of opening), or press Import on it.`);
+  if (!domain && list.length) problems.push(`This application has no email domain saved, so the ${sum(list, 'sent')} contact(s) the bridge sent (domain ${[...new Set(list.map(r => r.emailDomain || 'none'))].join(', ')}) may not belong to it. Save the organisation's email domain, then press Import on the LinkedIn tabs again.`);
+  if (elsewhere.length) {
+    const domains = [...new Set(elsewhere.map(r => r.emailDomain || 'none'))].join(', ');
+    problems.push(`${sum(elsewhere, 'sent')} contact(s) were imported under the email domain ${domains}, not this application's ${domain}. Save ${domain} on this page, then press Import on those LinkedIn tabs again.`);
+  }
+  const received = sum(here, 'total');
+  if (domain && received > Number(shown || 0)) notes.push(`The contact bridge sent ${received} contact(s) for ${domain}, but this application shows ${Number(shown || 0)}. Click Refresh contacts and check the list.`);
+  return {problems, notes, sent: sum(list, 'sent'), received, shown: Number(shown || 0), tabsSent};
+}
+
+// After the drafts: the run's emails are dealt with once at least one queue row is sent and none is still waiting to
+// be drafted or sent (rows sent one at a time, from another tab or from the standalone queue all count).
+export function sendingSettled(items = []) {
+  const rows = Array.isArray(items) ? items : [];
+  const sent = rows.filter(i => i?.status === 'sent').length;
+  const waiting = rows.filter(i => ['new', 'drafted'].includes(i?.status)).length;
+  return {settled: sent > 0 && waiting === 0, sent, waiting};
+}
+
 export function stepLabel(id) { return AUTOMATION_STEPS.find(s => s.id === id)?.label || id; }
 
 // ---- Diagnostics: what happened in the run, kept with it, so a stop or a slow step can be explained and improved.

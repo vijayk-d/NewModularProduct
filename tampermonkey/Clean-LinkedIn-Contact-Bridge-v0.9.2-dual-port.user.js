@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         New Modular Product - Clean LinkedIn Contact Bridge
 // @namespace    local.new-modular-product
-// @version      0.9.1
+// @version      0.9.2
 // @description  Review clean LinkedIn People contacts and import to production (3100), development (3000), or both. Tabs opened by the app's search-tab buttons import automatically when the app's tick box "Import contacts automatically from these tabs" is ticked, and close themselves after a confirmed import when "Close these tabs" is ticked; reads one page only, no scrolling, paging or clicking.
 // @match        https://www.linkedin.com/company/*/people/*
 // @match        https://www.linkedin.com/search/results/people/*
@@ -25,7 +25,7 @@
   const DOMAIN_KEY="nmp.lastSavedEmailDomain";
   // Tabs opened from the app's search-tab buttons, remembered briefly so only those tabs import automatically.
   const PENDING_KEY="pendingAutoTabs",PENDING_TTL_MS=3*60*1000;
-  const VERSION="0.9.1";
+  const VERSION="0.9.2";
   const HOSTNAME=String(window.__nmpTestHostname||location.hostname);
   console.info(`[NMP contact bridge ${VERSION}] running on ${HOSTNAME}${location.pathname}`);
   // A short visible message, so you can see the script is running and what it will do.
@@ -298,8 +298,29 @@
     const close=document.createElement("button");close.type="button";close.textContent="Close";close.addEventListener("click",()=>panel.remove());
     panel.append(p,autoSwitch(),close);document.body.appendChild(panel);
   }
+  // LinkedIn shows the first dozen or so people and loads more as you scroll (company People pages also have a
+  // "Show more results" button). Scroll down and press that button, a load at a time, until no new people appear,
+  // then go back to the top. Bounded: at most MORE_ROUNDS loads and MAX_CONTACTS people. Waiting counts only while the
+  // tab is visible, because LinkedIn may not load a background tab. It only loads this page's results: no other page.
+  const MAX_CONTACTS=150;
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  async function loadMoreProfiles(domain,contacts,onProgress=()=>{}){
+    const rounds=Number(window.__nmpMoreRounds)||8,stepMs=Number(window.__nmpAutoStepMs)||1000,settleSteps=Number(window.__nmpMoreSettleSteps)||4;
+    for(let round=0;round<rounds&&contacts.length<MAX_CONTACTS;round++){
+      const before=contacts.length;
+      try{window.scrollTo(0,document.documentElement.scrollHeight);}catch{}
+      const more=[...document.querySelectorAll("button")].find(b=>!b.disabled&&/^\s*show more results\s*$/i.test(b.textContent||""));
+      if(more)more.click();
+      let waited=0;
+      while(waited<settleSteps){await sleep(stepMs);if(document.visibilityState==="visible")waited++;contacts=extractProfiles(domain);if(contacts.length>before)break;}
+      if(contacts.length<=before)break;
+      await sleep(stepMs);contacts=extractProfiles(domain);onProgress(contacts.length);
+    }
+    try{window.scrollTo(0,0);}catch{}
+    return contacts.slice(0,MAX_CONTACTS);
+  }
   // Waits for the results to finish loading (the contact count stops changing), counting only time the tab is visible,
-  // because LinkedIn may not render a background tab. Reads the page as it is: no scrolling, paging or clicks.
+  // because LinkedIn may not render a background tab. Then loads the rest of the results (loadMoreProfiles).
   async function autoImport(claim){
     const stored=storedImportDomain();
     if(stored)notice(`Contact bridge ${VERSION}: automatic import to ${claim.target.label}. Waiting for this page's results to finish loading (only counted while this tab is visible)…`);
@@ -317,6 +338,8 @@
       last=contacts.length;
     }
     if(!contacts.length){notice("Automatic import found no clean contacts on this page. Use the Import button if there should be some.");return;}
+    if(location.href!==start&&!pageIsSupported())return;
+    contacts=await loadMoreProfiles(stored.domain,contacts,n=>notice(`Contact bridge ${VERSION}: loading more people from this page… ${n} so far.`));
     try{showReview(createTransaction(contacts,stored.domain,location.href),contacts,{autoTarget:claim.target,afterSend:transaction=>closeWhenImported(claim,transaction)});}
     catch(error){notice("Automatic import stopped: "+error.message+" Use the Import button to review them.");}
   }
@@ -330,13 +353,15 @@
     setTimeout(()=>{try{window.opener?.focus();}catch{}window.close();},Number(window.__nmpCloseDelayMs)||2500);
     return true;
   }
-  function beginImport(askDomain=false){
+  async function beginImport(askDomain=false){
     if(importing)return;
     const main=document.getElementById(BUTTON_ID);if(main)main.disabled=true;
     try{
       if(!pageIsSupported())throw new Error("Open a LinkedIn company People page or people search results.");
       const emailDomain=requestImportDomain(askDomain===true);if(emailDomain===null)return;
-      const contacts=extractProfiles(emailDomain);validateContacts(contacts);
+      const label=main?.textContent;if(main)main.textContent="Loading more people…";
+      let contacts;try{contacts=await loadMoreProfiles(emailDomain,extractProfiles(emailDomain),n=>{if(main)main.textContent=`Loading more people… ${n}`;});}finally{if(main&&label)main.textContent=label;}
+      validateContacts(contacts);
       showReview(createTransaction(contacts,emailDomain,location.href),contacts);
     }catch(error){window.alert(error.message);}
     finally{if(main)main.disabled=false;}

@@ -311,6 +311,8 @@ function startOutreachQueue() {
     section.querySelectorAll('.outreach-queue-checkbox,.queue-select-all').forEach(b=>{if(value){if(b.dataset.sendPreviousDisabled===undefined)b.dataset.sendPreviousDisabled=String(b.disabled);b.disabled=true;}else if(b.dataset.sendPreviousDisabled!==undefined){b.disabled=b.dataset.sendPreviousDisabled==='true';delete b.dataset.sendPreviousDisabled;}});
     section.querySelectorAll('.queue-rich-message-editor').forEach(e=>{if(value){if(e.dataset.sendPreviousEditable===undefined)e.dataset.sendPreviousEditable=e.contentEditable;e.contentEditable='false';}else if(e.dataset.sendPreviousEditable!==undefined){e.contentEditable=e.dataset.sendPreviousEditable;delete e.dataset.sendPreviousEditable;}e.closest('details')?.querySelectorAll('button').forEach(b=>{if(value){if(b.dataset.sendPreviousDisabled===undefined)b.dataset.sendPreviousDisabled=String(b.disabled);b.disabled=true;}else if(b.dataset.sendPreviousDisabled!==undefined){b.disabled=b.dataset.sendPreviousDisabled==='true';delete b.dataset.sendPreviousDisabled;}});});
   }
+  // Tells the page (for example a finished automation run) that emails were sent, with counts only.
+  const announceSent=detail=>{try{document.dispatchEvent(new CustomEvent('nmp-emails-sent',{detail}));}catch{}};
   async function saveForSend(id){try{return await saveQueuedMessageBeforeDraft(id);}finally{setSendInteractionLocked(true);}}
   async function sendOne(item){
     if(!sendConfiguration?.oneClickSendingEnabled)return sendOneLegacy(item);
@@ -320,7 +322,7 @@ function startOutreachQueue() {
       await refreshSendFeature();if(!sendConfiguration?.sendingEnabled)throw new Error(sendStatus.textContent);
       if(!clickedAccount||String(clickedAccount).toLowerCase()!==String(sendConfiguration.configuredMailbox).toLowerCase())throw new Error('Sending account changed. Review it before another Send click.');
       const r=await executeOneClickSend({item:clickedItem,account:clickedAccount,userInitiated:true,api:request,save:saveForSend,loadItems:async()=>(await request(queueListUrl)).items,onStage:stage=>status.textContent=stage==='preparing'?'Preparing the reviewed email for sending.':'Sending the reviewed email. Do not repeat the action.'});
-      sent=true;receipt=`Sent messageId: ${r.messageId}`;await refresh();await refreshHistory();status.textContent=receipt;
+      sent=true;receipt=`Sent messageId: ${r.messageId}`;announceSent({sent:1,source:'row'});await refresh();await refreshHistory();status.textContent=receipt;
     }catch(e){status.textContent=e.data?.sent&&e.data.messageId?`Gmail confirmed sending ${e.data.messageId}. History persistence uncertain; do not retry.`:sent?receipt+' Refresh failed; do not resend.':e.message;try{await refresh();}catch{}}
     finally{directBusy=false;queueProgress(false);setSendInteractionLocked(false);controls.forEach(b=>b.disabled=false);await refreshSendFeature();section.querySelectorAll('[data-direct-queue-id]').forEach(b=>b.disabled=!liveDraftConfig?.draftCreationEnabled||!liveDraftConfig?.configurationReady);syncBulkControls();}
   }
@@ -338,7 +340,7 @@ function startOutreachQueue() {
       status.textContent='Sending the confirmed email. Do not repeat the action.';
       const r=await request('/api/outreach-queue/send-commit',{ticket:p.ticket,confirmed:true,repeatApproved:p.mode==='repeat'});
       if(r.sent!==true||!r.messageId)throw new Error('No confirmed send receipt. Check Gmail before retrying.');
-      sent=true;receipt=`Sent messageId: ${r.messageId}`;await refresh();await refreshHistory();status.textContent=receipt;
+      sent=true;receipt=`Sent messageId: ${r.messageId}`;announceSent({sent:1,source:'row'});await refresh();await refreshHistory();status.textContent=receipt;
     }catch(e){status.textContent=e.data?.sent&&e.data.messageId?`Gmail confirmed sending ${e.data.messageId}. History persistence uncertain; do not retry.`:sent?receipt+' Refresh failed; do not resend.':e.message;try{await refresh();}catch{}}
     finally{directBusy=false;queueProgress(false);controls.forEach(b=>b.disabled=false);await refreshSendFeature();section.querySelectorAll('[data-direct-queue-id]').forEach(b=>b.disabled=!liveDraftConfig?.draftCreationEnabled||!liveDraftConfig?.configurationReady);syncBulkControls();}
   }
@@ -349,7 +351,7 @@ function startOutreachQueue() {
   // A batch approved earlier may still be sending in the background: show its progress and let Stop reach it.
   (async()=>{let watching=false;try{let {run}=await request('/api/outreach-queue/send-run');if(run?.state!=='running'||directBusy)return;watching=true;directBusy=true;queueProgress(true);stopBulk=false;stopBulkButton.hidden=false;stopBulkButton.disabled=false;let stopSent=false;
     while(run?.state==='running'&&!leaving){status.textContent=`Sending in the background: ${run.done} of ${run.total} done${run.currentEmail?', now '+run.currentEmail:''}. You can use other pages meanwhile.`;if(stopBulk&&!stopSent){stopSent=true;({run}=await request('/api/outreach-queue/send-run/stop',{}));}await new Promise(r=>setTimeout(r,1000));({run}=await request('/api/outreach-queue/send-run'));}
-    if(run&&!leaving){renderBulkResults(run.results);status.textContent=`Background run ${run.state}: ${run.sent} sent of ${run.total}. See Batch results.`;}
+    if(run&&!leaving){renderBulkResults(run.results);status.textContent=`Background run ${run.state}: ${run.sent} sent of ${run.total}. See Batch results.`;if(run.state!=='running')announceSent({sent:Number(run.sent)||0,notSent:Math.max(0,(Number(run.total)||0)-(Number(run.sent)||0)),source:'background'});}
   }catch{/* the queue stays usable */}finally{if(watching){directBusy=false;queueProgress(false);stopBulkButton.hidden=true;try{await refresh();await refreshHistory();}catch{}}}})();
   // outreach-bulk-controls-v1
   const selectionNote=document.createElement('span');selectionNote.className='outreach-selection-count';selectionNote.setAttribute('role','status');selectionNote.setAttribute('aria-live','polite');
@@ -409,8 +411,8 @@ function startOutreachQueue() {
       const sent=batch.results.filter(r=>['sent','sent_attention'].includes(r.kind)),uncertain=batch.results.filter(r=>r.kind==='uncertain').length;
       const completed=new Set(sent.map(r=>r.id));tbody.querySelectorAll('.outreach-queue-checkbox').forEach(b=>{if(completed.has(b.value))b.checked=false;});for(const id of completed)selected.delete(id);
       const message=`Batch finished: ${sent.length} confirmed sent · ${uncertain} uncertain · ${batch.results.length-sent.length-uncertain} skipped/not sent. See Batch results.`;
-      // Tells the page (for example a finished automation run) that this Send batch is over, with its counts only.
-      try{document.dispatchEvent(new CustomEvent('nmp-emails-sent',{detail:{sent:sent.length,uncertain,notSent:batch.results.length-sent.length-uncertain}}));}catch{}
+      // This Send batch is over: a finished automation run ends here.
+      announceSent({sent:sent.length,uncertain,notSent:batch.results.length-sent.length-uncertain,source:'batch'});
       try{await refresh();await refreshHistory();}catch{status.textContent=message+' Refresh failed; do not resend completed rows.';return;}
       status.textContent=message;
     }catch(e){status.textContent=e.message;}

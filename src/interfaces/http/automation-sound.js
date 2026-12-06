@@ -33,8 +33,10 @@ export function completionCue(before, after) {
 }
 
 // After you send the drafts: the counts from the Send batch, spoken in full.
-export function sentCue({sent = 0, uncertain = 0, notSent = 0} = {}) {
+export function sentCue({sent = 0, uncertain = 0, notSent = 0, scheduled = 0} = {}) {
   const n = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+  // Scheduling hands the emails to Gmail's scheduler: that is the sending decision, so the run ends there too.
+  if (scheduled && !sent) return {kind: 'sent', text: `Scheduling finished. ${n(scheduled, 'email')} scheduled${uncertain ? `, ${uncertain} uncertain` : ''}. Automation complete.`};
   const parts = [sent ? `${n(sent, 'email')} sent` : 'No emails were confirmed sent'];
   if (uncertain) parts.push(`${uncertain} uncertain`);
   if (notSent) parts.push(`${notSent} not sent`);
