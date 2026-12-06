@@ -95,7 +95,9 @@ export function attachOutreachSchedule({section,getItems,getIds,api,save,refresh
   renderResults(result.results);
   const pending=new Set(result.results.filter(r=>['awaiting_cloud','publication_unconfirmed','uncertain'].includes(r.kind)).map(r=>r.id));for(const box of section.querySelectorAll('.outreach-queue-checkbox'))if(pending.has(box.value))box.checked=false;
   try{await refresh();await loadJobs(false);}catch{status.textContent='Batch result retained above. Refresh failed; do not repeat accepted or uncertain items.';return;}
-  const uploaded=result.results.filter(r=>r.kind==='awaiting_cloud').length;const left=(result.deferred||[]).length;status.textContent=(result.confirmed?'Batch finished: '+uploaded+' uploaded, awaiting cloud acknowledgement. Check every Batch result; no automatic retry was performed.':'Schedule review cancelled; no new schedule submitted.')+(left?' '+left+' more selected '+(left===1?'row stays':'rows stay')+' ticked for the next batch.':'');
+  const uploaded=result.results.filter(r=>r.kind==='awaiting_cloud').length;const left=(result.deferred||[]).length;
+  // Every selected row scheduled: a finished automation run ends here (counts only).
+  if(result.confirmed&&uploaded&&!left){try{doc.dispatchEvent(new CustomEvent('nmp-emails-sent',{detail:{scheduled:uploaded,uncertain:result.results.length-uploaded,source:'schedule'}}));}catch{}}status.textContent=(result.confirmed?'Batch finished: '+uploaded+' uploaded, awaiting cloud acknowledgement. Check every Batch result; no automatic retry was performed.':'Schedule review cancelled; no new schedule submitted.')+(left?' '+left+' more selected '+(left===1?'row stays':'rows stay')+' ticked for the next batch.':'');
  }));
  check.addEventListener('click',()=>withLock(async()=>{await loadJobs(true);await refresh();status.textContent='Scheduled statuses refreshed. Cancellation remains available on the scheduling management page.';}));
  api('/api/outreach-scheduling/status').then(r=>{ready=r.enabled===true;sync();if(ready)return loadJobs(false);}).catch(e=>{ready=false;button.title=e.message;sync();});

@@ -1,7 +1,7 @@
 // Automate: one advert from the form to Gmail drafts, using the page's own controls, and a pause before sending.
 // It never sends, never retries an external step, and stops (keeping what is done) whenever something needs you.
 // The run is remembered in this browser so it carries on across the page loads that Generate and Polish cause.
-import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
+import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, sendingSettled, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
 import {completionCue, sentCue, createSoundCues, readSoundChoice, saveSoundChoice, SOUND_CHOICES} from './automation-sound.js';
 
 export const RUN_KEY = 'jobapp.automation.run';
@@ -412,14 +412,30 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
   }
 
   // Once you have sent the drafts of a finished run, announce the result and end the automation.
+  // A Send batch, a finished background send or a confirmed schedule ends it at once. One email sent from its own
+  // row, or emails sent from another tab, end it once no queue row of the application is still waiting.
   function attachSentAnnouncement() {
     if (doc.__automationSentListener) return; doc.__automationSentListener = true;
+    const finishedHere = () => { const run = read(); return run && run.status === 'finished' && !(run.reviewId && reviewId() && run.reviewId !== reviewId()) ? run : null; };
+    const end = detail => { try { cues.play(sentCue(detail)); } catch {} write(null); };
+    let checking = false;
+    async function checkQueue() {
+      const run = finishedHere(), id = run && (run.reviewId || reviewId());
+      if (!id || checking) return;
+      checking = true;
+      try { const {items} = await api('/api/outreach-queue?reviewId=' + encodeURIComponent(id)); const s = sendingSettled(items); if (s.settled && finishedHere()) end({sent: s.sent}); }
+      catch { /* a local read only; the run simply stays finished */ }
+      finally { checking = false; }
+    }
     doc.addEventListener('nmp-emails-sent', event => {
-      const run = read();
-      if (!run || run.status !== 'finished' || (run.reviewId && reviewId() && run.reviewId !== reviewId())) return;
-      try { cues.play(sentCue(event.detail || {})); } catch {}
-      write(null);
+      if (!finishedHere()) return;
+      const detail = event.detail || {};
+      if (detail.source === 'row') { checkQueue(); return; }
+      end(detail);
     });
+    doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'visible') checkQueue(); });
+    doc.defaultView?.addEventListener?.('focus', () => { checkQueue(); });
+    return checkQueue;
   }
 
   return {attachStart, attachSentAnnouncement, render, go, read, write, steps};

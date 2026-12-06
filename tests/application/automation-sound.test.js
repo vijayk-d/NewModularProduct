@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {completionCue, sentCue, createSoundCues, readSoundChoice, saveSoundChoice, SOUND_KEY} from '../../src/interfaces/http/automation-sound.js';
 import {createAutomation, RUN_KEY} from '../../src/interfaces/http/application-automation.js';
-import {startRun, completeStep, stopRun} from '../../src/domain/workflow/automation-run.js';
+import {startRun, completeStep, stopRun, sendingSettled} from '../../src/domain/workflow/automation-run.js';
 
 const memory = () => { const m = new Map(); return {getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k)}; };
 const running = (step = 'contacts', done = []) => ({...startRun({maxUsd: 0.1, now: 1}), step, done});
@@ -93,4 +93,44 @@ test('sending the drafts of a finished run announces the result and ends the aut
   assert.equal(played.filter(Boolean)[0].kind, 'sent');
   assert.equal(automation.read(), null, 'the automation has ended');
   assert.equal(storage.getItem(RUN_KEY), null);
+});
+
+test('scheduling every selected email is announced as the end of the automation', () => {
+  assert.equal(sentCue({scheduled: 3, source: 'schedule'}).text, 'Scheduling finished. 3 emails scheduled. Automation complete.');
+  assert.equal(sentCue({scheduled: 1, uncertain: 1}).text, 'Scheduling finished. 1 email scheduled, 1 uncertain. Automation complete.');
+});
+
+test('the run is settled once a row is sent and none is still waiting to be drafted or sent', () => {
+  assert.deepEqual(sendingSettled([{status: 'sent'}, {status: 'sent'}]), {settled: true, sent: 2, waiting: 0});
+  assert.equal(sendingSettled([{status: 'sent'}, {status: 'drafted'}]).settled, false);
+  assert.equal(sendingSettled([{status: 'drafted'}]).settled, false);
+  assert.equal(sendingSettled([{status: 'sent'}, {status: 'draft_failed'}]).settled, true, 'a failed row is not waiting for you');
+  assert.equal(sendingSettled(null).settled, false);
+});
+
+test('one email sent from its row, or emails sent elsewhere, end a finished run only when nothing is left to send', async () => {
+  class El { constructor() { this.style = {}; this.dataset = {}; } setAttribute() {} addEventListener() {} append() {} replaceChildren() {} remove() {} }
+  const storage = memory(), played = [], listeners = {}, winListeners = {}, urls = [];
+  let queue = [{status: 'sent'}, {status: 'drafted'}];
+  const doc = {body: new El(), createElement: () => new El(), createTextNode: t => t, getElementById: () => null, querySelector: s => (s === 'input[name="reviewId"]' ? {value: 'r1'} : null), querySelectorAll: () => [], visibilityState: 'visible',
+    addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); }, defaultView: {localStorage: storage, location: {pathname: '/'}, navigator: {}, addEventListener: (type, fn) => { (winListeners[type] ||= []).push(fn); }}};
+  const fetchImpl = async url => { urls.push(url); return {ok: true, json: async () => ({ok: true, items: queue})}; };
+  const settle = () => new Promise(r => setTimeout(r, 0));
+  const automation = createAutomation(doc, {now: () => 2, fetchImpl, sound: {play: cue => played.push(cue)}});
+  automation.attachSentAnnouncement();
+  automation.write({...running('review'), status: 'finished', reviewId: 'r1'});
+  played.length = 0;
+  (listeners['nmp-emails-sent'] || []).forEach(fn => fn({detail: {sent: 1, source: 'row'}}));
+  await settle(); await settle();
+  assert.equal(urls[0], '/api/outreach-queue?reviewId=r1');
+  assert.ok(automation.read(), 'a draft is still waiting, so the run stays');
+  queue = [{status: 'sent'}, {status: 'sent'}];
+  (winListeners.focus || []).forEach(fn => fn());
+  await settle(); await settle();
+  assert.equal(automation.read(), null, 'everything sent (here, in another tab or on the standalone queue): the run ends');
+  assert.equal(played.filter(Boolean).at(-1).text, 'Sending finished. 2 emails sent. Automation complete.');
+  urls.length = 0;
+  (listeners.visibilitychange || []).forEach(fn => fn());
+  await settle();
+  assert.equal(urls.length, 0, 'no run, no queue read');
 });
