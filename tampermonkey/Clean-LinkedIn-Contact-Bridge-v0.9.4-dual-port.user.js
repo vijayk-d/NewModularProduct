@@ -300,9 +300,9 @@
   }
   // LinkedIn shows the first dozen or so people and loads more as you scroll (company People pages also have a
   // "Show more results" button). Scroll down and press that button, a load at a time, until no new people appear,
-  // then go back to the top. Bounded: at most 3 loads and 40 people a tab (v0.9.3 allowed 8 and 150, so four tabs could send
+  // then go back to the top. Bounded: at most 3 loads and 15 people a tab (v0.9.3 allowed 8 and 150, so four tabs could send
   // 250+ contacts and slow the import and the application page). It only loads this page's results: no other page.
-  const MAX_CONTACTS=()=>Number(window.__nmpMaxContacts)||40;
+  const MAX_CONTACTS=()=>Number(window.__nmpMaxContacts)||15;
   const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   async function loadMoreProfiles(domain,contacts,onProgress=()=>{}){
     const rounds=Number(window.__nmpMoreRounds)||3,stepMs=Number(window.__nmpAutoStepMs)||1000,settleSteps=Number(window.__nmpMoreSettleSteps)||4;
