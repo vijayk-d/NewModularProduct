@@ -106,6 +106,7 @@ function normalizeRefinementRequest({
   instructions = '',
   letterLengthMode = 'standard',
   maxWords = 500,
+  allowOverLength = false,
   includeEarlyWeeks = false,
   candidateCertifications = [],
   priorityKeywords = []
@@ -147,6 +148,7 @@ function normalizeRefinementRequest({
     instructions: normalizeString(instructions),
     letterLengthMode:normalizeLengthMode(letterLengthMode),
     maxWords: normalizeMaxWords(maxWords,letterLengthMode),
+    ...(allowOverLength === true ? {allowOverLength: true} : {}),
     ...(includeEarlyWeeks === true ? {includeEarlyWeeks: true} : {}),
     ...(normalizeCertifications(candidateCertifications).length ? {candidateCertifications: normalizeCertifications(candidateCertifications)} : {}),
     ...(normalizePriorityKeywords(priorityKeywords).length ? {priorityKeywords: normalizePriorityKeywords(priorityKeywords)} : {})

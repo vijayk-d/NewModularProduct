@@ -432,6 +432,7 @@ export function createLocalServer({
       currentHighlightPhrases: stored.currentHighlightPhrases || [],
       letterTone: stored.letterTone || 'professional',
       letterLengthMode:stored.letterLengthMode||'standard',
+      allowOverLength:stored.allowOverLength===true,
       currentLetterLengthMode:stored.currentLetterLengthMode||'standard',
       rejectedRefinementProposal:stored.rejectedRefinementProposal||null,
       qualityMaximumWords:coverLetterRefinementMaxWords,
@@ -1403,6 +1404,9 @@ export function createLocalServer({
       let polishingModel = review.polishingModel || DEFAULT_POLISHING_MODEL;
       let refinementLastAttempt = null;
       let letterLengthMode=review.letterLengthMode||'standard';
+      // "Allow over the word limit", ticked before polishing: an over-length reply becomes a normal proposal with a warning
+      // instead of a refusal. The provider call is the same; nothing is retried or cut. Applying it records the override.
+      let allowOverLength=review.allowOverLength===true;
       let rejectedRefinementProposal=review.rejectedRefinementProposal||null;let polishSucceeded=false;
 
       const polishActivity = activityLog.start({kind: 'polish', reviewId});
@@ -1417,6 +1421,7 @@ export function createLocalServer({
 
       try {
       letterLengthMode=normalizeLengthMode(formBody.values.get('letterLengthMode')||letterLengthMode);
+      allowOverLength=formBody.values.get('allowOverLength')==='true';
       letterTone = normalizeLetterTone(formBody.values.get('letterTone') || letterTone);
       review.letterTone = letterTone;
       polishingModel = normalizePolishingModel(formBody.values.get('polishingModel') || polishingModel);
@@ -1460,7 +1465,8 @@ export function createLocalServer({
           : [],
         instructions: personalInstructions,
         letterLengthMode,
-        maxWords: coverLetterRefinementMaxWords
+        maxWords: coverLetterRefinementMaxWords,
+        ...(allowOverLength?{allowOverLength:true}:{})
       });
       if (refinementProposal.error) {
         const error = new Error(refinementProposal.error);
@@ -1474,8 +1480,9 @@ export function createLocalServer({
       try{writingState=resolveWritingInput(writingState.references);requireWritingReferenceCostApproval(writingState,reviewStore.get(reviewId),formBody.values);}catch(error){error.message='Writing example or application context changed while polishing. The provider request completed, but this proposal was not accepted. Refresh references and review before a new request; no automatic retry.';throw error;}
       if(writingState.references.length)refinementProposal={...refinementProposal,writingReferenceSnapshot:writingReferenceAudit(writingState)};
       if(scenarioState.references.length)refinementProposal={...refinementProposal,scenarioEvidenceSnapshot:scenarioState};
-      const quality=assertLetterLength(refinementProposal.proposedDraft,{mode:letterLengthMode,maxWords:coverLetterRefinementMaxWords,advertUrl:review.formData.jobAdvertLink});
-      refinementProposal={...refinementProposal,letterLengthMode,quality,qualityAdvertUrl:review.formData.jobAdvertLink};if(refinementProposal.polishParameters)refinementProposal={...refinementProposal,polishParameters:{...refinementProposal.polishParameters,words:quality.wordCount,narrativeParagraphs:quality.narrativeParagraphs,targetWords:quality.targetMinimum+'–'+quality.maximumWords}};
+      let quality;try{quality=assertLetterLength(refinementProposal.proposedDraft,{mode:letterLengthMode,maxWords:coverLetterRefinementMaxWords,advertUrl:review.formData.jobAdvertLink});}
+      catch(lengthError){if(lengthError.code!=='REFINEMENT_LENGTH_EXCEEDED'||!allowOverLength||!lengthError.quality)throw lengthError;quality=lengthError.quality;}
+      refinementProposal={...refinementProposal,letterLengthMode,quality,qualityAdvertUrl:review.formData.jobAdvertLink,...(quality.withinLimit?{}:{allowOverLength:true,warnings:[...(refinementProposal.warnings||[]),`This proposal has ${quality.wordCount} words, over the ${quality.mode} limit of ${quality.maximumWords}. You allowed this before polishing: check the length before you apply it.`]})};if(refinementProposal.polishParameters)refinementProposal={...refinementProposal,polishParameters:{...refinementProposal.polishParameters,words:quality.wordCount,narrativeParagraphs:quality.narrativeParagraphs,targetWords:quality.targetMinimum+'–'+quality.maximumWords}};
       rejectedRefinementProposal=null;polishSucceeded=true;
       } catch (error) {
         if (isContactStoreLoadError(error)) throw error;
@@ -1511,6 +1518,7 @@ export function createLocalServer({
         letterTone,
         polishingModel,
         letterLengthMode,
+        allowOverLength,
         rejectedRefinementProposal,
         refinementLastAttempt,
         refinementProposal
@@ -1632,7 +1640,7 @@ export function createLocalServer({
 
       let acceptance;
       // "Use it anyway": a deliberate override of the length limit only; every other check still applies. Recorded in history.
-      let lengthOverride=null;const overrideRequested=formBody.values.get('acceptOverLength')==='true';
+      let lengthOverride=null;const overrideRequested=formBody.values.get('acceptOverLength')==='true'||review.refinementProposal?.allowOverLength===true;
 
       try {
         try{assertLetterLength(proposedDraftPlainText,{mode:review.refinementProposal.letterLengthMode||'standard',maxWords:coverLetterRefinementMaxWords,advertUrl:review.formData.jobAdvertLink});}
