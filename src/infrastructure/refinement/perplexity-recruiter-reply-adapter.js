@@ -12,6 +12,7 @@ export const REPLY_INSTRUCTIONS = [
   'purpose "Thank you after an interview": thank them for their time, mention one specific point from ownerNote when given (who they met, what was discussed), restate interest in the role briefly, and add at most one relevant evidence point; 80 to 140 words; no pressure and no questions about the decision.',
   'purpose "Follow up after an interview (no decision yet)": a short, courteous check on timing after the interview, using any date or name only as given in ownerNote, reaffirming interest and asking about next steps; 70 to 120 words; never imply they are late or that the candidate has other offers unless ownerNote says so.',
   'purpose "Follow up on my application (no reply yet)": politely check that the application reached them, restate one relevant evidence point, and offer to send anything else that helps; 70 to 130 words; never imply they ignored the candidate.',
+  'purpose "Let them know I have now applied online": thank them, confirm the candidate has now submitted the online application for the role (without inventing a date or reference), say the candidate looks forward to hearing from the recruitment team soon, and say that in the meantime they are welcome to contact the candidate by phone or email with any questions; at most one short evidence point; 50 to 100 words.',
   'purpose "Ask for feedback after a rejection": thank them, accept the decision graciously, ask briefly whether they could share any feedback, and ask to be considered for similar roles; 60 to 110 words; do not argue or re-pitch.',
   'purpose "Keep in touch for future roles": thank them, say the candidate would welcome hearing about similar delivery roles, and add at most one evidence point; 60 to 110 words.',
   'For every purpose other than a reply, applicationStatus is normally not part of the email and topics is normally empty.',
@@ -23,7 +24,7 @@ export const REPLY_INSTRUCTIONS = [
   'ownerNote is the candidate’s own message: when given, keep its meaning and every fact in it and build the reply around it, tidying only the wording.',
   'Add at most two short points of relevant experience, using only facts in the evidence. Never add employers, job titles, clients, sectors, tools, qualifications, figures or outcomes that are not in the evidence, and keep any figure exactly as written.',
   'Answer a direct question in their message only if the evidence or ownerNote answers it; otherwise say the candidate will confirm.',
-  'Greet them by recipientName when given, otherwise with "Hello,". End with "Kind regards," and candidateName on the next line.',
+  'Greeting: recipientName is normally their first name; open with "Hello " and that first name and a comma (for example "Hello Jane,"). If recipientName is a full name, use only its first name. If it is a title with a surname (for example "Ms Smith"), open with "Dear Ms Smith,". If it is empty, a team or a mailbox, open with "Hello,". Never greet anyone by their surname alone. End with "Kind regards," and candidateName on the next line.',
   'Put any caution for the candidate (for example a question you could not answer from the evidence) in notes, otherwise leave notes empty.'
 ].join(' ');
 

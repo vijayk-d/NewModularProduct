@@ -9,7 +9,7 @@ const reviews = new Map([['r1', {formData: {jobTitle: 'Delivery Manager', organi
 const writer = () => { const calls = []; return {calls, available: true, buildRequest: buildReplyApiRequest, async write(request, model) { calls.push(request); return {reply: 'Hello Sam,\n\nThank you for your time on Tuesday.\n\nKind regards,\nTest Candidate', notes: '', model}; }}; };
 
 test('follow-ups need no message from them and leave the online application out unless chosen', () => {
-  assert.deepEqual(Object.keys(REPLY_PURPOSES), ['reply', 'interview-thanks', 'interview-follow-up', 'application-follow-up', 'feedback-request', 'keep-in-touch']);
+  assert.deepEqual(Object.keys(REPLY_PURPOSES), ['reply', 'interview-thanks', 'interview-follow-up', 'application-follow-up', 'applied-now', 'feedback-request', 'keep-in-touch']);
   const v = validateReplyRequest({purpose: 'interview-thanks', ownerNote: 'Met Sam on Tuesday.'});
   assert.deepEqual([v.purpose, v.theirMessage, v.applicationStatus], ['interview-thanks', '', 'none']);
   assert.throws(() => validateReplyRequest({purpose: 'reply', applicationStatus: 'applied'}), /required/, 'a reply still needs their message');
@@ -31,4 +31,13 @@ test('the purpose reaches the writer with rules for each follow-up, and a follow
   for (const label of Object.values(REPLY_PURPOSES)) assert.ok(REPLY_INSTRUCTIONS.includes('purpose "' + label + '"'), label);
   assert.match(REPLY_INSTRUCTIONS, /never imply they ignored the candidate/);
   assert.notEqual((await s.estimate('r1', {...body, purpose: 'interview-thanks'})).costProof, e.costProof, 'a different purpose needs a new estimate');
+});
+
+test('"I have now applied online" is a follow-up purpose whose instructions ask for no invented date and invite questions by phone or email', async () => {
+  const {REPLY_INSTRUCTIONS} = await import('../../src/infrastructure/refinement/perplexity-recruiter-reply-adapter.js');
+  const v = validateReplyRequest({purpose: 'applied-now'});
+  assert.equal(v.applicationStatus, 'none');
+  assert.equal(v.theirMessage, '');
+  assert.match(REPLY_INSTRUCTIONS, /purpose "Let them know I have now applied online": .*without inventing a date or reference.*hearing from the recruitment team soon.*by phone or email/);
+  assert.match(REPLY_INSTRUCTIONS, /Never greet anyone by their surname alone/);
 });

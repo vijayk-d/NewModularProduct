@@ -69,6 +69,7 @@ test('finding their reply looks in the sent threads and at the contacts of this 
   assert.deepEqual([o.gmailReadAvailable, o.sentCount, o.contactCount], [true, 2, 3]);
   const f = await s.findReplies('r1');
   assert.equal(f.replies[0].text, 'Please apply online.');
+  assert.equal(f.replies[0].greetingName, 'Andrew');
   assert.deepEqual(reads, [{threads: [{threadId: 'thread123', sentMessageId: 'm1'}, {threadId: '', sentMessageId: 'm0'}], fromAddresses: ['andrew@client.test', 'sam@agency.test', 'old@agency.test'], after: '2026/11/17', expectedAddress: 'me@example.test'}]);
   assert.deepEqual(f.searched, {sentEmails: 2, contacts: 3, enteredAddresses: 0});
   const noScope = createRecruiterReplyService({reviews, sentEmails: () => sent, mailbox: 'me@example.test', replyReader: async () => ({ok: false, code: 'SCOPE_MISSING', error: 'x'})});
