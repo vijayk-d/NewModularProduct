@@ -285,12 +285,12 @@ ${renderField('stakeholderSource', 'Stakeholder source or recruiter page', value
 ${renderField('recruiterName', 'Recipient name (optional; never a URL)', values.recruiterName)}
 ${renderField('professionalValues', 'My professional values (optional, review before using)', values.professionalValues, {textarea:true,placeholder:'Your own approved values; leave blank rather than invent claims'})}
 ${renderField('jobReference', 'Vacancy reference', values.jobReference)}
-<div id="preferred-role-fallback">${renderField('preferredRoleCodes', 'Preferred CV role codes', values.preferredRoleCodes, { placeholder: 'SM, ADL' })}</div>
-<fieldset id="preferred-role-choices" class="preferred-role-choices" hidden><legend>Preferred CV role codes</legend><label>Filter role codes<input type="search" id="preferred-role-search" autocomplete="off"></label><div id="preferred-role-list" class="preferred-role-list"></div></fieldset>
+<input type="hidden" id="preferredRoleCodes" name="preferredRoleCodes" value="${escapeHtml(values.preferredRoleCodes)}">
+<fieldset id="preferred-role-choices" class="preferred-role-choices" hidden><legend>Preferred CV role codes</legend><p id="preferred-role-unknown" role="status" hidden></p><label>Filter role codes<input type="search" id="preferred-role-search" autocomplete="off"></label><div id="preferred-role-list" class="preferred-role-list"></div></fieldset>
 ${renderField('jobDescriptionText', 'Job description', values.jobDescriptionText, { required: true, textarea: true })}
 ${renderAchievementPreparation(values)}
 <details data-legacy-highlights hidden><summary>Legacy manual highlights — not CV-verified</summary>${renderField('cvHighlights', 'CV highlights', values.cvHighlights, { placeholder: 'Legacy input retained for compatibility', textarea: true })}</details>
-      <label><input id="import-job-posters" type="checkbox" name="importJobPosters" value="true"> Import/link explicit job poster(s) as unverified contacts when generating. No email inferred.</label>
+      <label><input id="import-job-posters" type="checkbox" name="importJobPosters" value="true"${formData.importJobPosters === false ? '' : ' checked'}> Import/link explicit job poster(s) as unverified contacts when generating. No email inferred.</label>
       <div class="form-actions">
         <button type="submit">Generate application</button>
         
