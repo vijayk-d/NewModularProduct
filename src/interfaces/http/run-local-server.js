@@ -155,7 +155,15 @@ const outreachRepository = createOutreachRepository({
   filePath: deployment.outreach
 });
 
-const achievementEvidenceService=createAchievementEvidenceService({inventoryRepository:cvInventoryRepository,documentExtractor:createCvDocumentAdapter({cvFolder:process.env.CV_FOLDER})});
+// CV ranking reads each CV's indexed full text when the index matches the current file; otherwise its tags.
+async function inventoryWithIndexedText() {
+  const inventory = await cvInventoryRepository.load();
+  if (!cvLibraryInstance) return inventory;
+  let texts = {};
+  try { texts = (await cvLibraryInstance.indexedTexts()).texts; } catch { texts = {}; }
+  return attachIndexedText(inventory, texts);
+}
+const achievementEvidenceService=createAchievementEvidenceService({inventoryRepository:cvInventoryRepository,rankingInventoryRepository:{load:inventoryWithIndexedText},documentExtractor:createCvDocumentAdapter({cvFolder:process.env.CV_FOLDER})});
 const cvEvidenceLoader = createSelectedCvEvidenceLoader({
   inventoryRepository: cvInventoryRepository,
   linkedinRelativePath: String(process.env.CANDIDATE_LINKEDIN_PDF || '').trim(),
@@ -311,13 +319,7 @@ const server = createLocalServer({
       },
       templateId: DEFAULT_TEMPLATE_ID,
       templateRepository,
-      // Ranking reads each CV's indexed full text when the index matches the current file; otherwise its tags.
-      cvInventoryRepository: cvLibraryInstance ? {load: async () => {
-        const inventory = await cvInventoryRepository.load();
-        let texts = {};
-        try { texts = (await cvLibraryInstance.indexedTexts()).texts; } catch { texts = {}; }
-        return attachIndexedText(inventory, texts);
-      }} : cvInventoryRepository
+      cvInventoryRepository: {load: inventoryWithIndexedText}
     }).then(withoutCvText).then((prepared) => {
       if (localDiagnosticsEnabled) {
         process.stdout.write(

@@ -83,8 +83,8 @@ test('prepares a complete in-memory application from JD to selected CV and cover
   assert.equal(result.recommendation.alternativeCv.role_code, 'PM');
 
   assert.equal(
-    result.recommendation.ats.components.priorityRecency,
-    10
+    result.recommendation.ats.components.titleMatch,
+    30
   );
 
   assert.match(result.coverLetter.plainText, /Dear James,/);
