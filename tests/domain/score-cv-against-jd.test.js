@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { parseJobDescription } from '../../src/domain/job-description/parse-job-description.js';
 import { scoreCvAgainstJd } from '../../src/domain/cv/score-cv-against-jd.js';
 
-test('scores keyword and priority alignment', () => {
+test('scores keyword and job-title alignment without a priority bonus', () => {
   const jd = parseJobDescription(
-    'Agile Delivery Lead with SAFe enterprise transformation'
+    'Agile Delivery Lead with SAFe enterprise transformation',
+    { role: 'Agile Delivery Lead' }
   );
 
   const result = scoreCvAgainstJd(jd, {
@@ -16,7 +17,8 @@ test('scores keyword and priority alignment', () => {
   });
 
   assert.ok(result.score >= 40);
-  assert.equal(result.components.priorityRecency, 10);
+  assert.equal(result.components.titleMatch, 30);
+  assert.equal(result.components.priorityRecency, undefined);
 });
 
 test('scores actual CV text when it is available', () => {

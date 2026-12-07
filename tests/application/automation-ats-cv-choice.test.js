@@ -53,3 +53,16 @@ test('POST /api/preparation/cv-ranking returns the ranking and rejects unknown f
   assert.equal((await post('/api/preparation/cv-ranking', {jobDescriptionText: advert, extra: 1})).status, 400);
   assert.equal((await post('/api/preparation/options', {})).status, 405);
 });
+
+test('the CV ranking reads indexed CV text when available and ranks ticked role codes first', async () => {
+  const withText = structuredClone(inventory);
+  withText.cvs[0].text = 'Scrum master for agile squads: sprint planning, retrospectives, agile ceremonies and Jira.';
+  const s = createAchievementEvidenceService({inventoryRepository: {async load() { return structuredClone(inventory); }}, rankingInventoryRepository: {async load() { return structuredClone(withText); }}, documentExtractor: {async extract() { return {text: ''}; }}});
+  const plain = await service().rank({jobDescriptionText: advert, jobTitle: 'Scrum Master'});
+  const read = await s.rank({jobDescriptionText: advert, jobTitle: 'Scrum Master'});
+  assert.ok(read.find(r => r.roleCode === 'EDL').score > plain.find(r => r.roleCode === 'EDL').score, 'CV text lifts the EDL score');
+  const ticked = await s.rank({jobDescriptionText: advert, jobTitle: 'Scrum Master', preferredRoleCodes: ['BA']});
+  assert.equal(ticked[0].roleCode, 'BA'); assert.equal(ticked[0].shortlisted, true);
+  assert.ok(ticked.slice(1).every(r => r.shortlisted === false));
+  await assert.rejects(s.rank({jobDescriptionText: advert, preferredRoleCodes: 'BA'}), /Invalid CV ranking request/);
+});

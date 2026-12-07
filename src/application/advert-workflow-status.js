@@ -3,7 +3,7 @@ import {vacancyIdentity} from './vacancy-identity.js';
 import {jobImportListOptions,jobError} from './linkedin-job-import.js';
 import {isAdvertId,isWebAdvertId,webAdvertId} from './web-advert-import.js';
 export const ADVERT_STATUSES=Object.freeze(['new','in_progress','complete','needs_attention']);
-const labels={new:'New',in_progress:'In progress',complete:'Complete — email sent',needs_attention:'Needs attention'};
+const labels={new:'New',in_progress:'Prepared, not sent',complete:'Complete — email sent',needs_attention:'Needs attention'};
 const colours={new:'blue',in_progress:'amber',complete:'green',needs_attention:'red'};
 function confirmed(r){return r.status==='sent'&&typeof r.messageId==='string'&&r.messageId.trim()&&!/^local-/i.test(r.messageId)&&typeof r.sendingAccount==='string'&&r.sendingAccount.trim();}
 function sourceId(form){const v=vacancyIdentity(form||{});if(v.sourceId.startsWith('linkedin:'))return v.sourceId.slice(9);return v.advertUrl?webAdvertId(v.advertUrl):'';}

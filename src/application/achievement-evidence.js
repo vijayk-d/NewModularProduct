@@ -49,7 +49,7 @@ export function reanchorAchievementSnapshot(snapshot,{text,roleCode,roleName=''}
  const fresh=items.map(x=>{const {id,text,quote,start,end,signals,attribution}=byText.get(x.text);return {id,text,quote,start,end,signals,attribution};});
  return {snapshot:{schemaVersion:1,roleCode,roleName:catalogue.roleName,sourceHash:catalogue.sourceHash,items:fresh},reanchored:true};
 }
-export function createAchievementEvidenceService({inventoryRepository,documentExtractor}={}){
+export function createAchievementEvidenceService({inventoryRepository,rankingInventoryRepository=inventoryRepository,documentExtractor}={}){
  if(typeof inventoryRepository?.load!=='function'||typeof documentExtractor?.extract!=='function')throw new Error('Inventory and document ports are required.');
  async function cvs(){const inv=await inventoryRepository.load(),items=inv.cv_inventory?.cvs||inv.cvs;if(!Array.isArray(items))bad('CV inventory is unavailable.',503);const codes=items.map(x=>String(x.role_code||''));if(codes.some(x=>!/^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$/.test(x))||new Set(codes).size!==codes.length)bad('CV role codes require review.',503);return items;}
  async function load({roleCode,jobDescriptionText=''}={}){
@@ -58,11 +58,14 @@ export function createAchievementEvidenceService({inventoryRepository,documentEx
   let extracted;try{extracted=await documentExtractor.extract({relativePath:cv.local_path});}catch{bad('CV extraction failed. Check CV_FOLDER and the selected document. No provider request was made.',422);}
   return achievementCatalogue({text:extracted?.text,roleCode,roleName:cv.role_name||roleCode,jobDescriptionText});
  }
- // The same ATS ranking the review page shows (highest first), so Automation picks the CV ranked first there.
- async function rank({jobDescriptionText='',jobTitle='',organisationName='',location=''}={}){
+ // The same ranking the review page shows (ticked role codes first, then best match), read from each CV's indexed text,
+ // so the evidence CV list and Automation pick the CV ranked first there.
+ async function rank({jobDescriptionText='',jobTitle='',organisationName='',location='',preferredRoleCodes=[]}={}){
   if([jobDescriptionText,jobTitle,organisationName,location].some(v=>typeof v!=='string')||jobDescriptionText.length>100000||!jobDescriptionText.trim())bad('Invalid CV ranking request.');
+  if(!Array.isArray(preferredRoleCodes)||preferredRoleCodes.length>200||preferredRoleCodes.some(c=>typeof c!=='string'||c.length>60))bad('Invalid CV ranking request.');
+  await cvs();const inv=await rankingInventoryRepository.load(),items=inv?.cv_inventory?.cvs||inv?.cvs;if(!Array.isArray(items))bad('CV inventory is unavailable.',503);
   const provided={...(jobTitle.trim()?{role:jobTitle.trim()}:{}),...(organisationName.trim()?{organisationName:organisationName.trim()}:{}),...(location.trim()?{location:location.trim()}:{})};
-  return rankCvCandidates(parseJobDescription(jobDescriptionText,provided),{cvs:await cvs()}).map(({cv,ats})=>({roleCode:cv.role_code,roleName:String(cv.role_name||cv.role_code),score:Number(ats?.score),hasDocument:Boolean(cv.local_path)}));
+  return rankCvCandidates(parseJobDescription(jobDescriptionText,provided),{cvs:items},preferredRoleCodes).map(({cv,ats,shortlisted})=>({roleCode:cv.role_code,roleName:String(cv.role_name||cv.role_code),score:Number(ats?.score),shortlisted:Boolean(shortlisted),hasDocument:Boolean(cv.local_path)}));
  }
  return {rank,async roles(){return (await cvs()).map(x=>({roleCode:x.role_code,roleName:String(x.role_name||x.role_code),hasDocument:Boolean(x.local_path)}));},load,
  async resolve({roleCode,sourceHash,ids}={}){

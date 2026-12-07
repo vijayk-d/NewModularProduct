@@ -16,7 +16,7 @@ export function createAchievementPreparationHandler({service,sendJson,sendText}=
    let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw Object.assign(new Error('Valid JSON required.'),{statusCode:400});}
    if(url.pathname==='/api/preparation/cv-ranking'){
     if(typeof service.rank!=='function')throw Object.assign(new Error('CV ranking is unavailable.'),{statusCode:503});
-    if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['jobDescriptionText','jobTitle','organisationName','location'].includes(k)))throw Object.assign(new Error('Unsupported CV ranking fields.'),{statusCode:400});
+    if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['jobDescriptionText','jobTitle','organisationName','location','preferredRoleCodes'].includes(k)))throw Object.assign(new Error('Unsupported CV ranking fields.'),{statusCode:400});
     sendJson(res,200,{ok:true,ranked:await service.rank(body)});return true;
    }
    if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['roleCode','jobDescriptionText'].includes(k)))throw Object.assign(new Error('Unsupported evidence request fields.'),{statusCode:400});
