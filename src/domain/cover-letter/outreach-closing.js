@@ -1,8 +1,22 @@
 // The closing paragraph of an outreach letter, chosen by audience. Wording agreed with Vijay on 1 Dec 2026.
 // Pure rules: no I/O. The closing never makes a claim about the candidate.
 
-export const DIRECT_EMPLOYER_CLOSING = 'I would value twenty minutes to talk through your delivery priorities and where I could add most. If someone else is leading this hire, I would be grateful if you could point me their way.';
-export const RECRUITER_CLOSING = 'Even if this role is not the right match, I would welcome a conversation about similar delivery roles you are working on. If a colleague owns this one, please feel free to pass my details on.';
+const DIRECT_EMPLOYER_ASK = 'I would value twenty minutes to talk through your delivery priorities and where I could add most. If someone else is leading this hire, I would be grateful if you could point me their way.';
+// Thanks for their time and an invitation to connect, agreed with Vijay on 7 Dec 2026. A direct employer gets one of two
+// wordings, chosen by the role and organisation so a re-polished letter keeps the same one.
+export const DIRECT_EMPLOYER_THANKS = Object.freeze([
+  'I know your time is valuable, so thank you for reading this and for looking through my CV and LinkedIn profile. I would be glad to connect there.',
+  'Thank you for your time in reviewing my CV and LinkedIn profile. I would be pleased to connect.'
+]);
+export const DIRECT_EMPLOYER_CLOSINGS = Object.freeze(DIRECT_EMPLOYER_THANKS.map(t => DIRECT_EMPLOYER_ASK + ' ' + t));
+export const DIRECT_EMPLOYER_CLOSING = DIRECT_EMPLOYER_CLOSINGS[0];
+export const RECRUITER_CLOSING = 'Even if this role is not the right match, I would welcome a conversation about similar delivery roles you are working on. If a colleague owns this one, please feel free to pass my details on. I appreciate you taking the time to look through my CV and LinkedIn profile, and I would be delighted to connect with you on LinkedIn.';
+// The opening says the email is a proactive step alongside the formal application (agreed 7 Dec 2026). The public-sector
+// wording respects fair and open competition. The career-portal copy drops either line.
+export const PROACTIVE_INTRO = 'Alongside the online application, I am taking the proactive step of reaching out directly, as I find a personal introduction the best way to start a conversation.';
+export const PUBLIC_SECTOR_INTRO = 'Alongside my application through the formal process, I am writing separately as a courtesy introduction; I fully respect that the selection will follow the published criteria.';
+export const INTRO_LINES = Object.freeze([PROACTIVE_INTRO, PUBLIC_SECTOR_INTRO]);
+export const isIntroParagraph = text => { const t = String(text || '').replace(/\s+/g, ' ').trim(); return INTRO_LINES.includes(t); };
 export const PUBLIC_SECTOR_CLOSING = 'I look forward to the next stage of the process and would welcome the opportunity to expand on these examples at interview.';
 // Earlier wording, still recognised so re-polishing an older letter never repeats a closing.
 export const LEGACY_CLOSING_START = 'I appreciate the convenience of ATS-based applications';
@@ -24,8 +38,16 @@ export function isPublicSectorEmployer({organisationName = '', jobDescriptionTex
   return PUBLIC_BODY_NAME.test(String(organisationName || '')) || PUBLIC_RECRUITMENT_SIGNAL.test(String(jobDescriptionText || ''));
 }
 
-export function outreachClosing({relationship = 'direct-employer', organisationName = '', jobDescriptionText = ''} = {}) {
+// A small stable number from the role and organisation: the same application always gets the same wording.
+const pick = (seed, n) => { let h = 0; for (const c of String(seed || '').toLowerCase()) h = (h * 31 + c.codePointAt(0)) >>> 0; return h % n; };
+
+export function outreachClosing({relationship = 'direct-employer', organisationName = '', jobDescriptionText = '', seed = ''} = {}) {
   if (relationship === 'recruitment-intermediary') return RECRUITER_CLOSING;
   if (isPublicSectorEmployer({organisationName, jobDescriptionText})) return PUBLIC_SECTOR_CLOSING;
-  return DIRECT_EMPLOYER_CLOSING;
+  return DIRECT_EMPLOYER_CLOSINGS[pick(seed + '|' + organisationName, DIRECT_EMPLOYER_CLOSINGS.length)];
+}
+
+// The opening's proactive line for this audience.
+export function outreachIntro({relationship = 'direct-employer', organisationName = '', jobDescriptionText = ''} = {}) {
+  return relationship !== 'recruitment-intermediary' && isPublicSectorEmployer({organisationName, jobDescriptionText}) ? PUBLIC_SECTOR_INTRO : PROACTIVE_INTRO;
 }

@@ -32,7 +32,7 @@ export function longBulletWarnings(text=''){
 export const letterWordCount=(text='',options={})=>visibleLetterText(text,options).split(/\s+/u).filter(Boolean).length;
 export function assessLetterQuality(text='',{mode='standard',maxWords=500,advertUrl=''}={}){
  const policy=lengthPolicy(mode,maxWords),visible=visibleLetterText(text,{advertUrl}),wordCount=letterWordCount(visible);
- const paragraphs=visible.split(/\n\s*\n/).map(p=>p.trim()).filter(Boolean).filter(p=>!/^Dear\b/i.test(p)&&!/^(?:Warm regards|Kind regards|Best regards|Regards|Sincerely),?\s*\n/i.test(p)&&!/^(?:Job advert|Role details):/i.test(p));
+ const paragraphs=visible.split(/\n\s*\n/).map(p=>p.trim()).filter(Boolean).filter(p=>!/^Dear\b/i.test(p)&&!/^(?:Warm regards|Kind regards|Best regards|Regards|Sincerely),?\s*\n/i.test(p)&&!/^(?:Job advert|Role details):/i.test(p)&&!/^Alongside (?:the online application, I am taking the proactive step|my application through the formal process, I am writing separately)\b/i.test(p));
  const warnings=[];
  if(wordCount<policy.targetMinimum)warnings.push('Below target: do not pad with filler or unsupported claims.');
  if(wordCount>policy.maximumWords)warnings.push(`Above the ${policy.maximumWords}-word ${policy.mode} limit. Revise or choose an appropriate mode explicitly; nothing is truncated.`);
