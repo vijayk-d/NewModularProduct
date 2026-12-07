@@ -128,6 +128,30 @@ export function createSystemCheckProbes({stateDirectory, cvFolder = '', outputFo
       const detail = 'On: ' + parts.map(([n, v]) => `${n} ${on(v) ? 'on' : 'off'}`).join(', ') + '.';
       return configured ? {status: 'pass', detail} : {status: 'fail', detail: detail + ' Gmail client credentials are not configured.', fix: 'Add the Gmail OAuth client settings to the .env file, or set ENABLE_GMAIL=false, then restart.'};
     }},
+    // Third-party service: Google. One token refresh proves the saved Gmail sign-in still works (the access token is
+    // discarded). Only when Gmail is on and configured; one request, never retried, never shows a credential.
+    {id: 'gmail-token', group: 'Services', label: 'Gmail sign-in (saved token still works)', async run() {
+      const gmail = config.integrations?.gmail || {};
+      const clientId = String(gmail.clientId || '').trim(), clientSecret = String(gmail.clientSecret || '').trim(), refreshToken = String(env.GMAIL_OAUTH_REFRESH_TOKEN || '').trim();
+      if (!on(env.ENABLE_GMAIL)) return {status: 'off', detail: 'Gmail is switched off in configuration.'};
+      const resetFix = 'Stop JobApp, run "Gmail token: reset (expired or revoked)" from the Maintenance page and sign in as the sender, then start JobApp. If it expires every 7 days, set the Gmail project\'s Audience to "In production" in Google Cloud Console first.';
+      if (!clientId || !clientSecret) return {status: 'fail', detail: 'Gmail client credentials are not configured.', fix: 'Add the Gmail OAuth client settings to the configuration file, then restart.'};
+      if (!refreshToken) return {status: 'fail', detail: 'No saved Gmail sign-in (GMAIL_OAUTH_REFRESH_TOKEN is empty).', fix: resetFix};
+      const started = Date.now();
+      let response, body = {};
+      try {
+        response = await fetchImpl('https://oauth2.googleapis.com/token', {method: 'POST', headers: {'content-type': 'application/x-www-form-urlencoded'},
+          body: new URLSearchParams({client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken, grant_type: 'refresh_token'}).toString(), redirect: 'error', signal: AbortSignal.timeout(8000)});
+        try { body = await response.json(); } catch { body = {}; }
+      } catch (error) {
+        return {status: 'warn', detail: `Google did not answer (${error?.name === 'TimeoutError' ? 'no answer within 8 s' : 'not reachable'}), so the sign-in could not be checked.`, fix: 'Check the internet connection, then check again.'};
+      }
+      const ms = Date.now() - started, reason = String(body?.error || '').replace(/[^a-z_]/gi, '').slice(0, 40);
+      if (response.status === 200) return {status: 'pass', detail: `Google accepted the saved sign-in (${ms} ms). Drafts, signature and replies can use Gmail.`};
+      if (reason === 'invalid_grant') return {status: 'fail', detail: 'Google refused the saved sign-in (invalid_grant): it has expired or was revoked. Gmail drafting, signature and replies fail until it is reset.', fix: resetFix};
+      if (reason === 'invalid_client' || reason === 'unauthorized_client') return {status: 'fail', detail: `Google refused the Gmail client settings (${reason}).`, fix: 'Check GMAIL_OAUTH_CLIENT_ID and GMAIL_OAUTH_CLIENT_SECRET match the Gmail project in Google Cloud Console, then restart.'};
+      return {status: 'warn', detail: `Google answered HTTP ${response.status}${reason ? ' (' + reason + ')' : ''}; the sign-in could not be confirmed.`, fix: 'Check again in a few minutes. If it persists, reset the Gmail token from the Maintenance page.'};
+    }},
     // Third-party service: the link-click tracker (a Cloudflare Worker). Only when switched on: one request for the
     // public privacy page and, with a read key, one for the click list (from now, so nothing is downloaded). No retries.
     {id: 'feature-link-tracking', group: 'Services', label: 'Link-click tracker (Cloudflare Worker)', async run() {
