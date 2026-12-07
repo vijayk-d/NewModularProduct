@@ -414,4 +414,29 @@ class MemoryGuardTests(unittest.TestCase):
   fake=type('R',(),{'returncode':1,'stdout':b'','stderr':b'JavaScript heap out of memory'})()
   with patch.object(d.subprocess,'run',lambda *a,**k:fake),self.assertRaises(RuntimeError) as e:d.run(['node','x'])
   self.assertIn('short of memory',str(e.exception))
+class ProductionOutputTests(unittest.TestCase):
+ def test_server_output_goes_to_the_log_and_the_window(self):
+  # Errors such as "[Outreach queue] Request failed" must show in the production window, not only in shared/logs.
+  import sys,time
+  with tempfile.TemporaryDirectory() as tmp:
+   log=Path(tmp)/'production-test.log';shown=io.StringIO()
+   with patch.object(sys,'stdout',shown):
+    child=d.start_logged([sys.executable,'-c','print("[Outreach queue] Request failed: example")'],tmp,dict(os.environ),log)
+    child.wait(timeout=30)
+    deadline=time.time()+10
+    while 'Request failed' not in shown.getvalue() and time.time()<deadline:time.sleep(.05)
+   self.assertIn('[Outreach queue] Request failed: example',shown.getvalue())
+   deadline=time.time()+10
+   while 'Request failed' not in log.read_text(encoding='utf-8',errors='replace') and time.time()<deadline:time.sleep(.05)
+   self.assertIn('[Outreach queue] Request failed: example',log.read_text(encoding='utf-8',errors='replace'))
+ def test_promotion_refreshes_the_supervisor_copy_and_keeps_the_old_one(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   prod=Path(tmp);(prod/'control').mkdir();control=prod/'control/local_delivery.py';control.write_text('old supervisor')
+   with contextlib.redirect_stdout(io.StringIO()) as out:self.assertTrue(d.refresh_control(prod))
+   self.assertEqual(control.read_bytes(),Path(d.__file__).read_bytes())
+   self.assertEqual([p.read_text() for p in (prod/'control').glob('local_delivery.py.previous-*')],['old supervisor'])
+   self.assertIn('start-production.bat',out.getvalue())
+   with contextlib.redirect_stdout(io.StringIO()):self.assertFalse(d.refresh_control(prod),'already up to date: nothing copied')
+   self.assertEqual(len(list((prod/'control').glob('local_delivery.py.previous-*'))),1)
+   self.assertFalse(d.refresh_control(Path(tmp)/'missing'),'no control folder: nothing written')
 if __name__=='__main__':unittest.main()

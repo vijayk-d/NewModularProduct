@@ -21,6 +21,16 @@ function outreachOrganisationKey(form={}) {
     return host?`domain:${host}`:'organisation:unknown';
   }catch{return 'organisation:unknown';}
 }
+// The message an outreach request failure shows. A Gmail problem (expired sign-in, signature, access) is never a
+// storage problem, so Google's reason is shown as it is; only an unexplained failure gets the storage message.
+export function outreachErrorMessage({error = {}, contentError = false, draftFailure = false} = {}) {
+  const reason = String(error.message || error.code || error.name || 'unknown error').replace(/\s+/g, ' ').slice(0, 300);
+  if (contentError || error.statusCode) return error.message;
+  if (draftFailure) return 'The Gmail draft could not be created: ' + reason + '. Nothing was sent; the queue row is kept.';
+  if (/^GMAIL_/.test(String(error.code || ''))) return reason.replace(/[.\s]+$/, '') + '. Nothing was sent; the queue is unchanged.';
+  return 'Outreach storage is unavailable. Check the server terminal; do not delete the database.';
+}
+
 export function createOutreachHttpHandler({ repository, contactStore, getReview, peekReview = null, gmailMailboxPort = null, gmailDraftCreationPort = null, gmailSendPort = null, tailoredAttachment = null, linkTracker = null }) {
   const mailboxPort = gmailMailboxPort || createGmailMailboxPort();
   const confirmedDrafts = gmailDraftCreationPort || createConfirmedGmailDraftService({repository,mailboxPort,linkTracker});
@@ -222,7 +232,7 @@ export function createOutreachHttpHandler({ repository, contactStore, getReview,
         return true;
       }
       const reason=String(error.message||error.code||error.name||'unknown error').replace(/\s+/g,' ').slice(0,300);
-      json(response,statusCode,{ok:false,code:error.code||'OUTREACH_ERROR',error:contentError||error.statusCode?error.message:draftFailure?'The Gmail draft could not be created: '+reason+'. Nothing was sent; the queue row is kept.':'Outreach storage is unavailable. Check the server terminal; do not delete the database.',...(safe?{diagnostics:safe}:{})});
+      json(response,statusCode,{ok:false,code:error.code||'OUTREACH_ERROR',error:outreachErrorMessage({error,contentError,draftFailure}),...(safe?{diagnostics:safe}:{})});
       if(contentError)console.warn('[OUTREACH_VALIDATION]\n'+JSON.stringify({route,code:error.code,statusCode,...(safe||{})},null,2));
       else if(!error.statusCode)console.error('[Outreach queue] Request failed:',route,error.code||error.name,'-',reason);
     }
