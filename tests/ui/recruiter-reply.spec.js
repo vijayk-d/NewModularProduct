@@ -126,3 +126,19 @@ test('a follow-up after an interview needs no message from them and is written o
   expect(app.calls.length).toBe(1);
   expect([app.calls[0].purpose, app.calls[0].topics, app.calls[0].ownerNote]).toEqual(['interview-thanks', [], 'Met Sam and Priya on Tuesday; we discussed PI planning.']);
 });
+
+test('"I have now applied online" is offered, fills the first name found in Gmail, and is written once after the estimate', async ({page, app}) => {
+  await page.goto(app.url + '/applications/r1');
+  const section = page.locator('#recruiter-reply');
+  await section.getByRole('heading', {name: 'Reply assistant'}).click();
+  await expect(section.locator('[data-reply-source]')).toContainText('From Gmail');
+  await expect(section.getByLabel('Their first name (optional)')).toHaveValue('Sam');
+  await section.getByLabel('What is this email?').selectOption({label: 'Let them know I have now applied online'});
+  await expect(section.getByLabel('Your online application')).toHaveValue('none');
+  await expect(section.getByLabel('Your own message (optional)')).toHaveAttribute('placeholder', /Applied online today/);
+  await section.getByRole('button', {name: 'Estimate: draft this email with AI'}).click();
+  await section.getByRole('button', {name: 'Write reply with AI (paid, one request)'}).click();
+  await expect(section.getByRole('textbox', {name: 'Suggested reply (editable)'})).not.toBeEmpty();
+  expect(app.calls.length).toBe(1);
+  expect([app.calls[0].purpose, app.calls[0].purposeText, app.calls[0].recipientName]).toEqual(['applied-now', 'Let them know I have now applied online', 'Sam']);
+});

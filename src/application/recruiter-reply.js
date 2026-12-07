@@ -6,6 +6,7 @@ import {checkAnswer} from '../domain/questions/answer-policy.js';
 import {DEFAULT_POLISHING_MODEL, normalizePolishingModel} from './polishing-model-catalog.js';
 import {estimatePolishingApiRequest} from './polishing-cost-estimator.js';
 import {RESPONSE_TOPICS, topicById, responsePatterns, detectTopics} from '../domain/replies/recruiter-response-topics.js';
+import {greetingName} from '../domain/replies/greeting-name.js';
 import {applyGmailSignature} from './gmail-message-presentation.js';
 import {currentOutcome, outcomeLabel, replyOutcomeId, replyMovesOutcome, validateOutcome} from '../domain/insights/application-outcome.js';
 
@@ -21,6 +22,7 @@ export const REPLY_PURPOSES = Object.freeze({
   'interview-thanks': 'Thank you after an interview',
   'interview-follow-up': 'Follow up after an interview (no decision yet)',
   'application-follow-up': 'Follow up on my application (no reply yet)',
+  'applied-now': 'Let them know I have now applied online',
   'feedback-request': 'Ask for feedback after a rejection',
   'keep-in-touch': 'Keep in touch for future roles'
 });
@@ -110,6 +112,8 @@ export function createRecruiterReplyService({reviews, evidence = async () => [],
       return {outcome: saved.outcome, label: outcomeLabel(saved.outcome), occurredOn: saved.occurredOn};
     } catch { return null; }
   };
+  // Each found reply carries the first name to greet them by ('' when unclear, so the email opens with "Hello,").
+  const named = list => (list || []).map(r => ({...r, greetingName: greetingName(r)}));
   const sends = reviewId => { try { return (sentEmails() || []).filter(s => s && s.reviewId === reviewId && s.status === 'sent').sort((a, b) => String(b.sentAt || '').localeCompare(String(a.sentAt || ''))); } catch { return []; } };
 
   async function target(reviewId, body) {
@@ -128,7 +132,7 @@ export function createRecruiterReplyService({reviews, evidence = async () => [],
       const sent = sends(reviewId), {addresses} = contacts(reviewId, sent);
       let patterns = {total: 0, topics: []};
       try { patterns = responsePatterns(replyStore?.allTexts ? replyStore.allTexts() : []); } catch {}
-      return {purposes: REPLY_PURPOSES, topics: RESPONSE_TOPICS.map(t => ({id: t.id, label: t.label, answer: t.answer})), patterns, evidenceCount: ev.length, aiAvailable: Boolean(writer?.available), statuses: REPLY_STATUSES, gmailReadAvailable: Boolean(replyReader), gmailDraftAvailable: Boolean(draftWriter && replyStore), savedReplies: replyStore ? replyStore.list(reviewId) : [], sentCount: sent.length, contactCount: addresses.length, contactAddresses: addresses};
+      return {purposes: REPLY_PURPOSES, topics: RESPONSE_TOPICS.map(t => ({id: t.id, label: t.label, answer: t.answer})), patterns, evidenceCount: ev.length, aiAvailable: Boolean(writer?.available), statuses: REPLY_STATUSES, gmailReadAvailable: Boolean(replyReader), gmailDraftAvailable: Boolean(draftWriter && replyStore), savedReplies: replyStore ? named(replyStore.list(reviewId)) : [], sentCount: sent.length, contactCount: addresses.length, contactAddresses: addresses};
     },
     // Free and local: what their message is about (salary, notice, a call...), so the page can tick those topics.
     topics(reviewId, body = {}) { review(reviewId); return {topics: detectTopics(String(body?.theirMessage ?? '').slice(0, 20000))}; },
@@ -184,8 +188,8 @@ export function createRecruiterReplyService({reviews, evidence = async () => [],
       let outcome = null;
       for (const reply of [...r.replies].sort((a, b) => (Number(a.internalDate) || 0) - (Number(b.internalDate) || 0)))
         if (reply?.messageId && !seen.has(reply.messageId)) outcome = recordReplyOutcome(reviewId, {message: reply.text, from: reply.fromName || reply.fromAddress, at: reply.internalDate}) || outcome;
-      if (replyStore) { replyStore.addFound(reviewId, r.replies); return {searched, replies: replyStore.list(reviewId), outcome}; }
-      return {searched, replies: r.replies, outcome};
+      if (replyStore) { replyStore.addFound(reviewId, r.replies); return {searched, replies: named(replyStore.list(reviewId)), outcome}; }
+      return {searched, replies: named(r.replies), outcome};
     },
     // Cost estimate only: nothing is sent anywhere.
     async estimate(reviewId, body) {

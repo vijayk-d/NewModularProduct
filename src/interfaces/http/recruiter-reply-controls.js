@@ -70,7 +70,7 @@ export function attachReplyControls(doc = document, fetchImpl = fetch, clipboard
   const step1 = el(doc, 'fieldset', {class: 'reply-step'}, [step1Legend, addressField, el(doc, 'div', {class: 'reply-actions'}, [find]), findHint, repliesList, source, el(doc, 'label', {class: 'reply-field'}, [theirLabel, theirs])]);
 
   // Step 2: your answer.
-  const name = el(doc, 'input', {id: 'reply-recipient-name', type: 'text', maxlength: '80', autocomplete: 'off'});
+  const name = el(doc, 'input', {id: 'reply-recipient-name', type: 'text', maxlength: '80', autocomplete: 'off', placeholder: 'Leave empty to open with "Hello,"'});
   const statusChoice = el(doc, 'select', {id: 'reply-application-status'});
   const note = el(doc, 'textarea', {id: 'reply-owner-note', rows: '3', maxlength: '2000', placeholder: 'Say it in your own words, for example: My salary expectation is £80,000 base and I am flexible for the right role. The reply keeps your meaning and every fact.'});
   // What they asked: ticked for you from their reply. Your answers are remembered in this browser for the next reply.
@@ -139,6 +139,7 @@ export function attachReplyControls(doc = document, fetchImpl = fetch, clipboard
     'interview-thanks': 'For example: Met Sam and Priya on Tuesday; we discussed the PI planning approach and the regulatory roadmap.',
     'interview-follow-up': 'For example: Interviewed on 2 December with Sam; they said they would decide within a week.',
     'application-follow-up': 'For example: Applied on 25 November through the website and emailed Sam the same day.',
+    'applied-now': 'For example: Applied online today through the careers site, as Sam suggested.',
     'feedback-request': 'For example: Interviewed on 2 December; told today the role went to another candidate.',
     'keep-in-touch': 'For example: The role was filled internally; I would like to hear about similar roles.'
   };
@@ -194,7 +195,8 @@ export function attachReplyControls(doc = document, fetchImpl = fetch, clipboard
   const useReply = r => {
     selected = r.messageId || null;
     theirs.value = r.text;
-    name.value = r.recipientName || (r.fromName ? String(r.fromName).trim().split(/\s+/)[0] : name.value);
+    // The server picks the first name (greetingName); when it is unclear the field stays empty and the email opens "Hello,".
+    name.value = r.recipientName || r.greetingName || '';
     if (r.applicationStatus) statusChoice.value = r.applicationStatus;
     note.value = r.ownerNote || '';
     source.textContent = `From Gmail: ${r.fromName || r.fromAddress}, ${shortDate(r.date)}`; source.hidden = false;
