@@ -1,6 +1,6 @@
 // Career-portal version of a reviewed letter. Pure string rules: the saved letter is never changed.
 export const PORTAL_GREETING = 'Dear Hiring Manager/Talent Recruiter,';
-import {REDIRECTION_CLOSING_STARTS} from './outreach-closing.js';
+import {REDIRECTION_CLOSING_STARTS, INTRO_LINES} from './outreach-closing.js';
 // The career-portal copy drops any closing that asks to go round the process; the public-sector closing stays.
 const STARTS = REDIRECTION_CLOSING_STARTS;
 const firstStart = text => { const at = STARTS.map(s => text.indexOf(s)).filter(i => i >= 0); return at.length ? Math.min(...at) : -1; };
@@ -45,8 +45,14 @@ function portalHtml(html) {
 }
 
 // Returns the portal version of both forms, or explains why they could not be changed consistently.
+// The opening's proactive line speaks of "the online application" as something else: wrong inside the portal itself.
+// It is a paragraph of its own: dropped with its blank line (plain) or its block or <br> pair (HTML).
+const isIntro = text => INTRO_LINES.includes(text.replace(/\s+/g, ' ').trim());
+const dropIntroPlain = plain => String(plain).split(/\n[ \t]*\n/).filter(p => !isIntro(p)).join('\n\n');
+const dropIntroHtml = html => INTRO_LINES.reduce((out, line) => out.split(line + '<br><br>').join('').split('<br><br>' + line).join(''),
+  String(html).replace(BLOCK, (block, tag, inner) => (isIntro(textOf(inner)) ? '' : block)));
 export function toPortalLetter({plain, html}) {
-  const p = portalPlain(plain), h = portalHtml(html);
+  const p = portalPlain(dropIntroPlain(plain)), h = portalHtml(dropIntroHtml(html));
   if (p.greeting !== h.greeting) return {ok: false, reason: 'greeting'};
   if (p.removed !== h.removed || hasStart(textOf(h.html)) || hasStart(p.text)) return {ok: false, reason: 'closing'};
   return {ok: true, plain: p.text, html: h.html, greetingReplaced: p.greeting, closingRemoved: p.removed};

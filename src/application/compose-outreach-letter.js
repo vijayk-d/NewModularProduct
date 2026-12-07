@@ -1,13 +1,13 @@
 import { assertLetterBodySafe } from './cover-letter-controls.js';
 import { RECRUITER_EMAIL_HOST } from './web-advert-import.js';
-import { outreachClosing, isClosingParagraph } from '../domain/cover-letter/outreach-closing.js';
+import { outreachClosing, outreachIntro, isClosingParagraph, isIntroParagraph } from '../domain/cover-letter/outreach-closing.js';
 
 // The closing used before 1 Dec 2026. Kept so older letters are still recognised; no new letter uses it.
 export const OUTREACH_REDIRECTION = "I appreciate the convenience of ATS-based applications, but I believe strong talent is often best understood through a direct conversation. If you are not the direct contact for this position and feel my profile may align with the client's needs, I would be grateful for any redirection to the appropriate hiring manager or colleague.";
 
 // One closing per audience: direct employer, recruitment agency, or public-sector employer.
-export function outreachRedirection(relationship='direct-employer',{organisationName='',jobDescriptionText=''}={}){
- return outreachClosing({relationship,organisationName,jobDescriptionText});
+export function outreachRedirection(relationship='direct-employer',{organisationName='',jobDescriptionText='',seed=''}={}){
+ return outreachClosing({relationship,organisationName,jobDescriptionText,seed});
 }
 
 export function composeOutreachLetter({ draft, jobTitle, organisationName, advertUrl, candidateName, allowUnknownOrganisation = false, advertiserRelationship = 'direct-employer', excludedEmployers = ['micro1'], clearanceLine = '', jobDescriptionText = '', jobLocation = '', jobReference = '' }) {
@@ -32,10 +32,12 @@ export function composeOutreachLetter({ draft, jobTitle, organisationName, adver
     // A recruiter's emailed advert has no public page: thank them and print no link.
     parsed.hostname===RECRUITER_EMAIL_HOST?`Thank you for getting in touch about the ${title} opportunity. I would like to be considered for it.`:
     `I am applying for the ${title} opportunity${organisation?(advertiserRelationship==='direct-employer'?' at '+organisation:advertiserRelationship==='recruitment-intermediary'?' advertised by '+organisation:''):''}${roleReference(parsed, jobReference, jobLocation)}.\nRole details: ${parsed.href}`,
+    // The proactive line (7 Dec 2026): this email adds to the formal application. Not for a recruiter who wrote first.
+    ...(parsed.hostname===RECRUITER_EMAIL_HOST ? [] : [outreachIntro({relationship: advertiserRelationship, organisationName: organisation, jobDescriptionText})]),
     bodyText,
     // After the strong-fit paragraph (the last body paragraph), before the closing: Vijay's chosen place, 1 Dec 2026.
     ...(clearance ? [clearance] : []),
-    outreachRedirection(advertiserRelationship, { organisationName: organisation, jobDescriptionText }),
+    outreachRedirection(advertiserRelationship, { organisationName: organisation, jobDescriptionText, seed: title }),
     `Warm regards,\n${name}`
   ].join('\n\n');
 }
@@ -69,7 +71,7 @@ export function extractOutreachExperienceBody(draft, excludedEmployers = ['micro
   if (paragraphs.length && /^(?:I am applying\b|I would like to apply\b|I am writing to (?:apply|express my interest)\b)/i.test(paragraphs[0])) {
     paragraphs.shift();
   }
-  paragraphs = paragraphs.filter(p => !isClosingParagraph(p)
+  paragraphs = paragraphs.filter(p => !isClosingParagraph(p) && !isIntroParagraph(p)
     && !/^(?:LinkedIn(?: job advert)?|Job advert|Role details|Security clearance)\s*:/i.test(p));
   if (!paragraphs.length) throw new Error('The proposal needs substantive experience paragraphs.');
   const bodyText = paragraphs.join('\n\n');

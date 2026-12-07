@@ -17,7 +17,7 @@ export function validateContextualHighlights(selections,body,request={}){
   const ci=String(body).indexOf(context),qi=context.indexOf(text);if(ci<0||qi<0||String(body).indexOf(context,ci+1)>=0||context.indexOf(text,qi+1)>=0)continue;
   if(!jd.includes(normal(jdRequirement))||!evidence.includes(normal(evidenceQuote)))continue;
   const start=ci+qi,end=start+text.length,lineStart=String(body).lastIndexOf('\n',start-1)+1,lineEnd=String(body).indexOf('\n',start),line=String(body).slice(lineStart,lineEnd<0?undefined:lineEnd);
-  if(/^(?:Dear\b|I am applying\b|I appreciate the convenience\b|I would value twenty minutes to talk through\b|Even if this role is not the right match, I would welcome a conversation\b|I look forward to the next stage of the process\b|Warm regards|Kind regards|Best regards|Regards|Sincerely|Role details:|Job advert:)/i.test(line.trim()))continue;
+  if(/^(?:Dear\b|I am applying\b|I appreciate the convenience\b|I would value twenty minutes to talk through\b|Even if this role is not the right match, I would welcome a conversation\b|I look forward to the next stage of the process\b|Alongside the online application, I am taking the proactive step\b|Alongside my application through the formal process\b|Warm regards|Kind regards|Best regards|Regards|Sincerely|Role details:|Job advert:)/i.test(line.trim()))continue;
   let entityOverlap=false;for(const m of String(body).matchAll(/\b[Aa]t\s+([\p{Lu}][\p{L}\p{N}&'-]*(?:\s+[\p{Lu}][\p{L}\p{N}&'-]*){0,7})(?=\s*[,;])/gu)){const a=m.index+m[0].indexOf(m[1]),b=a+m[1].length;if(start<b&&end>a)entityOverlap=true;}if(entityOverlap)continue;
   if(result.some(r=>start<r.end&&end>r.start))continue;
   if(result.some(r=>r.lineStart===lineStart))continue;
