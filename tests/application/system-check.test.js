@@ -142,3 +142,32 @@ test('/healthz reports the link tracker from settings only, and stays ok when it
     assert.equal(body.ok, true); assert.equal(body.service, 'NewModularProduct'); assert.equal(body.dependencies.linkTracker, expected);
   }
 });
+
+test('Gmail sign-in: off makes no request; on makes one token check and says how to fix an expired sign-in, never showing secrets', async t => {
+  const dir = folder(t), {state} = healthyState(dir);
+  const gmail = {clientId: 'client-id.example', clientSecret: 'CLIENT-SECRET'};
+  const run = async (env, answer) => {
+    const calls = [];
+    const fetchImpl = async (url, init) => { calls.push({url, body: String(init.body)}); const r = answer(); if (r instanceof Error) throw r; return {status: r.status, json: async () => r.body}; };
+    const probes = createSystemCheckProbes({stateDirectory: state, now, env, config: {integrations: {gmail}}, fetchImpl});
+    return {r: byId(await runSystemCheck(probes.filter(p => p.id === 'gmail-token'), {clock: now}))['gmail-token'], calls};
+  };
+  const on = {ENABLE_GMAIL: 'true', GMAIL_OAUTH_REFRESH_TOKEN: 'REFRESH-SECRET'};
+  let out = await run({}, () => ({status: 200, body: {}}));
+  assert.equal(out.r.status, 'off'); assert.equal(out.calls.length, 0);
+  out = await run(on, () => ({status: 200, body: {access_token: 'ACCESS-SECRET'}}));
+  assert.equal(out.r.status, 'pass', out.r.detail);
+  assert.equal(out.calls.length, 1);
+  assert.equal(out.calls[0].url, 'https://oauth2.googleapis.com/token');
+  assert.match(out.calls[0].body, /grant_type=refresh_token/);
+  out = await run(on, () => ({status: 400, body: {error: 'invalid_grant', error_description: 'Token has been expired or revoked.'}}));
+  assert.equal(out.r.status, 'fail');
+  assert.match(out.r.detail, /invalid_grant/);
+  assert.match(out.r.fix, /Gmail token: reset \(expired or revoked\)/);
+  assert.equal(out.calls.length, 1, 'never retried');
+  for (const text of [out.r.detail, out.r.fix]) assert.doesNotMatch(text, /SECRET/);
+  out = await run(on, () => new Error('offline'));
+  assert.equal(out.r.status, 'warn');
+  out = await run({ENABLE_GMAIL: 'true'}, () => ({status: 200, body: {}}));
+  assert.equal(out.r.status, 'fail'); assert.equal(out.calls.length, 0);
+});

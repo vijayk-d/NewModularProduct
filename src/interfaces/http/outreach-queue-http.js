@@ -1,3 +1,4 @@
+import { withFix } from '../../domain/errors/error-fixes.js';
 import {createSendRun} from '../../application/send-run.js';
 import {polishGate, assertPolished} from '../../application/polish-gate.js';
 import {createGmailScheduling} from '../../application/gmail-scheduling.js';
@@ -48,7 +49,7 @@ export function createOutreachHttpHandler({ repository, contactStore, getReview,
   const json = (response, code, data) => {
     response.writeHead(code, { 'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
-    response.end(JSON.stringify(data));
+    response.end(JSON.stringify(withFix(data)));
   };
   async function body(request) {
     if (!String(request.headers['content-type'] || '').toLowerCase().startsWith('application/json')) {

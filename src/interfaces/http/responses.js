@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { withFix } from "../../domain/errors/error-fixes.js";
 
 export function sendText(response, statusCode, text, headers = {}) {
   response.writeHead(statusCode, {
@@ -42,5 +43,5 @@ export function sendJson(response, statusCode, payload) {
     "content-type": "application/json; charset=utf-8"
   });
 
-  response.end(JSON.stringify(payload));
+  response.end(JSON.stringify(withFix(payload)));
 }
