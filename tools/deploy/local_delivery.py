@@ -1,5 +1,5 @@
 """Local release delivery. Only the checkpoint command stages/commits; nothing pushes or sends mail."""
-import argparse,contextlib,hashlib,importlib.metadata,io,json,os,re,shutil,signal,socket,sqlite3,subprocess,sys,tarfile,tempfile,time,uuid,venv
+import argparse,contextlib,hashlib,importlib.metadata,io,json,os,re,shutil,signal,socket,sqlite3,subprocess,sys,tarfile,tempfile,threading,time,uuid,venv
 from pathlib import Path,PurePosixPath
 from datetime import datetime,timezone
 ROOT=Path(os.getenv('NMP_SOURCE_ROOT') or Path(__file__).resolve().parents[2]).resolve()
@@ -339,6 +339,33 @@ def health(port,commit,timeout=40,child=None):
   except Exception:pass
   time.sleep(.3)
  fail('Health did not verify expected commit: '+commit)
+def refresh_control(prod,source=None):
+ """The production window runs control/local_delivery.py, written once at setup. After a promotion, bring it up to date
+ (the old copy is kept beside it). The running window keeps its old code until it is restarted."""
+ control=Path(prod)/'control/local_delivery.py';src=Path(source or __file__).resolve()
+ if not control.parent.is_dir() or not src.is_file() or (control.exists() and control.resolve()==src):return False
+ if control.exists() and control.read_bytes()==src.read_bytes():return False
+ if control.exists():shutil.copyfile(control,control.with_name('local_delivery.py.previous-'+stamp()))
+ shutil.copyfile(src,control)
+ print('Production supervisor updated. To use it, stop the production window (Ctrl+C) and run start-production.bat again.',flush=True)
+ return True
+def start_logged(cmd,cwd,env,log_path):
+ """Start the production server with its output in the log file AND in this window, so errors show where Vijay looks.
+ A background thread copies each line to both; the log file is closed when the server's output ends."""
+ log=open(log_path,'ab')
+ child=subprocess.Popen(cmd,cwd=cwd,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name=='nt' else 0)
+ out=sys.stdout;enc=getattr(out,'encoding',None) or 'utf-8'
+ def pump():
+  try:
+   for line in iter(child.stdout.readline,b''):
+    try:log.write(line);log.flush()
+    except OSError:pass
+    try:out.write(line.decode('utf-8','replace').encode(enc,'replace').decode(enc));out.flush()
+    except (OSError,ValueError):pass
+  finally:
+   log.close()
+ threading.Thread(target=pump,name='production-output',daemon=True).start()
+ return child
 def stop(child):
  if child is None or child.poll() is not None:return
  child.send_signal(signal.CTRL_BREAK_EVENT if os.name=='nt' else signal.SIGTERM)
@@ -417,6 +444,7 @@ def deliver(args):
    atomic(prod/'active.json',{'commit':commit,'previous':active['commit'] if active else None,'promotedAt':stamp()});promoted=True;resume(prod,session)
    if session:health(3100,commit)
    print('RELEASE PROMOTED: '+commit);print('Launch/keep open: '+str(prod/'start-production.bat'));print('Production: http://127.0.0.1:3100');print('Report: '+str(log))
+   refresh_control(prod)
   except BaseException:
    if promoted:
     pause(prod)
@@ -467,7 +495,7 @@ def serve(args):
   clear_stale_lock(prod,lock)
   try:fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_WRONLY)
   except FileExistsError:fail('Supervisor lock exists; inspect the current production window/status first.')
- os.write(fd,str(os.getpid()).encode());os.close(fd);session=uuid.uuid4().hex;child=None;running=None;log=None;closed=False
+ os.write(fd,str(os.getpid()).encode());os.close(fd);session=uuid.uuid4().hex;child=None;running=None;closed=False
  atomic(prod/'supervisor-control.json',{'session':session,'paused':False})
  print('Production supervisor on 127.0.0.1:3100. Ctrl+C requests graceful shutdown.',flush=True)
  try:
@@ -478,9 +506,7 @@ def serve(args):
    elif child is None and wanted:
     if busy(3100):fail('Port 3100 occupied; no existing process will be killed or reused.')
     release=prod/'releases'/wanted;m=checked_release(release)
-    if log:log.close()
-    log=(prod/'shared/logs'/('production-'+stamp()+'.log')).open('ab')
-    child=subprocess.Popen([m['runtime']['node'],'--env-file='+str(prod/'shared/config/production.env'),'src/interfaces/http/run-local-server.js'],cwd=release,env=production_env(prod,release,wanted),stdout=log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name=='nt' else 0);running=wanted;mode='starting';print('Starting production commit '+wanted,flush=True)
+    child=start_logged([m['runtime']['node'],'--env-file='+str(prod/'shared/config/production.env'),'src/interfaces/http/run-local-server.js'],release,production_env(prod,release,wanted),prod/'shared/logs'/('production-'+stamp()+'.log'));running=wanted;mode='starting';print('Starting production commit '+wanted,flush=True)
    elif child:
     if child.poll() is not None:fail('Production exited; inspect shared/logs. No automatic crash/retry loop.')
     mode='running'
@@ -490,7 +516,6 @@ def serve(args):
  finally:
   try:stop(child);closed=True
   finally:
-   if log:log.close()
    if closed:atomic(prod/'supervisor-status.json',{'session':session,'heartbeat':time.time(),'mode':'stopped'});lock.unlink(missing_ok=True)
 def rollback(args):
  prod=prod_root(args)
