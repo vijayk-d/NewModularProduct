@@ -85,3 +85,16 @@ test('the override never bypasses other checks, and is not recorded when the let
   assert.equal(ok.status, 200);
   assert.equal(f.store.get('r').refinementHistory.at(-1).lengthOverride, undefined);
 });
+
+test('"Allow over the word limit" shows next to Polish, remembers the choice, and a proposal polished with it applies and records the override', async t => {
+  const f = await fixture(t);
+  const page = await (await fetch(f.url + '/applications/r')).text();
+  assert.match(page, /<input type="checkbox" name="allowOverLength" value="true"> Allow over the word limit/);
+  f.store.set('r', {...f.store.get('r'), allowOverLength: true, refinementProposal: {...f.store.get('r').refinementProposal, allowOverLength: true}});
+  assert.match(await (await fetch(f.url + '/applications/r')).text(), /name="allowOverLength" value="true" checked>/);
+  const response = await apply(f);
+  assert.equal(response.status, 200, (await response.text()).slice(0, 300));
+  const last = f.store.get('r').refinementHistory.at(-1);
+  assert.ok(last.lengthOverride.wordCount > 400);
+  assert.equal(last.lengthOverride.maximumWords, 400);
+});

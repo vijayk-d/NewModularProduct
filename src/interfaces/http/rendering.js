@@ -754,7 +754,7 @@ export function renderRefinementPanel({
   relationshipSource = 'default',
   relationshipSuggestion = null,
   allowWithoutOrganisationResearch = false,
-  letterLengthMode='standard',qualityMaximumWords=500,rejectedRefinementProposal=null
+  letterLengthMode='standard',qualityMaximumWords=500,rejectedRefinementProposal=null,allowOverLength=false
 }) {
   const values = getSelectableCompanyValues(research);
   const selectedTone = normalizeLetterTone(letterTone);
@@ -792,7 +792,7 @@ export function renderRefinementPanel({
         <fieldset class="workspace-choice-cards" data-choice-kind="length"><legend>Letter length for the next polish</legend><div class="workspace-choice-options">
         ${['standard','extended'].map(mode=>{const p=lengthPolicy(mode,qualityMaximumWords);return `<label class="workspace-choice-card"><input type="radio" name="letterLengthMode" value="${mode}"${mode===letterLengthMode?' checked':''}><span><strong>${mode==='standard'?'Standard senior':'Extended strategic'}</strong><small>${p.targetMinimum}–${p.maximumWords} complete-letter words</small></span></label>`;}).join('')}
         ${(()=>{const customMax=Math.max(CUSTOM_WORDS.minimum,Math.min(CUSTOM_WORDS.maximum,Math.floor(Number(qualityMaximumWords)/CUSTOM_WORDS.step)*CUSTOM_WORDS.step||500)),current=/^custom-\d{3}$/.test(letterLengthMode)?lengthPolicy(letterLengthMode,qualityMaximumWords).maximumWords:Math.min(350,customMax),p=lengthPolicy(customLengthMode(current),qualityMaximumWords);return `<label class="workspace-choice-card workspace-choice-card-custom"><input type="radio" name="letterLengthMode" value="${customLengthMode(current)}" data-custom-length${/^custom-/.test(letterLengthMode)?' checked':''}><span><strong>Custom</strong><small><input type="number" inputmode="numeric" min="${CUSTOM_WORDS.minimum}" max="${customMax}" step="${CUSTOM_WORDS.step}" value="${current}" aria-label="Custom letter length in words" data-custom-length-words> words maximum · target <span data-custom-length-range>${p.targetMinimum}–${p.maximumWords}</span></small></span></label>`;})()}
-        </div></fieldset><p class="rich-editor-notice">Extended and Custom are explicit choices. No padding, truncation or automatic paid retry. Existing .env caps are respected (custom maximum ${escapeHtml(String(qualityMaximumWords))} words). Page fit requires a separate rendered check.</p>
+        </div></fieldset><label class="length-override" data-allow-over-length><input type="checkbox" name="allowOverLength" value="true"${allowOverLength?' checked':''}> Allow over the word limit: keep the polished letter even if it runs over, and I will check the length before applying it</label><p class="rich-editor-notice">Extended and Custom are explicit choices. No padding, truncation or automatic paid retry. Existing .env caps are respected (custom maximum ${escapeHtml(String(qualityMaximumWords))} words). Page fit requires a separate rendered check.</p>
         <label for="polishing-model">Polishing model</label>
         <input type="hidden" name="polishingCostGuard" value="required">
         <select id="polishing-model" name="polishingModel" data-selection-explicit="${polishingModelExplicit ? 'true' : 'false'}">
@@ -1026,7 +1026,7 @@ export function renderApplicationReview({
   refinementLastAttempt = null,
   polishingModelExplicit = false,
   letterTone = 'professional',
-  letterLengthMode='standard',currentLetterLengthMode='standard',qualityMaximumWords=500,rejectedRefinementProposal=null,
+  letterLengthMode='standard',currentLetterLengthMode='standard',qualityMaximumWords=500,rejectedRefinementProposal=null,allowOverLength=false,
   refinementProposal = null,
   selectedCvRoleCode = '',
   cvSelectionMessage = '',
@@ -1066,7 +1066,7 @@ export function renderApplicationReview({
     polishingInstructions,
     scenarioSelectionReferences,
     applicationRoleVersion:roleState?.version||'',
-    letterLengthMode,qualityMaximumWords,rejectedRefinementProposal,
+    letterLengthMode,qualityMaximumWords,rejectedRefinementProposal,allowOverLength,
     advertiserRelationship:relationshipChoice.relationship,
     relationshipSource:relationshipChoice.source,
     relationshipSuggestion,

@@ -265,7 +265,7 @@ function validateProposal(result, request) {
 
   let quality;
   try {quality=assertLetterLength(proposedDraft,{mode:request.letterLengthMode,maxWords:request.maxWords,advertUrl:request.jobAdvertLink});}
-  catch(error){error.rejectedProposal={proposedDraft,quality:error.quality,letterLengthMode:error.quality?.mode,lengthCheckFailed:true,warnings:[error.message]};throw error;}
+  catch(error){if(error.code==='REFINEMENT_LENGTH_EXCEEDED'&&request.allowOverLength===true&&error.quality)quality=error.quality;else{error.rejectedProposal={proposedDraft,quality:error.quality,letterLengthMode:error.quality?.mode,lengthCheckFailed:true,warnings:[error.message]};throw error;}}
   if(evidenceAudit) quality=reconcileQualityV2(quality);
   return {
     ...(evidenceAudit?{evidenceAudit}:{}),
