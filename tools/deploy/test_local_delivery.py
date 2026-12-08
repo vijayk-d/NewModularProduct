@@ -82,6 +82,24 @@ class Tests(unittest.TestCase):
    with self.assertRaises(RuntimeError):
     with d.delivery_lock(self.prod):pass
   self.assertFalse((self.prod/'delivery.lock').exists())
+ def test_a_lock_left_by_an_interrupted_ship_is_moved_aside_not_deleted(self):
+  self.prod.mkdir(parents=True,exist_ok=True)
+  for leftover in ['999999999','']:  # a process that no longer exists; an empty lock from a crash mid-write
+   (self.prod/'delivery.lock').write_text(leftover)
+   with contextlib.redirect_stdout(io.StringIO()) as out:
+    with d.delivery_lock(self.prod):self.assertEqual((self.prod/'delivery.lock').read_text(),str(os.getpid()))
+   self.assertIn('Stale delivery lock',out.getvalue())
+   self.assertFalse((self.prod/'delivery.lock').exists())
+  kept=sorted(p.read_text() for p in self.prod.glob('delivery.lock.stale-*'))
+  self.assertEqual(kept,['','999999999'],'both old locks kept for inspection')
+ def test_a_lock_held_by_a_live_python_process_is_never_taken(self):
+  self.prod.mkdir(parents=True,exist_ok=True)
+  (self.prod/'delivery.lock').write_text(str(os.getpid()))
+  with self.assertRaises(RuntimeError) as e:
+   with d.delivery_lock(self.prod):pass
+  self.assertIn('still running',str(e.exception))
+  self.assertEqual((self.prod/'delivery.lock').read_text(),str(os.getpid()))
+  self.assertEqual(list(self.prod.glob('delivery.lock.stale-*')),[])
  def test_production_root_outside_repository(self):
   self.gitinit()
   with self.assertRaises(RuntimeError):d.prod_root(self.args(production_root=str(self.root/'production')))

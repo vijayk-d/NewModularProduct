@@ -165,7 +165,19 @@ def prod_root(args):
 def delivery_lock(prod):
  prod.mkdir(parents=True,exist_ok=True);p=prod/'delivery.lock'
  try:fd=os.open(p,os.O_CREAT|os.O_EXCL|os.O_WRONLY)
- except FileExistsError:fail('Delivery lock exists; inspect the previous operation rather than deleting it blindly.')
+ except FileExistsError:
+  # A ship that was interrupted (window closed, Ctrl+C, crash) leaves its lock behind. If the process that wrote it is
+  # gone, move the lock aside (never delete it) and carry on; a live Python process keeps it, so two ships never overlap.
+  try:raw=p.read_text(encoding='utf-8').strip()
+  except OSError:raw=''
+  image=pid_image(raw) if raw.isdigit() else None
+  if image is not None and (image=='' or 'python' in Path(image).name.lower()):
+   fail('Another ship or delivery is still running (PID '+raw+'). Wait for it to finish, or close its window, then ship again.')
+  base='delivery.lock.stale-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ');dest=prod/base;n=1
+  while dest.exists():dest=prod/(base+'-'+str(n));n+=1  # the Windows clock can repeat; never overwrite a kept lock
+  p.replace(dest);print('Stale delivery lock (PID '+(raw or '?')+' not running) moved to '+str(dest)+'; continuing.',flush=True)
+  try:fd=os.open(p,os.O_CREAT|os.O_EXCL|os.O_WRONLY)
+  except FileExistsError:fail('Another ship started at the same moment. Wait for it to finish, then ship again.')
  os.write(fd,str(os.getpid()).encode());os.close(fd)
  try:yield
  finally:p.unlink(missing_ok=True)
