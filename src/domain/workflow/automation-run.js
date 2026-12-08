@@ -39,16 +39,30 @@ export function completeStep(run, id, {now = Date.now(), warning = '', spentUsd 
   const next = IDS[IDS.indexOf(id) + 1] || 'review';
   const warnings = warning ? [...run.warnings, warning] : run.warnings;
   const done = [...run.done, id];
-  return {...run, done, warnings, spentUsd: Math.round((run.spentUsd + Number(spentUsd || 0)) * 1e6) / 1e6, step: next,
+  const spent = Math.round((run.spentUsd + Number(spentUsd || 0)) * 1e6) / 1e6;
+  // Paused by you while this step ran: it finishes, and the run waits before the next step for your changes.
+  if (run.pausedByYou && run.status === 'stopped' && next !== 'review')
+    return {...run, done, warnings, spentUsd: spent, step: next, status: 'stopped', updatedAt: now, message: pausedAfter(id)};
+  return {...run, done, warnings, spentUsd: spent, step: next, pausedByYou: false,
     status: next === 'review' ? 'finished' : 'running', updatedAt: now, message: ''};
 }
 
+const pausedAfter = id => 'Paused by you after ' + stepLabel(id) + '. Make your changes, then Continue automation.';
+
+// Your Pause: the step already running finishes (it is never cut off halfway), then the run waits for Continue automation.
+export function pauseRun(run, {now = Date.now()} = {}) {
+  if (run.status !== 'running') return run;
+  return {...run, status: 'stopped', pausedByYou: true, updatedAt: now,
+    message: 'Paused by you. ' + stepLabel(run.step) + ' finishes first if it has started; then make your changes and Continue automation.'};
+}
+
 // A stop keeps everything done so far; Continue automation picks up at the same step. No automatic retry.
+// A step's own stop (it needs you) replaces a pause, so Continue then answers that step's question.
 export function stopRun(run, reason, {now = Date.now()} = {}) {
-  return {...run, status: 'stopped', message: String(reason || 'Stopped.'), updatedAt: now};
+  return {...run, status: 'stopped', pausedByYou: false, message: String(reason || 'Stopped.'), updatedAt: now};
 }
 export function continueRun(run, {now = Date.now()} = {}) {
-  return run.status === 'stopped' ? {...run, status: 'running', message: '', updatedAt: now} : run;
+  return run.status === 'stopped' ? {...run, status: 'running', pausedByYou: false, message: '', updatedAt: now} : run;
 }
 export function skipStep(run, id, reason, options = {}) {
   return completeStep(run, id, {...options, warning: reason});
@@ -143,4 +157,9 @@ export function diagnosticsReport(run, {page = '', userAgent = '', appVersion = 
     ...(run.log || []).map(e => `${time(e.t)} [${e.step}] ${e.kind}: ${e.text}`)
   ];
   return lines.join('\n');
+}
+
+// A step keeps working while the run is running, and also after your Pause until that step has finished.
+export function isWorking(run) {
+  return Boolean(run) && (run.status === 'running' || (run.status === 'stopped' && run.pausedByYou === true));
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, RUN_MAX_AGE_MS} from '../../src/domain/workflow/automation-run.js';
+import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, pauseRun, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, RUN_MAX_AGE_MS} from '../../src/domain/workflow/automation-run.js';
 
 test('a run walks the agreed steps in order and ends waiting for you, never sending', () => {
   assert.deepEqual(AUTOMATION_STEPS.map(s => s.id), ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply', 'keywords', 'save', 'queue', 'draft', 'review']);
@@ -66,4 +66,25 @@ test('the diagnostics log keeps the latest events, masks emails and reads as a p
   assert.match(report, /\[prepare\] stop: invalid_grant for \[email\]/);
   assert.ok(!report.includes('@example.test'), 'no email address in the report');
   assert.equal(diagnosticsReport(null), 'No automation run in this browser.');
+});
+
+test('a pause during a step holds: the step finishes, then the run waits before the next step', () => {
+  let run = {...startRun({maxUsd: 0.1, now: 0}), step: 'polish', done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios']};
+  run = pauseRun(run, {now: 5});
+  assert.deepEqual([run.status, run.pausedByYou, run.step], ['stopped', true, 'polish']);
+  assert.ok(run.message.startsWith('Paused by you. Polish cover letter (paid) finishes first'), run.message);
+  run = completeStep(run, 'polish', {now: 6, spentUsd: 0.02});
+  assert.deepEqual([run.status, run.step, run.pausedByYou, run.spentUsd], ['stopped', 'apply', true, 0.02]);
+  assert.equal(run.message, 'Paused by you after Polish cover letter (paid). Make your changes, then Continue automation.');
+  run = continueRun(run, {now: 7});
+  assert.deepEqual([run.status, run.step, run.pausedByYou], ['running', 'apply', false]);
+  assert.equal(completeStep(run, 'apply', {now: 8}).status, 'running', 'without a pause the run carries on');
+});
+
+test("a step's own question replaces a pause, and the last step still finishes the run", () => {
+  let run = pauseRun({...startRun({maxUsd: 0.1, now: 0}), step: 'draft'}, {now: 1});
+  assert.equal(stopRun(run, 'Your decision is needed.').pausedByYou, false);
+  run = completeStep(run, 'draft', {now: 2});
+  assert.deepEqual([run.status, run.step, run.pausedByYou], ['finished', 'review', false]);
+  assert.equal(pauseRun(stopRun(startRun({maxUsd: 0, now: 0}), 'Needs you.')).pausedByYou, false, 'only a running run pauses');
 });

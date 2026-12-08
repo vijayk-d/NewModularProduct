@@ -326,3 +326,23 @@ test('after you send the drafts of a finished run, it announces the result and t
   expect(await page.evaluate(() => window.__spoken)).toEqual(['Sending finished. 2 emails sent. Automation complete.']);
   expect(await page.evaluate(() => localStorage.getItem('jobapp.automation.run'))).toBeNull();
 });
+
+test('Pause during a step lets that step finish, then the run waits until you Continue automation', async ({page, app}) => {
+  test.setTimeout(60000);
+  page.on('dialog', d => { throw new Error('No browser dialog expected: ' + d.message()); });
+  // The Keywords check is held for a moment so Pause lands while the step is working.
+  await page.route('**/api/reviews/*/keywords', async route => { await new Promise(r => setTimeout(r, 2500)); await route.continue(); });
+  await seed(page, run('keywords', {done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply']}));
+  await page.goto(app.url + '/applications/r1');
+  const panel = page.locator('#automation-panel');
+  await panel.getByRole('button', {name: 'Pause'}).click();
+  await expect(panel.locator('strong').first()).toHaveText(/Pausing: finishing Keywords|Automation paused/);
+  await expect(panel.locator('strong').first()).toHaveText('Automation paused', {timeout: 30000});
+  await expect(panel.locator('[data-automation-message]')).toHaveText(/^Paused by you after .*Keywords.*Make your changes, then Continue automation\.$/);
+  await expect(panel.locator('[data-automation-step="keywords"]')).toHaveAttribute('data-state', 'done');
+  await expect(panel.locator('[data-automation-step="save"]')).toHaveAttribute('data-state', 'stopped');
+  await page.waitForTimeout(1500);
+  await expect(panel.locator('[data-automation-step="save"]')).toHaveAttribute('data-state', 'stopped');
+  await panel.getByRole('button', {name: 'Continue automation'}).click();
+  await expect(panel.locator('[data-automation-message]')).toHaveText(/No contact with an email address to queue/, {timeout: 30000});
+});

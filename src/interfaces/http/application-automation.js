@@ -1,7 +1,7 @@
 // Automate: one advert from the form to Gmail drafts, using the page's own controls, and a pause before sending.
 // It never sends, never retries an external step, and stops (keeping what is done) whenever something needs you.
 // The run is remembered in this browser so it carries on across the page loads that Generate and Polish cause.
-import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, contactImportGaps, sendingSettled, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
+import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, pauseRun, isWorking, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, contactImportGaps, sendingSettled, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
 import {completionCue, sentCue, createSoundCues, readSoundChoice, saveSoundChoice, SOUND_CHOICES} from './automation-sound.js';
 
 export const RUN_KEY = 'jobapp.automation.run';
@@ -32,7 +32,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
   const write = run => { const before = read(); if (run) run = {...run, updatedAt: now()}; try { if (run) store.setItem(RUN_KEY, JSON.stringify(run)); else store.removeItem(RUN_KEY); } catch {} try { cues.play(completionCue(before, run)); } catch {} render(); return run; };
   const $ = s => doc.querySelector(s);
   const note = (kind, text) => { const r = read(); if (r) write(logEvent(r, {kind, text}, now())); };
-  const live = () => { const r = read(); return Boolean(r && isLive(r, now()) && r.status === 'running'); };
+  const live = () => { const r = read(); return Boolean(r && isLive(r, now()) && isWorking(r)); };
   const reviewId = () => $('input[name="reviewId"]')?.value || '';
   const form = () => doc.getElementById('application-form');
   async function api(url, body) {
@@ -50,11 +50,11 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     b.click(); await wait(300);
     return Boolean(await until(() => !b.disabled && !/Saving application|Unsaved|Local edits remain/.test(status()), 20000));
   }
-  async function until(test, ms, step = 500) { const g = generation, end = now() + ms; while (now() < end) { const v = test(); if (v) return v; if (read()?.status !== 'running' || g !== generation) return null; await wait(step); } return test(); }
+  async function until(test, ms, step = 500) { const g = generation, end = now() + ms; while (now() < end) { const v = test(); if (v) return v; if (!isWorking(read()) || g !== generation) return null; await wait(step); } return test(); }
   const changed = el => el.dispatchEvent(new (doc.defaultView.Event)('change', {bubbles: true}));
 
   // ---- Progress panel: every step with its state, the reason for a stop, and Stop / Continue automation.
-  let panel, soundLabel;
+  let panel, soundLabel, stepBusy = false;
   function render() {
     const run = read();
     if (!isLive(run, now()) && run?.status !== 'finished') { panel?.remove(); panel = null; return; }
@@ -74,16 +74,23 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       if (state === 'done') li.style.color = '#166534';
       list.append(li);
     });
-    const head = doc.createElement('strong'); head.textContent = run.status === 'finished' ? 'Automation finished: nothing has been sent' : run.status === 'stopped' ? 'Automation stopped' : 'Automation running';
+    // Paused while a step in this tab is still working: it finishes first, and Continue waits until it has.
+    const pausing = run.status === 'stopped' && run.pausedByYou === true && stepBusy;
+    const head = doc.createElement('strong'); head.textContent = run.status === 'finished' ? 'Automation finished: nothing has been sent' : pausing ? 'Pausing: finishing ' + stepLabel(run.step) + '…' : run.status === 'stopped' ? (run.pausedByYou ? 'Automation paused' : 'Automation stopped') : 'Automation running';
     const message = doc.createElement('p'); message.dataset.automationMessage = ''; message.setAttribute('role', 'status'); message.style.margin = '4px 0';
-    message.textContent = run.message || (run.status === 'running' ? 'Working on: ' + stepLabel(run.step) + '. You can stop after this step.' : '');
+    message.textContent = run.message || (run.status === 'running' ? 'Working on: ' + stepLabel(run.step) + '. Pause any time: this step finishes first.' : '');
     const cost = doc.createElement('p'); cost.style.margin = '4px 0'; cost.textContent = `Approved for paid steps: $${run.maxUsd.toFixed(2)} · estimated so far: $${run.spentUsd.toFixed(4)} · last update ${new Date(run.updatedAt || now()).toLocaleTimeString('en-GB')}`;
     const children = [head, message, list, cost];
     if (run.warnings.length) { const w = doc.createElement('ul'); w.dataset.automationWarnings = ''; for (const t of run.warnings) { const li = doc.createElement('li'); li.textContent = t; w.append(li); } children.push(doc.createTextNode('To review:'), w); }
     const actions = doc.createElement('div'); actions.style.display = 'flex'; actions.style.gap = '6px'; actions.style.flexWrap = 'wrap';
     const button = (text, fn) => { const b = doc.createElement('button'); b.type = 'button'; b.textContent = text; b.addEventListener('click', fn); actions.append(b); return b; };
-    if (run.status === 'running') button('Stop', () => write(stopRun(read(), 'Stopped by you. Everything done so far is kept; Continue automation carries on from this step.', {now: now()})));
-    if (run.status === 'stopped') { button('Continue automation', () => { const r = read(); write({...continueRun(r, {now: now()}), acknowledged: r.step}); go(); }); button('End automation', () => write(null)); }
+    if (run.status === 'running') { const p = button('Pause', () => write(pauseRun(read(), {now: now()}))); p.title = 'The step already running finishes, then the run waits so you can make changes. Continue automation carries on.'; }
+    if (run.status === 'stopped') {
+      // Continue after a step's own question answers it (acknowledged); after your Pause it simply carries on.
+      const c = button('Continue automation', () => { const r = read(); write({...continueRun(r, {now: now()}), acknowledged: r.pausedByYou ? r.acknowledged : r.step}); go(); });
+      if (pausing) { c.disabled = true; c.title = 'Waiting for ' + stepLabel(run.step) + ' to finish.'; }
+      button('End automation', () => write(null));
+    }
     if (run.status === 'finished') button('Close', () => write(null));
     const report = () => diagnosticsReport(read(), {page: doc.defaultView.location.pathname, userAgent: doc.defaultView.navigator.userAgent});
     const copy = button('Copy diagnostics', async () => {
@@ -265,7 +272,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       const startedAt = now(), counts = [], mine = generation;
       write({...read(), message: 'LinkedIn tabs are open. Waiting for the contact bridge to import contacts (up to 2 minutes)…'});
       for (;;) {
-        if (read()?.status !== 'running' || generation !== mine) return 'stopped';
+        if (!isWorking(read()) || generation !== mine) return 'stopped';
         try { const d = await api('/api/recruiter-contacts/linking?reviewId=' + encodeURIComponent(reviewId())); counts.push((d.linked || d.linkedContacts || []).length + (d.unlinked || d.unlinkedContacts || d.contacts || []).length); } catch { counts.push(counts.at(-1) || 0); }
         const s = contactsSettled(counts, startedAt, now());
         if (s.settled) {
@@ -464,8 +471,10 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
         showStep(run.step);
         const began = now();
         let outcome;
+        stepBusy = true;
         try { outcome = await withTimeout(step(run), STEP_LIMIT_MS[run.step] || 60000, 'This step took longer than expected.'); }
         catch (e) { note('error', (e?.message || String(e)) + (e?.stack ? ' | ' + String(e.stack).split('\n').slice(1, 3).join(' ') : '')); outcome = mine === generation ? stop(e.message + ' Nothing was retried; Continue automation tries this step once more when you are ready.') : 'stopped'; }
+        finally { stepBusy = false; try { render(); } catch {} }
         note('end', run.step + ' → ' + outcome + ' after ' + Math.round((now() - began) / 1000) + 's');
         if (outcome !== 'next') break;
       }
@@ -507,7 +516,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
 export function observePage(doc, automation, {now = () => Date.now()} = {}) {
   const win = doc.defaultView;
   if (!win || win.__automationObserver) return; win.__automationObserver = true;
-  const live = () => { const r = automation.read(); return Boolean(r && r.status === 'running'); };
+  const live = () => { const r = automation.read(); return isWorking(r); };
   const note = (kind, text) => { if (live()) { const r = automation.read(); automation.write(logEvent(r, {kind, text}, now())); } };
   win.addEventListener('error', e => note('page-error', (e.message || 'Script error') + (e.filename ? ' at ' + String(e.filename).replace(/^https?:\/\/[^/]+/, '') + ':' + e.lineno : '')));
   win.addEventListener('unhandledrejection', e => note('page-error', 'Unhandled: ' + (e.reason?.message || String(e.reason))));
