@@ -201,7 +201,7 @@ test('choosing the CV works when the form already shows it: the evidence is load
     route.fulfill({json: {ok: true, catalogue: {roleCode, sourceHash: 'hash-' + roleCode, omittedCount: 0, candidates: [
       {id: roleCode + '-1', text: 'Led agile delivery for five squads.', relevance: roleCode === 'SM' ? 6 : 2, signals: {method: true, measurement: false, timeframe: false}, attribution: 'Synthetic CV', context: 'Synthetic'}]}}});
   });
-  await seed(page, run('prepare', {status: 'stopped', message: 'Seeded.', reviewId: ''}));
+  await seed(page, run('prepare', {status: 'stopped', message: 'Seeded.', reviewId: '', autoCv: true}));
   await page.goto(app.url + '/');
   await page.locator('[name="jobDescriptionText"]').fill('Scrum master for agile delivery squads.');
   // The form remembers the last CV: it already shows SM, but its statements are not loaded.
@@ -228,7 +228,7 @@ test('the evidence CV is the highest ATS-scored CV, even when another CV has str
     route.fulfill({json: {ok: true, catalogue: {roleCode, sourceHash: 'hash-' + roleCode, omittedCount: 0, candidates: [
       {id: roleCode + '-1', text: 'Led agile delivery for five squads.', relevance: roleCode === 'SM' ? 6 : 2, signals: {method: true, measurement: false, timeframe: false}, attribution: 'Synthetic CV', context: 'Synthetic'}]}}});
   });
-  await seed(page, run('prepare', {status: 'stopped', message: 'Seeded.', reviewId: ''}));
+  await seed(page, run('prepare', {status: 'stopped', message: 'Seeded.', reviewId: '', autoCv: true}));
   await page.goto(app.url + '/');
   await page.locator('[name="jobDescriptionText"]').fill('Project manager for agile delivery squads.');
   const panel = page.locator('#automation-panel');
@@ -240,6 +240,49 @@ test('the evidence CV is the highest ATS-scored CV, even when another CV has str
   expect(log).toContain('ATS ranking: PM=84, SM=52');
   expect(log).toContain('Chosen: evidence CV PM; role codes PM');
   expect(log).toContain('chosen by highest ATS score (84)');
+});
+
+test('by default the run uses the CV and role codes you chose on the form and does not rank CVs', async ({page, app}) => {
+  test.setTimeout(60000);
+  const roles = [{roleCode: 'PM', roleName: 'Project Manager', hasDocument: true}, {roleCode: 'SM', roleName: 'Scrum Master', hasDocument: true}];
+  await page.route('**/api/preparation/options', route => route.fulfill({json: {ok: true, roles}}));
+  await page.route('**/api/preparation/cv-ranking', route => route.fulfill({json: {ok: true, ranked: [{roleCode: 'SM', roleName: 'Scrum Master', score: 90, hasDocument: true}]}}));
+  await page.route('**/api/preparation/achievements', async route => {
+    const {roleCode} = route.request().postDataJSON();
+    route.fulfill({json: {ok: true, catalogue: {roleCode, sourceHash: 'hash-' + roleCode, omittedCount: 0, candidates: [
+      {id: roleCode + '-1', text: 'Led agile delivery for five squads.', relevance: roleCode === 'SM' ? 6 : 2, signals: {method: true, measurement: false, timeframe: false}, attribution: 'Synthetic CV', context: 'Synthetic'}]}}});
+  });
+  await page.goto(app.url + '/');
+  const autoCv = page.locator('[data-automation-approval]').getByLabel('Choose CVs automatically');
+  await expect(autoCv).toBeVisible();
+  await expect(autoCv).not.toBeChecked();
+  await seed(page, run('prepare', {status: 'stopped', message: 'Seeded.', reviewId: ''}));
+  await page.goto(app.url + '/');
+  await page.locator('[name="jobDescriptionText"]').fill('Scrum master for agile delivery squads.');
+  await expect(page.locator('#achievement-cv option[value="PM"]')).toHaveCount(1);
+  await page.locator('#achievement-cv').selectOption('PM');
+  await page.locator('#preferred-role-list input[value="PM"]').check();
+  const panel = page.locator('#automation-panel');
+  await panel.getByRole('button', {name: 'Continue automation'}).click();
+  await expect(panel.locator('[data-automation-step="prepare"]')).toHaveAttribute('data-state', 'done', {timeout: 30000});
+  await expect(page.locator('[name="achievementCvRoleCode"]')).toHaveValue('PM');
+  await expect(page.locator('#preferred-role-list input[value="PM"]')).toBeChecked();
+  await expect(page.locator('#preferred-role-list input[value="SM"]')).not.toBeChecked();
+  const log = await page.evaluate(() => JSON.parse(localStorage.getItem('jobapp.automation.run')).log.map(e => e.text).join('\n'));
+  expect(log).toContain('Your choice: evidence CV PM; role codes PM');
+  expect(log).not.toContain('Chosen: evidence CV');
+});
+
+test('by default the run asks you to choose the CV when none is chosen on the form', async ({page, app}) => {
+  const roles = [{roleCode: 'PM', roleName: 'Project Manager', hasDocument: true}];
+  await page.route('**/api/preparation/options', route => route.fulfill({json: {ok: true, roles}}));
+  await seed(page, run('prepare', {status: 'stopped', message: 'Seeded.', reviewId: ''}));
+  await page.goto(app.url + '/');
+  await page.locator('#achievement-cv').evaluate(s => { s.value = ''; });
+  const panel = page.locator('#automation-panel');
+  await panel.getByRole('button', {name: 'Continue automation'}).click();
+  await expect(panel.locator('[data-automation-message]')).toHaveText(/Your decision is needed: choose the CV for evidence and attachment/, {timeout: 30000});
+  await expect(panel.locator('[data-automation-step="prepare"]')).toHaveAttribute('data-state', 'stopped');
 });
 
 test('completed steps chime, a stop needing you sounds, and "Chime and voice" also speaks', async ({page, app}) => {

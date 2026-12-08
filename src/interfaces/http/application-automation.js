@@ -128,7 +128,11 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     label.title = limit.title;
     const start = automate; start.dataset.automationStart = '';
     const status = doc.createElement('p'); status.setAttribute('role', 'status'); status.dataset.automationStartStatus = '';
-    box.append(label, limit, automate);
+    // CVs are yours to choose by default: the run uses the evidence CV and role codes on the form. Tick to let it choose.
+    const autoCv = doc.createElement('input'); autoCv.type = 'checkbox'; autoCv.id = 'automation-auto-cv'; autoCv.checked = false;
+    const autoCvLabel = doc.createElement('label'); autoCvLabel.htmlFor = 'automation-auto-cv'; autoCvLabel.textContent = 'Choose CVs automatically';
+    autoCvLabel.title = autoCv.title = 'Unticked (default): automation uses the CV for evidence and attachment, and the role codes, that you chose on this form. Ticked: automation compares your CVs with the advert and chooses them.';
+    box.append(label, limit, autoCv, autoCvLabel, automate);
     actions.append(box); actions.after(status);
     start.addEventListener('click', () => {
       const jobImportId = f.elements.namedItem('jobImportId')?.value || '';
@@ -136,11 +140,31 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       try {
         // A recruiter's emailed advert (internal link on recruiter-email.invalid): the recruiter is the contact, no LinkedIn search.
         let emailAdvert = false; try { emailAdvert = new URL(f.elements.namedItem('jobAdvertLink')?.value || '').hostname === 'recruiter-email.invalid'; } catch {}
-        const run = {...startRun({jobImportId, jobTitle: f.elements.namedItem('jobTitle')?.value || '', maxUsd: limit.value, now: now()}), emailAdvert};
+        const run = {...startRun({jobImportId, jobTitle: f.elements.namedItem('jobTitle')?.value || '', maxUsd: limit.value, now: now()}), emailAdvert, autoCv: autoCv.checked === true};
         try { store.setItem(DEFAULT_LIMIT_KEY, String(limit.value)); } catch {}
         status.textContent = ''; write(run); go();
       } catch (e) { status.textContent = e.message; }
     });
+  }
+
+  // Puts the evidence CV in the form and waits until its statements are loaded, then finishes Prepare.
+  async function loadEvidence(run, f, evidenceCv, who) {
+    const cv = doc.getElementById('achievement-cv');
+    if (!cv) return stop('The evidence CV choice is not on this page.');
+    // Loaded means the form holds this CV's code and source hash. When the box already shows the CV (the form remembers
+    // your last choice) a change event does nothing and Load achievements can be disabled, so it is chosen again.
+    const code = f.elements.namedItem('achievementCvRoleCode'), hash = f.elements.namedItem('achievementSourceHash');
+    const loaded = () => code?.value === evidenceCv && Boolean(hash?.value) && Boolean(doc.querySelector('#achievement-options input[type="checkbox"], #achievement-options p'));
+    write({...read(), message: 'Loading the evidence statements from ' + evidenceCv + '…'});
+    if (cv.value !== evidenceCv) { cv.value = evidenceCv; changed(cv); note('info', 'Evidence CV set to ' + evidenceCv); }
+    else if (!loaded()) { cv.value = ''; changed(cv); cv.value = evidenceCv; changed(cv); note('info', 'Evidence CV already chosen; loading its statements'); }
+    else note('info', 'Evidence CV already loaded');
+    const ready = await until(loaded, 30000);
+    if (!ready) return stop(who + ' (' + evidenceCv + ') did not finish loading its evidence: ' + (doc.getElementById('achievement-status')?.textContent || 'no message') + ' Check the CV, then Continue automation.');
+    note('info', (doc.getElementById('achievement-status')?.textContent || '').slice(0, 120));
+    const poster = f.elements.namedItem('importJobPosters');
+    if (poster && !poster.disabled) poster.checked = true;
+    return done(run, 'prepare');
   }
 
   // ---- Steps. Each returns nothing when done (the run moves on) and stops the run itself when it needs you.
@@ -148,6 +172,15 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     async prepare(run) {
       const f = form(); if (!f) return stop('The application form is not on this page.');
       const jd = f.elements.namedItem('jobDescriptionText')?.value || '';
+      if (run.autoCv !== true) {
+        // Your choice: keep the CV and role codes on the form exactly as you set them, and only make sure its evidence is loaded.
+        const cv = doc.getElementById('achievement-cv');
+        if (!cv) return stop('The evidence CV choice is not on this page.');
+        if (!cv.value) return ask('choose the CV for evidence and attachment (and tick its role codes) on the form. To let automation choose, End automation, tick "Choose CVs automatically" and press Automate again.', cv);
+        const ticked = [...(doc.getElementById('preferred-role-list')?.querySelectorAll('input[type="checkbox"]:checked') || [])].map(b => b.value);
+        note('info', 'Your choice: evidence CV ' + cv.value + '; role codes ' + (ticked.join(', ') || 'none ticked'));
+        return loadEvidence(run, f, cv.value, 'Your chosen CV');
+      }
       if (!jd.trim()) return stop('The advert has no job description, so the CV cannot be chosen.');
       const {roles} = await api('/api/preparation/options');
       const scores = [];
@@ -169,22 +202,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       if (!choice.evidenceCv) return stop('No CV matches this advert well enough to choose one. Choose the role codes and CV yourself, then Continue automation.');
       const list = doc.getElementById('preferred-role-list');
       for (const box of list?.querySelectorAll('input[type="checkbox"]') || []) { const want = choice.roleCodes.includes(box.value); if (box.checked !== want) { box.checked = want; changed(box); } }
-      const cv = doc.getElementById('achievement-cv');
-      if (!cv) return stop('The evidence CV choice is not on this page.');
-      // Loaded means the form holds this CV's code and source hash. When the box already shows the CV (the form remembers
-      // your last choice) a change event does nothing and Load achievements can be disabled, so it is chosen again.
-      const code = f.elements.namedItem('achievementCvRoleCode'), hash = f.elements.namedItem('achievementSourceHash');
-      const loaded = () => code?.value === choice.evidenceCv && Boolean(hash?.value) && Boolean(doc.querySelector('#achievement-options input[type="checkbox"], #achievement-options p'));
-      write({...read(), message: 'Loading the evidence statements from ' + choice.evidenceCv + '…'});
-      if (cv.value !== choice.evidenceCv) { cv.value = choice.evidenceCv; changed(cv); note('info', 'Evidence CV set to ' + choice.evidenceCv); }
-      else if (!loaded()) { cv.value = ''; changed(cv); cv.value = choice.evidenceCv; changed(cv); note('info', 'Evidence CV already chosen; loading its statements'); }
-      else note('info', 'Evidence CV already loaded');
-      const ready = await until(loaded, 30000);
-      if (!ready) return stop('The chosen CV (' + choice.evidenceCv + ') did not finish loading its evidence: ' + (doc.getElementById('achievement-status')?.textContent || 'no message') + ' Check the CV, then Continue automation.');
-      note('info', (doc.getElementById('achievement-status')?.textContent || '').slice(0, 120));
-      const poster = f.elements.namedItem('importJobPosters');
-      if (poster && !poster.disabled) poster.checked = true;
-      return done(run, 'prepare');
+      return loadEvidence(run, f, choice.evidenceCv, 'The chosen CV');
     },
     async generate(run) {
       const f = form();
