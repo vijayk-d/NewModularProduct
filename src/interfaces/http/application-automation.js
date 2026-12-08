@@ -7,6 +7,23 @@ import {completionCue, sentCue, createSoundCues, readSoundChoice, saveSoundChoic
 export const RUN_KEY = 'jobapp.automation.run';
 const DEFAULT_LIMIT_KEY = 'jobapp.automation.limitUsd';
 
+// Reads the outreach queue's status line after the draft step clicked Draft. The queue reports
+// "N draft(s) created; M error(s)" with a line per row. A Send batch you started yourself writes
+// "Batch finished: N confirmed sent …" (or "Background run …: N sent of T") to the same line, so
+// the automation must never call that "nothing was sent". The automation itself never sends.
+export function draftOutcome(statusText) {
+  const result = String(statusText || ''), flat = result.replace(/\s+/g, ' ').trim();
+  const counts = /(\d+) draft\(s\) created; (\d+) error\(s\)/.exec(result);
+  if (counts) {
+    if (Number(counts[2]) === 0) return {kind: 'done', created: Number(counts[1])};
+    const first = result.split('\n').slice(1).find(line => !/: draft /.test(line)) || '';
+    return {kind: 'failed', text: `${counts[1]} draft(s) created, ${counts[2]} failed: ${first.replace(/^[^:]+:\s*/, '').slice(0, 250)} Nothing was sent. Fix this, then use Retry draft in the queue (automation does not retry).`};
+  }
+  const batch = /Batch finished: (\d+) confirmed sent/.exec(flat) || /Background run \w+: (\d+) sent of/.exec(flat);
+  if (batch) return {kind: 'sent', sent: Number(batch[1]), text: `The automation created no drafts: a Send batch you started ran in this queue at the same time and ${batch[1]} email(s) were confirmed sent. See Batch results and Sent history. Rows already sent need no draft; the automation sent nothing itself. Draft any rows still waiting from the queue, or finish here.`};
+  return {kind: 'error', text: 'Gmail drafts were not created: ' + flat.slice(0, 300) + ' The automation sent nothing.'};
+}
+
 export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(...a), wait = ms => new Promise(r => setTimeout(r, ms)), now = () => Date.now(), sound = null} = {}) {
   const store = doc.defaultView.localStorage;
   const cues = sound || createSoundCues(doc.defaultView, store);
@@ -369,21 +386,18 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       const rows = section => section?.querySelectorAll('.outreach-queue-checkbox').length || 0;
       const queueSection = draft.closest('section');
       if (rows(queueSection) > DRAFT_LIMIT && run.acknowledged !== 'draft') return ask('the outreach queue for this application has ' + rows(queueSection) + ' rows, more than ' + DRAFT_LIMIT + '. Remove the rows you do not want (or tick only the ones to draft and click Draft yourself). To draft every row on this page, carry on.', queueSection);
+      const section = draft.closest('section');
+      const statusText = () => (section?.querySelector('.outreach-queue-status') || section?.querySelector('[role="status"]'))?.textContent || '';
+      // While a Send batch runs the queue disables its buttons and ignores a Draft click: say so rather than wait on it.
+      if (draft.disabled) return stop('The outreach queue is busy (' + (statusText().replace(/\s+/g, ' ').trim().slice(0, 200) || 'another queue action is running') + '). Wait until it finishes and check Batch results, then Continue automation. The automation sent nothing.');
       if (!all.checked) { all.checked = true; changed(all); }
       await wait(300);
       draft.click();
-      const section = draft.closest('section');
-      const statusText = () => (section?.querySelector('.outreach-queue-status') || section?.querySelector('[role="status"]'))?.textContent || '';
       await until(() => /Creating draft/.test(statusText()), 5000);
       const finished = await until(() => !/Creating draft/.test(statusText()) && !draft.disabled, Math.min(1740000, Math.max(180000, rows(queueSection) * 25000)), 1000);
       if (!finished) return stop('Gmail drafts are still being created. Check the outreach queue, then Continue automation.');
-      // The queue reports "N draft(s) created; M error(s)" with a line per row; anything else is an error message.
-      const result = statusText(), counts = /(\d+) draft\(s\) created; (\d+) error\(s\)/.exec(result);
-      if (!counts) return stop('Gmail drafts were not created: ' + result.replace(/\s+/g, ' ').trim().slice(0, 300) + ' Nothing was sent.');
-      if (Number(counts[2]) > 0) {
-        const first = result.split('\n').slice(1).find(line => !/: draft /.test(line)) || '';
-        return stop(`${counts[1]} draft(s) created, ${counts[2]} failed: ${first.replace(/^[^:]+:\s*/, '').slice(0, 250)} Nothing was sent. Fix this, then use Retry draft in the queue (automation does not retry).`);
-      }
+      const outcome = draftOutcome(statusText());
+      if (outcome.kind !== 'done') return stop(outcome.text);
       return done(read(), 'draft', {warning: 'Review each Gmail draft (recipient, subject, CV) before you click Send emails.'});
     }
   };
