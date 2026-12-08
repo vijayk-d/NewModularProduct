@@ -173,7 +173,8 @@ def delivery_lock(prod):
   image=pid_image(raw) if raw.isdigit() else None
   if image is not None and (image=='' or 'python' in Path(image).name.lower()):
    fail('Another ship or delivery is still running (PID '+raw+'). Wait for it to finish, or close its window, then ship again.')
-  dest=prod/('delivery.lock.stale-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ'))
+  base='delivery.lock.stale-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ');dest=prod/base;n=1
+  while dest.exists():dest=prod/(base+'-'+str(n));n+=1  # the Windows clock can repeat; never overwrite a kept lock
   p.replace(dest);print('Stale delivery lock (PID '+(raw or '?')+' not running) moved to '+str(dest)+'; continuing.',flush=True)
   try:fd=os.open(p,os.O_CREAT|os.O_EXCL|os.O_WRONLY)
   except FileExistsError:fail('Another ship started at the same moment. Wait for it to finish, then ship again.')
