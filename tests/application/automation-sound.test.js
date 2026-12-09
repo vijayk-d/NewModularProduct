@@ -134,3 +134,28 @@ test('one email sent from its row, or emails sent elsewhere, end a finished run 
   await settle();
   assert.equal(urls.length, 0, 'no run, no queue read');
 });
+
+test('a run waiting at the draft step ends when you send the emails yourself; a run on an earlier step does not', async () => {
+  class El { constructor() { this.style = {}; this.dataset = {}; } setAttribute() {} addEventListener() {} append() {} replaceChildren() {} remove() {} }
+  const storage = memory(), played = [], listeners = {};
+  let queue = [{status: 'sent'}, {status: 'sent'}];
+  const doc = {body: new El(), createElement: () => new El(), createTextNode: t => t, getElementById: () => null, querySelector: s => (s === 'input[name="reviewId"]' ? {value: 'r1'} : null), querySelectorAll: () => [], visibilityState: 'visible',
+    addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); }, defaultView: {localStorage: storage, location: {pathname: '/'}, navigator: {}, addEventListener() {}}};
+  const fetchImpl = async () => ({ok: true, json: async () => ({ok: true, items: queue})});
+  const settle = () => new Promise(r => setTimeout(r, 0));
+  const automation = createAutomation(doc, {now: () => 2, fetchImpl, sound: {play: cue => played.push(cue)}});
+  const check = automation.attachSentAnnouncement();
+  const send = detail => (listeners['nmp-emails-sent'] || []).forEach(fn => fn({detail}));
+  automation.write({...stopRun({...running('draft'), reviewId: 'r1'}, 'Gmail drafts are still being created.'), reviewId: 'r1'});
+  played.length = 0;
+  send({sent: 22, uncertain: 0, notSent: 0, source: 'batch'});
+  assert.equal(automation.read(), null, 'the Send batch ended the stopped run');
+  assert.equal(played.filter(Boolean)[0].kind, 'sent');
+  // Sent while the page was closed: the check on page load (or focus) ends it once nothing is left to send.
+  automation.write({...stopRun({...running('draft'), reviewId: 'r1'}, 'The outreach queue is busy.'), reviewId: 'r1'});
+  check(); await settle(); await settle();
+  assert.equal(automation.read(), null);
+  automation.write({...running('polish'), reviewId: 'r1'});
+  send({sent: 1, source: 'batch'});
+  assert.equal(automation.read()?.step, 'polish', 'a run before its drafts keeps going');
+});
