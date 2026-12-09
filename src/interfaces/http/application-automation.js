@@ -445,7 +445,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       return done(read(), 'draft', {warning: 'Review each Gmail draft (recipient, subject, CV) before you click Send emails.'});
     }
   };
-  const stop = reason => { write(logEvent(stopRun(read(), reason, {now: now()}), {kind: 'stop', text: reason}, now())); return 'stopped'; };
+  const stop = reason => { if (!read()) return 'ended'; write(logEvent(stopRun(read(), reason, {now: now()}), {kind: 'stop', text: reason}, now())); return 'stopped'; };
   // A decision only you can make: stop, open and point at the control, and say what to do. Continue automation resumes.
   const ask = (reason, el) => {
     if (el) { if (el.tagName === 'DETAILS') el.open = true; el.style.outline = '3px solid #d97706'; el.style.outlineOffset = '4px'; try { el.scrollIntoView({block: 'center'}); } catch {} }
@@ -471,8 +471,8 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       try { heading.focus({preventScroll: true}); } catch {}
     }
   };
-  const done = (run, id, options = {}) => { write(completeStep(read(), id, {now: now(), ...options})); return 'next'; };
-  const skip = (run, id, reason) => { write(skipStep(read(), id, reason, {now: now()})); return 'next'; };
+  const done = (run, id, options = {}) => { if (!read()) return 'ended'; write(completeStep(read(), id, {now: now(), ...options})); return 'next'; };
+  const skip = (run, id, reason) => { if (!read()) return 'ended'; write(skipStep(read(), id, reason, {now: now()})); return 'next'; };
 
   // Each go() has its own generation; Continue automation starts a new one and any older loop ends at its next check.
   let generation = 0;
@@ -505,7 +505,9 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
   // row, or emails sent from another tab, end it once no queue row of the application is still waiting.
   function attachSentAnnouncement() {
     if (doc.__automationSentListener) return; doc.__automationSentListener = true;
-    const finishedHere = () => { const run = read(); return run && run.status === 'finished' && !(run.reviewId && reviewId() && run.reviewId !== reviewId()) ? run : null; };
+    // Sending ends a run that has reached its drafts: finished, or waiting at the draft step (for example stopped
+    // there, or paused) when you sent the emails yourself. A run still on an earlier step keeps going.
+    const finishedHere = () => { const run = read(); return run && (run.status === 'finished' || run.step === 'draft') && !(run.reviewId && reviewId() && run.reviewId !== reviewId()) ? run : null; };
     const end = detail => { try { cues.play(sentCue(detail)); } catch {} write(null); };
     let checking = false;
     async function checkQueue() {
@@ -557,7 +559,9 @@ const DRAFT_STALL_MS = 180000; // no progress in the queue for this long while d
 
 export function attachAutomation(doc = document, options) {
   const automation = createAutomation(doc, options);
-  automation.attachSentAnnouncement();
+  // Emails sent while this page was closed (a background batch, another tab) end the run when you come back.
+  const checkSent = automation.attachSentAnnouncement();
+  try { const r = automation.read(); if (r && r.status !== 'running') checkSent?.(); } catch {}
   observePage(doc, automation);
   automation.attachStart();
   automation.render();
