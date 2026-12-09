@@ -88,3 +88,9 @@ test("a step's own question replaces a pause, and the last step still finishes t
   assert.deepEqual([run.status, run.step, run.pausedByYou], ['finished', 'review', false]);
   assert.equal(pauseRun(stopRun(startRun({maxUsd: 0, now: 0}), 'Needs you.')).pausedByYou, false, 'only a running run pauses');
 });
+
+test('the draft step counts rows still to draft, drafted and sent, as the queue Draft button does', async () => {
+  const {queueDraftState} = await import('../../src/domain/workflow/automation-run.js');
+  assert.deepEqual(queueDraftState([{status: 'new'}, {status: 'draft_failed', safeToRetry: true}, {status: 'draft_failed'}, {status: 'drafted'}, {status: 'sent'}, null]), {toDraft: 2, drafted: 1, sent: 1});
+  assert.deepEqual(queueDraftState(undefined), {toDraft: 0, drafted: 0, sent: 0});
+});
