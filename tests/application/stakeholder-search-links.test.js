@@ -13,3 +13,11 @@ test('slug from stakeholder source, else guessed from name',()=>{
  const g=stakeholderSearchLinks({organisationName:'Mott MacDonald'});assert.equal(g.slug,'mott-macdonald');assert.equal(g.slugGuessed,true);
  assert.deepEqual(stakeholderSearchLinks({}).company,[]);
 });
+test("LinkedIn's /company/unavailable/ placeholder is not a company: the People tab links use the organisation name instead",()=>{
+ assert.equal(linkedInCompanySlug('https://www.linkedin.com/company/unavailable/'),'');
+ assert.equal(linkedInCompanySlug('https://www.linkedin.com/company/Unavailable','https://www.linkedin.com/company/archer-group/people/'),'archer-group','the next real company link is used');
+ const r=stakeholderSearchLinks({organisationName:'Archer Ltd',organisationUrl:'https://www.linkedin.com/company/unavailable/'});
+ assert.equal(r.slug,'archer-ltd');assert.equal(r.slugGuessed,true);
+ assert.ok(r.company.every(l=>!l.url.includes('/company/unavailable')),'no link to the placeholder');
+ assert.equal(r.company[0].label,'Directors');
+});

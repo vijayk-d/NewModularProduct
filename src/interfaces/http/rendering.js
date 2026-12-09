@@ -3,6 +3,7 @@ import {roleConsistencyWarnings} from '../../application/contextual-highlights.j
 import {assessLetterQuality,lengthPolicy,CUSTOM_WORDS,customLengthMode} from '../../domain/cover-letter/letter-quality-policy.js';
 import {renderAchievementPreparation,renderAchievementSummary} from './achievement-preparation-view.js';
 import {usesCandidateValues,contextMode} from '../../domain/cover-letter/advertiser-context.js';
+import {isPlaceholderCompanySlug} from '../../domain/outreach/linkedin-company-slug.js';
 import {effectiveRelationship,relationshipLabel} from '../../domain/cover-letter/advertiser-relationship-evidence.js';
 import {sanitizeSnapshotHtml} from '../../application/outreach-message-snapshot.js';
 import { LETTER_TONES, normalizeLetterTone } from '../../application/cover-letter-controls.js';
@@ -376,7 +377,8 @@ ${renderAchievementPreparation(values)}
 
       const slug = decodeURIComponent(segments[1]).trim();
 
-      if (!slug) {
+      // LinkedIn's /company/unavailable/ placeholder is not a company page.
+      if (!slug || /^(unavailable|null|undefined)$/i.test(slug)) {
         return null;
       }
 
@@ -668,7 +670,7 @@ export function renderOrganisationResearch(research, organisationUrl = '') {
 
 // Two LinkedIn routes: global people search (organisation, location, role) and the company People tab (role keyword, United Kingdom only).
 const UK_GEO_REGION='101165590';
-export function linkedInCompanySlug(...urls){for(const u of urls){const m=/^https?:\/\/(?:[\w-]+\.)?linkedin\.com\/company\/([^/?#]+)/i.exec(String(u||'').trim());if(m){try{return decodeURIComponent(m[1]).trim();}catch{return m[1];}}}return '';}
+export function linkedInCompanySlug(...urls){for(const u of urls){const m=/^https?:\/\/(?:[\w-]+\.)?linkedin\.com\/company\/([^/?#]+)/i.exec(String(u||'').trim());if(m){let slug;try{slug=decodeURIComponent(m[1]).trim();}catch{slug=m[1];}if(slug&&!isPlaceholderCompanySlug(slug))return slug;}}return '';}
 export function stakeholderSearchLinks(formData={},location=''){
   const name=String(formData.organisationName||'').trim();if(!name)return {global:[],company:[],slug:'',slugGuessed:false};
   const global=[['Directors','Director'],['Heads of function','Head'],['Talent and recruitment','Talent, Recruiter']].map(([label,keywords])=>{const query=[name,formData.jobLocation||location,keywords].flatMap(v=>String(v||'').split(',').map(x=>x.trim()).filter(Boolean)).join(', ');return {label,url:'https://www.linkedin.com/search/results/people/?keywords='+encodeURIComponent(query)+'&origin=GLOBAL_SEARCH_HEADER'};});
