@@ -37,13 +37,13 @@ class Result:
 
 class Service:
     def __init__(self, raw='', thread_gone=False, draft_thread='thread1'):
-        self.raw, self.thread_gone, self.draft_thread, self.calls = raw, thread_gone, draft_thread, []
+        self.raw, self.thread_gone, self.draft_thread, self.calls, self.created_thread = raw, thread_gone, draft_thread, [], 'new-thread'
 
     def users(self): return self
     def getProfile(self, **kw): return Result({'emailAddress': 'sender@business.test'})
     def drafts(self): return Kind(self, 'draft')
     def messages(self): return Kind(self, 'message')
-    def threads(self): return Kind(self, 'thread')
+    def threads(self): raise AssertionError('Drafting and sending use the gmail.compose permission, which cannot read threads')
 
 
 class Kind:
@@ -51,16 +51,17 @@ class Kind:
 
     def get(self, **kw):
         self.s.calls.append((self.kind + '.get', kw))
-        if self.kind == 'thread':
-            return Result(HttpErr(404) if self.s.thread_gone else {'id': kw['id'], 'messages': [{'id': 'm1'}]})
         return Result({'id': kw['id'], 'message': {'raw': self.s.raw, 'threadId': self.s.draft_thread}})
 
     def create(self, **kw):
         self.s.calls.append((self.kind + '.create', kw))
-        return Result({'id': 'draft1', 'message': {'id': 'msg1', 'threadId': 'thread1'}})
+        if self.s.thread_gone and kw['body']['message'].get('threadId'): return Result(HttpErr(404))
+        return Result({'id': 'draft1', 'message': {'id': 'msg1', 'threadId': kw['body']['message'].get('threadId') or self.s.created_thread}})
 
     def send(self, **kw):
         self.s.calls.append((self.kind + '.send', kw))
+        body = kw['body'].get('message', kw['body'])
+        if self.s.thread_gone and body.get('threadId'): return Result(HttpErr(404))
         return Result({'id': 'sent1', 'threadId': 'thread1'})
 
 
@@ -99,13 +100,12 @@ class ThreadedReply(unittest.TestCase):
         self.assertEqual(out['drafted'], 1)
         create = [kw for name, kw in svc.calls if name == 'draft.create'][0]
         self.assertEqual(create['body']['message']['threadId'], 'thread1')
-        self.assertIn(('thread.get', {'userId': 'me', 'id': 'thread1', 'format': 'minimal'}), svc.calls)
 
     def test_no_draft_when_the_recruiters_thread_has_gone(self):
         svc = Service(thread_gone=True)
         out = self.confirm(svc)
         self.assertEqual(out['details'][0]['error'], 'REPLY_THREAD_GONE')
-        self.assertFalse([c for c in svc.calls if c[0] == 'draft.create'])
+        self.assertEqual(out['details'][0]['creationAttempted'], False, 'Gmail refused it: nothing was created')
         with patch.dict(os.environ, self.env):
             batch = drafting.process_request({'action': 'draft', 'drafts': [self.draft]}, lambda: Service(thread_gone=True))
         self.assertEqual(batch['details'][0]['status'], 'failed')
@@ -132,7 +132,8 @@ class ThreadedReply(unittest.TestCase):
         self.assertEqual(p['threadId'], 'thread1')
         self.assertTrue(self.send(svc, 'commit', mode='draft', confirmed=True, raw=p['raw'], expectedHash=p['summary']['contentHash'], threadId='thread1')['sent'])
         self.assertEqual([kw for name, kw in svc.calls if name == 'draft.send'][0]['body']['message']['threadId'], 'thread1')
-        self.assertEqual(self.send(Service(raw, thread_gone=True), mode='draft')['error'], 'REPLY_THREAD_GONE')
+        gone = self.send(Service(raw, thread_gone=True), 'commit', confirmed=True, raw=p['raw'], expectedHash=p['summary']['contentHash'], threadId='thread1')
+        self.assertEqual((gone['error'], gone['sent']), ('REPLY_THREAD_GONE', False))
         moved = self.send(Service(raw, draft_thread='other'), 'commit', mode='draft', confirmed=True, raw=p['raw'], expectedHash=p['summary']['contentHash'], threadId='thread1')
         self.assertEqual(moved['error'], 'REPLY_THREAD_MISSING')
 
@@ -143,7 +144,21 @@ class ThreadedReply(unittest.TestCase):
         self.assertEqual(p['threadId'], '')
         self.send(svc, 'commit', confirmed=True, raw=p['raw'], expectedHash=p['summary']['contentHash'])
         self.assertNotIn('threadId', [kw for name, kw in svc.calls if name == 'message.send'][0]['body'])
-        self.assertFalse([c for c in svc.calls if c[0] == 'thread.get'])
+        self.assertEqual([kw for name, kw in svc.calls if name == 'message.send'][0]['body'].get('threadId'), None)
+
+
+    def test_a_draft_gmail_put_outside_the_thread_is_reported_not_counted_as_drafted(self):
+        svc = Service()
+        original = Kind.create
+        def elsewhere(kind, **kw):
+            kind.s.calls.append(('draft.create', kw))
+            return Result({'id': 'draft1', 'message': {'id': 'msg1', 'threadId': 'other'}})
+        Kind.create = elsewhere
+        try:
+            out = self.confirm(svc)
+        finally:
+            Kind.create = original
+        self.assertEqual((out['drafted'], out['details'][0]['status'], out['details'][0]['error']), (0, 'unknown', 'REPLY_NOT_IN_THREAD'))
 
 
 if __name__ == '__main__':

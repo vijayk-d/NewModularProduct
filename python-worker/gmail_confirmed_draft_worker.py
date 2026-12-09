@@ -4,7 +4,7 @@ import json
 import os
 import sys
 sys.dont_write_bytecode = True
-from gmail_draft_worker import _build_message, _gmail_service, reply_details, thread_still_there, draft_body
+from gmail_draft_worker import _build_message, _gmail_service, reply_details, thread_not_found, in_reply_thread, draft_body
 
 
 def process_confirmed_draft(request, service_factory=None, env=None):
@@ -37,16 +37,23 @@ def process_confirmed_draft(request, service_factory=None, env=None):
         if not mailbox or mailbox.lower() != expected.lower():
             return failed('MAILBOX_MISMATCH')
         reply = reply_details(drafts[0])
-        if reply and not thread_still_there(service, reply['threadId']):
-            return failed('REPLY_THREAD_GONE')
     except Exception:
         return failed('MESSAGE_OR_AUTH_PREFLIGHT_FAILED')
     try:
         raw = base64.urlsafe_b64encode(message.as_bytes()).decode('ascii')
-        response = service.users().drafts().create(userId='me', body=draft_body(raw, reply)).execute()
+        try:
+            response = service.users().drafts().create(userId='me', body=draft_body(raw, reply)).execute()
+        except Exception as error:
+            if reply and thread_not_found(error):
+                return failed('REPLY_THREAD_GONE')
+            raise
         draft_id = response.get('id')
         if not isinstance(draft_id, str) or not draft_id:
             raise ValueError('No confirmed draft ID')
+        if reply and not in_reply_thread(response, reply):
+            return {'sent': 0, 'drafted': 0, 'failed': 0, 'unknown': 1, 'profileVerified': True, 'sendingAccount': mailbox,
+                'details': [{'queueId': key, 'status': 'unknown', 'draftId': draft_id, 'messageId': response.get('message', {}).get('id'),
+                    'creationAttempted': True, 'error': 'REPLY_NOT_IN_THREAD'}]}
         return {'sent': 0, 'drafted': 1, 'failed': 0, 'profileVerified': True, 'sendingAccount': mailbox,
             'details': [{'queueId': key, 'status': 'drafted', 'draftId': draft_id,
                 'messageId': response.get('message', {}).get('id'), 'creationAttempted': True}]}

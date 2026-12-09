@@ -13,7 +13,7 @@ from email import policy
 from email.parser import BytesParser
 from email.utils import getaddresses
 sys.dont_write_bytecode = True
-from gmail_draft_worker import _build_message, _gmail_service, reply_details, thread_still_there, THREAD_ID
+from gmail_draft_worker import _build_message, _gmail_service, reply_details, thread_not_found, THREAD_ID
 LIMIT = 64 * 1024 * 1024
 
 def process_send(request, service_factory=None, env=None):
@@ -98,8 +98,6 @@ def process_send(request, service_factory=None, env=None):
                 return failed('REPLY_THREAD_MISSING')
             if not re.match(r'(?i)^re:', subject.strip()):
                 return failed('REPLY_SUBJECT_CHANGED')
-            if request['action'] == 'prepare' and not thread_still_there(service, thread_id):
-                return failed('REPLY_THREAD_GONE')
         summary = {'recipient': recipient, 'subject': subject, 'attachments': attachments, 'contentHash': digest, 'bodyPlainText': plain_text, 'bodyHtml': html_text}
         if request['action'] == 'prepare':
             return {'ok': True, 'sent': False, 'sendingAttempted': False, 'sendingAccount': mailbox, 'raw': raw, 'summary': summary, 'threadId': thread_id}
@@ -125,7 +123,9 @@ def process_send(request, service_factory=None, env=None):
         if not isinstance(key, str) or not key or key.lower().startswith('local-'):
             raise ValueError('Unconfirmed ID')
         return {'ok': True, 'sent': True, 'sendingAttempted': True, 'sendingAccount': mailbox, 'messageId': key, 'threadId': response.get('threadId', '')}
-    except Exception:
+    except Exception as error:
+        if thread_id and thread_not_found(error):
+            return failed('REPLY_THREAD_GONE')
         return {'ok': False, 'sent': False, 'sendingAttempted': True, 'unknown': True, 'error': 'SEND_OUTCOME_UNCERTAIN'}
 
 if __name__ == '__main__':
