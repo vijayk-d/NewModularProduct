@@ -42,7 +42,7 @@ export const RECRUITER_EMAIL_HOST = 'recruiter-email.invalid';
 export function isRecruiterEmailAdvert(link) { try { return new URL(String(link || '')).hostname === RECRUITER_EMAIL_HOST; } catch { return false; } }
 const EMAIL = /^[^\s@<>()",;:]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,63}$/;
 export function normalizeRecruiterEmailImport(input, {now = () => new Date(), id = randomUUID} = {}) {
-  const allowed = ['channel', 'recruiterName', 'recruiterEmail', 'agencyName', 'endClient', 'jobTitle', 'jobDescriptionText', 'location'];
+  const allowed = ['channel', 'recruiterName', 'recruiterEmail', 'agencyName', 'endClient', 'jobTitle', 'jobDescriptionText', 'location', 'payText', 'jobReference'];
   if (Object.keys(input).some(k => !allowed.includes(k))) reject('Unsupported advert fields.');
   const recruiterName = text(input.recruiterName, 160, 'Recruiter name', true);
   if (/[\r\n<>@{}\/:]/.test(recruiterName)) reject('Recruiter name must be a person name.');
@@ -58,7 +58,13 @@ export function normalizeRecruiterEmailImport(input, {now = () => new Date(), id
   const key = createHash('sha256').update(recruiterEmail + '\n' + jobTitle.toLowerCase().replace(/\s+/g, ' ')).digest('hex').slice(0, 16);
   const jobAdvertLink = canonicalAdvertUrl('https://' + RECRUITER_EMAIL_HOST + '/advert/' + key), jobId = webAdvertId(jobAdvertLink);
   if (!jobAdvertLink || !jobId) reject('The emailed advert could not be stored.');
+  // Rate or salary and the agency's reference, as the email gives them (for the outreach email later). Kept only when given,
+  // so an advert saved before these fields existed keeps the same content hash.
+  const payText = text(input.payText, 300, 'Rate or salary'), jobReference = text(input.jobReference, 80, 'Reference');
+  if (/[\r\n<>{}]/.test(jobReference)) reject('Reference must be a single line.');
+  const extras = {...(payText ? {pay: {text: payText}} : {}), ...(jobReference ? {jobReference} : {})};
   return {
+    ...extras,
     schemaVersion: 1, source: 'web', channel: 'recruiter-email', requestId: id(), jobId, jobAdvertLink, sourceSite: 'Recruiter email',
     jobTitle, jobDescriptionText,
     advertiser: {name: agencyName, linkedinUrl: '', companyLinkedinUrl: ''},

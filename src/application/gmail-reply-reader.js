@@ -19,6 +19,16 @@ export function readJobAlerts({after, expectedAddress, env = process.env, spawnI
   return runReader({action: 'find_job_alerts', after, expectedAddress}, 'alerts', {env, spawnImpl, timeoutMs});
 }
 
+// Read-only: inbox threads since a date (YYYY/MM/DD) for choosing a recruiter's emailed advert; optional plain words narrow it.
+export function readRecentEmailThreads({after, words = '', expectedAddress, env = process.env, spawnImpl = spawn, timeoutMs = 90000}) {
+  return runReader({action: 'list_recent_threads', after, words, expectedAddress}, 'threads', {env, spawnImpl, timeoutMs});
+}
+
+// Read-only: the first message from someone else in one chosen thread, as text.
+export function readEmailThread({threadId, expectedAddress, env = process.env, spawnImpl = spawn, timeoutMs = 60000}) {
+  return runReader({action: 'read_thread', threadId, expectedAddress}, 'messages', {env, spawnImpl, timeoutMs});
+}
+
 function runReader(request, listKey, {env, spawnImpl, timeoutMs}) {
   const expectedAddress = request.expectedAddress;
   return new Promise(resolve => {
