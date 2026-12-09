@@ -160,33 +160,36 @@ const failure = (message, code, statusCode) => Object.assign(new Error(message),
 const readFailure = r => { const [code, status] = CODES[r?.code] || ['GMAIL_READ_FAILED', 502]; return failure(String(r?.error || 'Gmail could not be read. Nothing was changed.'), code, status); };
 const sameAddress = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
-// The picker: lists the last two weeks' inbox threads and reads one, read-only, only for the mailbox the app is signed in to.
-// One Gmail call per click; nothing is retried.
+// One full email address, nothing else: it becomes the Gmail search from:<address>, so no other search can be smuggled in.
+const SENDER = /^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,63}$/;
+
+// The picker: searches your Gmail (the account JobApp is signed in to) for the last two weeks' threads from ONE sender
+// address you give, and reads one of them. Read-only; one Gmail call per click; nothing is retried.
 export function createGmailAdvertPicker({mailbox = '', listThreads = null, readThread = null, now = () => new Date()} = {}) {
   const configured = String(mailbox || '').trim().toLowerCase();
   const enabled = Boolean(configured && listThreads && readThread);
-  const check = address => {
+  const check = fromAddress => {
     if (!enabled) throw failure('Reading Gmail is switched off here. Set ENABLE_GMAIL=true and GMAIL_FROM_ADDRESS, then restart.', 'GMAIL_READ_DISABLED', 503);
-    if (!String(address || '').trim()) throw failure('Enter the Gmail address to read.', 'GMAIL_INVALID_REQUEST', 400);
-    if (!sameAddress(address, configured)) throw failure('JobApp can only read ' + configured + ', the Gmail account it is signed in to. Enter that address.', 'GMAIL_ADDRESS_NOT_SIGNED_IN', 409);
+    const sender = String(fromAddress || '').trim().toLowerCase();
+    if (!SENDER.test(sender)) throw failure('Enter the recruiter\'s full email address, for example sam@agency.co.uk.', 'GMAIL_INVALID_REQUEST', 400);
+    if (sameAddress(sender, configured)) throw failure('That is your own address. Enter the recruiter\'s email address.', 'GMAIL_INVALID_REQUEST', 400);
+    return sender;
   };
   return {
     status: () => ({enabled, mailbox: configured, days: 14}),
-    async list({address, words = ''} = {}) {
-      check(address);
-      const w = String(words || '').trim();
-      if (!/^[A-Za-z0-9 @.'&+_-]{0,80}$/.test(w)) throw failure('Use plain words only to narrow the list.', 'GMAIL_INVALID_REQUEST', 400);
+    async list({fromAddress} = {}) {
+      const sender = check(fromAddress);
       const after = gmailAfterDate(now());
-      const r = await listThreads({after, words: w, expectedAddress: configured});
+      const r = await listThreads({after, fromAddress: sender, expectedAddress: configured});
       if (r?.ok !== true || !Array.isArray(r.threads)) throw readFailure(r);
-      return {mailbox: configured, after, threads: r.threads.map(t => ({threadId: String(t.threadId || ''), subject: String(t.subject || ''), fromName: String(t.fromName || ''),
+      return {mailbox: configured, fromAddress: sender, after, threads: r.threads.map(t => ({threadId: String(t.threadId || ''), subject: String(t.subject || ''), fromName: String(t.fromName || ''),
         fromAddress: String(t.fromAddress || ''), date: String(t.date || ''), latestDate: Number(t.latestDate || t.internalDate || 0), messageCount: Number(t.messageCount || 1),
         snippet: String(t.snippet || '')})).filter(t => /^[A-Za-z0-9]{1,40}$/.test(t.threadId))};
     },
-    async read({address, threadId} = {}) {
-      check(address);
+    async read({fromAddress, threadId} = {}) {
+      const sender = check(fromAddress);
       if (!/^[A-Za-z0-9]{1,40}$/.test(String(threadId || ''))) throw failure('Choose an email from the list.', 'GMAIL_INVALID_REQUEST', 400);
-      const r = await readThread({threadId: String(threadId), expectedAddress: configured});
+      const r = await readThread({threadId: String(threadId), fromAddress: sender, expectedAddress: configured});
       const m = r?.ok === true && Array.isArray(r.messages) ? r.messages[0] : null;
       if (!m) throw readFailure(r);
       const email = {threadId: String(threadId), subject: String(m.subject || ''), fromName: String(m.fromName || ''), fromAddress: String(m.fromAddress || ''), date: String(m.date || '')};

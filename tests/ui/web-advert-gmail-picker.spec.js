@@ -15,12 +15,15 @@ const TEXT = ['Hi Vijay,', '', 'I am recruiting for a Delivery Lead on behalf of
   '', 'Kind regards,', 'Sam Recruiter'].join('\n');
 const THREADS = [
   {threadId: 't1', subject: 'Contract opportunity - Delivery Lead - London', fromName: 'Sam Recruiter | Example Talent', fromAddress: 'sam@example-talent.co.uk', date: '', latestDate: Date.parse('2026-12-07T09:00:00Z'), messageCount: 1, snippet: 'I am recruiting for a Delivery Lead'},
-  {threadId: 't2', subject: 'Your weekly newsletter', fromName: 'News', fromAddress: 'news@example.test', date: '', latestDate: Date.parse('2026-12-06T09:00:00Z'), messageCount: 1, snippet: ''}
+  {threadId: 't2', subject: 'Your weekly newsletter', fromName: 'News', fromAddress: 'news@example.test', date: '', latestDate: Date.parse('2026-12-06T09:00:00Z'), messageCount: 1, snippet: ''},
+  {threadId: 't3', subject: 'Following up', fromName: 'Sam Recruiter | Example Talent', fromAddress: 'sam@example-talent.co.uk', date: '', latestDate: Date.parse('2026-12-05T09:00:00Z'), messageCount: 2, snippet: 'Just checking in'}
 ];
+const SAM = 'sam@example-talent.co.uk';
 
+// Like Gmail's from:<address> search: only that sender's threads come back.
 function fakeReader(calls) {
   return {mailbox: ME,
-    listThreads: async a => { calls.push(['list', a]); return {ok: true, mailbox: ME, threads: THREADS.filter(t => !a.words || t.subject.toLowerCase().includes(a.words.toLowerCase()))}; },
+    listThreads: async a => { calls.push(['list', a]); return {ok: true, mailbox: ME, threads: THREADS.filter(t => t.fromAddress === a.fromAddress)}; },
     readThread: async a => { calls.push(['read', a]); return {ok: true, mailbox: ME, messages: [{...THREADS[0], messageId: 'm1', replyTo: '', text: TEXT}]}; }};
 }
 
@@ -48,15 +51,16 @@ test('pick a recruiter email from Gmail (last 2 weeks), check the filled fields,
   await expect(picker).toBeHidden();
   await page.getByLabel('A recruiter emailed me').check();
   await expect(picker.getByRole('heading', {name: 'Fill in from Gmail (last 2 weeks)'})).toBeVisible();
-  await expect(picker.getByLabel('Gmail address to read')).toHaveValue(ME);
-  await expect(picker.locator('[data-gmail-status]')).toContainText('JobApp can read ' + ME);
+  await expect(picker.locator('[data-gmail-status]')).toContainText('Searches your Gmail (' + ME + ')');
+  await expect(picker.getByLabel('Recruiter\'s email address to search for')).toHaveValue('');
 
-  await picker.getByLabel('Words to look for (optional)').fill('delivery');
-  await picker.getByRole('button', {name: 'List recent emails'}).click();
-  const list = picker.getByRole('list', {name: 'Recent emails'});
-  await expect(list.getByRole('button')).toHaveCount(1);
-  await expect(picker.locator('[data-gmail-status]')).toContainText(/1 email\(s\) since \d{4}\/\d{2}\/\d{2}/);
-  expect(calls[0][1].words).toBe('delivery');
+  await picker.getByLabel('Recruiter\'s email address to search for').fill(' Sam@Example-Talent.co.uk ');
+  await picker.getByRole('button', {name: 'Find their emails'}).click();
+  const list = picker.getByRole('list', {name: 'Emails from this address'});
+  await expect(list.getByRole('button')).toHaveCount(2);
+  await expect(picker.locator('[data-gmail-status]')).toContainText(/2 email thread\(s\) from sam@example-talent\.co\.uk since \d{4}\/\d{2}\/\d{2}/);
+  await expect(list).not.toContainText('newsletter');
+  expect(calls[0][1].fromAddress).toBe(SAM);
 
   await list.getByRole('button', {name: /Contract opportunity - Delivery Lead - London/}).click();
   await expect(page.locator('[data-web-advert="recruiterName"]')).toHaveValue('Sam Recruiter');
@@ -71,6 +75,7 @@ test('pick a recruiter email from Gmail (last 2 weeks), check the filled fields,
   await expect(picker.locator('[data-gmail-found]')).toContainText('check each field before saving');
   await expect(picker.locator('[data-gmail-status]')).toContainText('Nothing is saved yet');
   expect(calls.map(c => c[0])).toEqual(['list', 'read']);
+  expect(calls[1][1]).toEqual({threadId: 't1', fromAddress: SAM, expectedAddress: ME});
 
   await page.getByRole('button', {name: 'Save advert'}).click();
   await expect(page.locator('[name="jobTitle"]')).toHaveValue('Delivery Lead');
@@ -81,25 +86,30 @@ test('pick a recruiter email from Gmail (last 2 weeks), check the filled fields,
   await expect(page.locator('form [name="advertiserRelationship"]').first()).toHaveValue('recruitment-intermediary');
 });
 
-test('the picker refuses an address JobApp is not signed in to and asks before replacing typed details', async ({page, app, calls}) => {
+test('the picker needs one full recruiter address, says when nothing came from it, and asks before replacing typed details', async ({page, app, calls}) => {
   await page.goto(app.url + '/');
   await page.getByText('Add an advert from any job site').click();
   await page.getByLabel('A recruiter emailed me').check();
-  const picker = page.locator('[data-gmail-picker]');
-  await expect(picker.getByLabel('Gmail address to read')).toHaveValue(ME);
-  await picker.getByLabel('Gmail address to read').fill('someone.else@example.test');
-  await picker.getByRole('button', {name: 'List recent emails'}).click();
-  await expect(picker.locator('[data-gmail-status]')).toContainText('JobApp can only read ' + ME);
+  const picker = page.locator('[data-gmail-picker]'), sender = picker.getByLabel('Recruiter\'s email address to search for');
+  for (const bad of ['', 'sam', ME]) {
+    await sender.fill(bad);
+    await picker.getByRole('button', {name: 'Find their emails'}).click();
+    await expect(picker.locator('[data-gmail-status]')).toContainText(bad === ME ? 'That is your own address' : 'Enter the recruiter\'s full email address');
+  }
   expect(calls).toEqual([]);
 
-  await picker.getByLabel('Gmail address to read').fill(ME);
-  await picker.getByRole('button', {name: 'List recent emails'}).click();
-  await expect(picker.getByRole('list', {name: 'Recent emails'}).getByRole('button')).toHaveCount(2);
+  await sender.fill('nobody@example.test');
+  await picker.getByRole('button', {name: 'Find their emails'}).click();
+  await expect(picker.locator('[data-gmail-status]')).toContainText('No emails from nobody@example.test since');
+
+  await sender.fill(SAM);
+  await picker.getByRole('button', {name: 'Find their emails'}).click();
+  await expect(picker.getByRole('list', {name: 'Emails from this address'}).getByRole('button')).toHaveCount(2);
   await page.locator('[data-web-advert="jobTitle"]').fill('Typed by hand');
   page.once('dialog', dialog => dialog.dismiss());
   await picker.getByRole('button', {name: /Contract opportunity/}).click();
   await expect(page.locator('[data-web-advert="jobTitle"]')).toHaveValue('Typed by hand');
-  expect(calls.map(c => c[0])).toEqual(['list']);
+  expect(calls.map(c => c[0])).toEqual(['list', 'list']);
 });
 
 test('the tidied section: job-site fields for a link, recruiter fields and Gmail for an email, required fields marked', async ({page, app}) => {
@@ -132,7 +142,7 @@ test('without Gmail reading the picker says so and pasting still works', async (
     await page.getByLabel('A recruiter emailed me').check();
     const picker = page.locator('[data-gmail-picker]');
     await expect(picker.locator('[data-gmail-status]')).toContainText('Reading Gmail is switched off here');
-    await expect(picker.getByRole('button', {name: 'List recent emails'})).toBeDisabled();
+    await expect(picker.getByRole('button', {name: 'Find their emails'})).toBeDisabled();
     await expect(page.locator('[data-web-advert="jobDescriptionText"]')).toBeEditable();
   } finally { await app.close(); }
 });
