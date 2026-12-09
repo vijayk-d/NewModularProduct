@@ -157,6 +157,7 @@ export function createConfirmedGmailDraftService({repository,mailboxPort,env=pro
     }
     const definite=detail?.status==='failed'&&detail.creationAttempted===false;
     repository.recordDraftOutcome({operationId:operation.id,status:definite?'failed':'unknown',safeToRetry:definite});
+    if(definite&&detail.error==='REPLY_THREAD_GONE')fail('The recruiter’s Gmail thread is no longer there (deleted or moved to Bin), so the reply could not be drafted in it. Nothing was created or sent; no automatic retry is performed.','GMAIL_REPLY_THREAD_GONE',409);
     fail(definite?'Draft creation was not attempted. Correct setup; no automatic retry is performed.':'Draft outcome is uncertain. Inspect Gmail before any recovery.',definite?'GMAIL_DRAFT_NOT_CREATED':'GMAIL_DRAFT_UNKNOWN',503);
   }};
   return service;

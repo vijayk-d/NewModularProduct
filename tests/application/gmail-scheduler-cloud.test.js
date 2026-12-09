@@ -44,3 +44,14 @@ test('the owner-run manual tidy needs no dialog, deletes only finished copies, k
  const r=f.context.nmpSchedulerTidyCheck();assert.equal(r.storedJobs,2);assert.equal(JSON.stringify(r.storedJobStatuses),'{"SENT":1,"SCHEDULED":1}');assert.equal(r.rowsOfFinishedJobs,1);assert.match(r.verdict,/run nmpSchedulerTidyFinished/);
  assert.equal(f.context.nmpSchedulerTidyFinished(),1);assert.ok(!f.tabs.Requests.some(x=>x[1]===jobId),'sent copy deleted');assert.ok(f.tabs.Requests.some(x=>x[1]===pending.jobId),'pending copy kept');
  assert.equal(f.tabs.Jobs.filter(x=>x[0]===jobId).length,1,'receipt kept');f.advance(600000);f.tick();assert.equal(f.sent,2,'the pending job still sends; nothing is resent');});
+
+// Replies in the recruiter's Gmail thread (version 2): sent only with that thread ID; never as a new email.
+test('a threaded reply is sent into its Gmail thread; a malformed one is blocked and never sent as a new email',()=>{
+ const f=fixture(),calls=[];const original=f.context.Gmail.Users.Messages.send;f.context.Gmail.Users.Messages.send=(body,user)=>{calls.push(body);return original(body,user);};
+ f.schedule({version:2,threadId:'thread1'});f.advance(180000);f.tick();assert.equal(f.status(),'SENT');assert.equal(calls.length,1);assert.equal(calls[0].threadId,'thread1');
+ const g=fixture();g.schedule({version:2});g.advance(180000);g.tick();assert.equal(g.status(),'BLOCKED');assert.equal(g.sent,0);
+ const h=fixture();h.schedule({version:2,threadId:'../x'});h.advance(180000);h.tick();assert.equal(h.status(),'BLOCKED');assert.equal(h.sent,0);
+ const k=fixture();k.schedule({version:1,threadId:'thread1'});k.advance(180000);k.tick();assert.equal(k.status(),'BLOCKED');assert.equal(k.sent,0);
+ const plain=fixture(),seen=[];const send=plain.context.Gmail.Users.Messages.send;plain.context.Gmail.Users.Messages.send=(body,user)=>{seen.push(body);return send(body,user);};
+ plain.schedule();plain.advance(180000);plain.tick();assert.equal(plain.status(),'SENT');assert.equal('threadId' in seen[0],false,'a new email is unchanged');});
+test('a version 2 tidy or cancel envelope is not accepted',()=>{const f=fixture();f.schedule();f.tick();f.tabs.Requests.push(...commandRows({version:2,action:'cancel',requestId:'44444444-4444-4444-4444-000000000099',jobId,namespace:'11111111-1111-1111-1111-111111111111',sheetId:'private-fixture',account:'sender@example.test'},'a'.repeat(64)));f.tick();assert.equal(f.status(),'SCHEDULED');});

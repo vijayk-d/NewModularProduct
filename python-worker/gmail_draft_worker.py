@@ -11,6 +11,42 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from cv_docx import MIME as DOCX_MIME,validate_docx
 
 
+THREAD_ID = re.compile(r'[A-Za-z0-9]{1,40}')
+RFC_ID = re.compile(r'<[^\s<>]{1,250}>')
+
+
+def reply_details(draft):
+    """A reply in the recruiter's own Gmail thread: {threadId, inReplyTo, references}, or None for a new email.
+    Gmail keeps a message in a thread only with the thread ID, In-Reply-To/References and the Re: subject."""
+    reply = draft.get('reply')
+    if reply is None:
+        return None
+    if not isinstance(reply, dict):
+        raise ValueError('Reply details are invalid.')
+    thread_id, in_reply_to = str(reply.get('threadId', '')), str(reply.get('inReplyTo', ''))
+    references = str(reply.get('references', '')).split()
+    if not THREAD_ID.fullmatch(thread_id) or not RFC_ID.fullmatch(in_reply_to) or not references or len(references) > 40 \
+            or any(not RFC_ID.fullmatch(r) for r in references) or references[-1] != in_reply_to:
+        raise ValueError('Reply details are invalid.')
+    return {'threadId': thread_id, 'inReplyTo': in_reply_to, 'references': ' '.join(references)}
+
+
+def thread_still_there(service, thread_id):
+    """Read-only check, one call: the recruiter's thread must still exist, or the reply would start a new thread."""
+    try:
+        thread = service.users().threads().get(userId='me', id=thread_id, format='minimal').execute()
+    except Exception as error:
+        status = getattr(getattr(error, 'resp', None), 'status', None)
+        if status == 404:
+            return False
+        raise
+    return str(thread.get('id', thread_id)) == thread_id and bool(thread.get('messages'))
+
+
+def draft_body(raw, reply):
+    return {'message': {'raw': raw, **({'threadId': reply['threadId']} if reply else {})}}
+
+
 def _build_message(draft, from_address):
     email = draft.get('recipient', {}).get('email', '')
     subject = draft.get('subject', '')
@@ -25,8 +61,13 @@ def _build_message(draft, from_address):
         raise ValueError('Draft requires non-empty plain-text and HTML bodies.')
     if any('{{' in value or '}}' in value for value in [plain, html, subject]):
         raise ValueError('Resolve recipient placeholders before preparing the worker request.')
+    reply = reply_details(draft)
+    if reply and not re.match(r'(?i)^re:', subject.strip()):
+        raise ValueError('A reply in the recruiter thread must keep the Re: subject.')
     message = EmailMessage()
     message['To'], message['From'], message['Subject'] = email, from_address, subject
+    if reply:
+        message['In-Reply-To'], message['References'] = reply['inReplyTo'], reply['references']
     message.set_content(plain)
     message.add_alternative(style_email_body(html, draft.get('emailTheme')), subtype='html')
     attachment = draft.get('attachment')
@@ -94,7 +135,12 @@ def process_request(request, service_factory=None):
     for draft, message in zip(drafts, messages):
         try:
             raw = base64.urlsafe_b64encode(message.as_bytes()).decode('ascii')
-            response = service.users().drafts().create(userId='me', body={'message': {'raw': raw}}).execute()
+            reply = reply_details(draft)
+            if reply and not thread_still_there(service, reply['threadId']):
+                details.append({'queueId': draft['queueId'], 'status': 'failed', 'draftId': None, 'messageId': None,
+                    'error': "The recruiter's Gmail thread is no longer there. No draft was created."})
+                continue
+            response = service.users().drafts().create(userId='me', body=draft_body(raw, reply)).execute()
             draft_id = response.get('id')
             if not isinstance(draft_id, str) or not draft_id:
                 details.append({'queueId': draft['queueId'], 'status': 'unknown', 'draftId': None,

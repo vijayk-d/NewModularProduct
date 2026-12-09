@@ -41,8 +41,23 @@ function text(value, max, label, required = false) {
 export const RECRUITER_EMAIL_HOST = 'recruiter-email.invalid';
 export function isRecruiterEmailAdvert(link) { try { return new URL(String(link || '')).hostname === RECRUITER_EMAIL_HOST; } catch { return false; } }
 const EMAIL = /^[^\s@<>()",;:]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,63}$/;
+// The recruiter's Gmail thread, when the advert was picked from Gmail: the outreach email to that recruiter is then a reply
+// in this thread ("Re: <their subject>", In-Reply-To/References). references is the References header the reply will carry,
+// ending with the recruiter message's own Message-ID. Returns null when absent; rejects anything malformed.
+const THREAD_ID = /^[A-Za-z0-9]{1,40}$/, RFC_ID = /^<[^\s<>]{1,250}>$/;
+export function normalizeGmailThread(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) reject('Gmail thread details are invalid.');
+  const threadId = String(value.threadId || ''), messageId = String(value.messageId || ''), rfcMessageId = String(value.rfcMessageId || '').trim();
+  const references = String(value.references || '').split(/\s+/).filter(Boolean), subject = String(value.subject ?? '');
+  if (!THREAD_ID.test(threadId) || !THREAD_ID.test(messageId) || !RFC_ID.test(rfcMessageId) || !references.length || references.length > 40
+    || references.some(r => !RFC_ID.test(r)) || references.at(-1) !== rfcMessageId || subject.length > 300 || /[\r\n]/.test(subject))
+    reject('Gmail thread details are invalid.');
+  return {threadId, messageId, rfcMessageId, references: references.join(' '), subject};
+}
+
 export function normalizeRecruiterEmailImport(input, {now = () => new Date(), id = randomUUID} = {}) {
-  const allowed = ['channel', 'recruiterName', 'recruiterEmail', 'agencyName', 'endClient', 'jobTitle', 'jobDescriptionText', 'location', 'payText', 'jobReference'];
+  const allowed = ['channel', 'recruiterName', 'recruiterEmail', 'agencyName', 'endClient', 'jobTitle', 'jobDescriptionText', 'location', 'payText', 'jobReference', 'gmailThread'];
   if (Object.keys(input).some(k => !allowed.includes(k))) reject('Unsupported advert fields.');
   const recruiterName = text(input.recruiterName, 160, 'Recruiter name', true);
   if (/[\r\n<>@{}\/:]/.test(recruiterName)) reject('Recruiter name must be a person name.');
@@ -62,7 +77,8 @@ export function normalizeRecruiterEmailImport(input, {now = () => new Date(), id
   // so an advert saved before these fields existed keeps the same content hash.
   const payText = text(input.payText, 300, 'Rate or salary'), jobReference = text(input.jobReference, 80, 'Reference');
   if (/[\r\n<>{}]/.test(jobReference)) reject('Reference must be a single line.');
-  const extras = {...(payText ? {pay: {text: payText}} : {}), ...(jobReference ? {jobReference} : {})};
+  const gmailThread = normalizeGmailThread(input.gmailThread);
+  const extras = {...(payText ? {pay: {text: payText}} : {}), ...(jobReference ? {jobReference} : {}), ...(gmailThread ? {gmailThread} : {})};
   return {
     ...extras,
     schemaVersion: 1, source: 'web', channel: 'recruiter-email', requestId: id(), jobId, jobAdvertLink, sourceSite: 'Recruiter email',

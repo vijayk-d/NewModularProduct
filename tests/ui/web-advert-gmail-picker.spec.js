@@ -24,7 +24,7 @@ const SAM = 'sam@example-talent.co.uk';
 function fakeReader(calls) {
   return {mailbox: ME,
     listThreads: async a => { calls.push(['list', a]); return {ok: true, mailbox: ME, threads: THREADS.filter(t => t.fromAddress === a.fromAddress)}; },
-    readThread: async a => { calls.push(['read', a]); return {ok: true, mailbox: ME, messages: [{...THREADS[0], messageId: 'm1', replyTo: '', text: TEXT}]}; }};
+    readThread: async a => { calls.push(['read', a]); return {ok: true, mailbox: ME, messages: [{...THREADS[0], messageId: 'm1', rfcMessageId: '<m1@example-talent.co.uk>', references: '', replyTo: '', text: TEXT}]}; }};
 }
 
 async function startApp(gmailAdvertReader) {
@@ -73,6 +73,7 @@ test('pick a recruiter email from Gmail (last 2 weeks), check the filled fields,
   await expect(page.locator('[data-web-advert="jobReference"]')).toHaveValue('JN-123456');
   await expect(page.locator('[data-web-advert="jobDescriptionText"]')).toHaveValue(/three agile teams/);
   await expect(picker.locator('[data-gmail-found]')).toContainText('check each field before saving');
+  await expect(picker.locator('[data-gmail-found]')).toContainText('A reply in this Gmail thread, subject "Re: Contract opportunity - Delivery Lead - London"');
   await expect(picker.locator('[data-gmail-status]')).toContainText('Nothing is saved yet');
   expect(calls.map(c => c[0])).toEqual(['list', 'read']);
   expect(calls[1][1]).toEqual({threadId: 't1', fromAddress: SAM, expectedAddress: ME});
@@ -84,6 +85,7 @@ test('pick a recruiter email from Gmail (last 2 weeks), check the filled fields,
   await expect(page.locator('[name="recruiterName"]')).toHaveValue('Sam Recruiter');
   await expect(page.locator('[name="jobReference"]')).toHaveValue('JN-123456');
   await expect(page.locator('form [name="advertiserRelationship"]').first()).toHaveValue('recruitment-intermediary');
+  await expect(page.getByText('A reply in their Gmail thread ("Re: Contract opportunity - Delivery Lead - London")')).toBeVisible();
 });
 
 test('the picker needs one full recruiter address, says when nothing came from it, and asks before replacing typed details', async ({page, app, calls}) => {

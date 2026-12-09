@@ -32,10 +32,10 @@ export function outreachErrorMessage({error = {}, contentError = false, draftFai
   return 'Outreach storage is unavailable. Check the server terminal; do not delete the database.';
 }
 
-export function createOutreachHttpHandler({ repository, contactStore, getReview, peekReview = null, gmailMailboxPort = null, gmailDraftCreationPort = null, gmailSendPort = null, tailoredAttachment = null, linkTracker = null }) {
+export function createOutreachHttpHandler({ repository, contactStore, getReview, peekReview = null, gmailMailboxPort = null, gmailDraftCreationPort = null, gmailSendPort = null, tailoredAttachment = null, linkTracker = null, emailThreadFor = null }) {
   const mailboxPort = gmailMailboxPort || createGmailMailboxPort();
   const confirmedDrafts = gmailDraftCreationPort || createConfirmedGmailDraftService({repository,mailboxPort,linkTracker});
-  const service = repository ? createOutreachQueueService({ repository, contactStore, getReview, tailoredAttachment }) : null;
+  const service = repository ? createOutreachQueueService({ repository, contactStore, getReview, tailoredAttachment, emailThreadFor }) : null;
   const sends=gmailSendPort||createGmailSendService({repository,mailboxPort,linkTracker});
   // Approved batches are sent by the server, so clicking elsewhere does not interrupt them (see send-run.js).
   const sendRun=createSendRun({sends});

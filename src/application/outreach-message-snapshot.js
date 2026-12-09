@@ -126,7 +126,7 @@ export function prepareDraftSnapshot(item) {
   const attachment=item.attachment ? structuredClone(item.attachment) : null;
   if(item.application?.selectedCvRoleCode && !attachment) invalid('This queue item lacks selected-CV attachment metadata. Remove it and requeue the reviewed application.');
   return {queueId:item.id,recipient:{email:item.email,firstname:values.firstname,lastname:values.lastname},
-    subject:personalize(item.subject,values),bodyPlainText:body,bodyHtml:stripEditorHighlightMetadata(html),attachment,...(item.application?.emailTheme!=null?{emailTheme:freezeEmailPalette(item.application.emailTheme)}:{})};
+    subject:personalize(item.subject,values),bodyPlainText:body,bodyHtml:stripEditorHighlightMetadata(html),attachment,...(item.replyThread?{reply:{threadId:String(item.replyThread.threadId),inReplyTo:String(item.replyThread.inReplyTo),references:String(item.replyThread.references)}}:{}),...(item.application?.emailTheme!=null?{emailTheme:freezeEmailPalette(item.application.emailTheme)}:{})};
 }
 
 
