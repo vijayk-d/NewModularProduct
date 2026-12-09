@@ -56,4 +56,8 @@ class Tests(unittest.TestCase):
   g=Gmail();p=prepare(g);self.assertTrue(commit(g,p)['updated']);self.assertFalse(commit(g,p)['updated']);self.assertEqual(len(g.updates),1)
  def test_subject_opt_in(self):
   g=Gmail();self.assertEqual(prepare(g)['proposed']['subject'],'Reviewed subject');self.assertEqual(prepare(g,updateSubject=True,subject='New subject')['proposed']['subject'],'New subject')
+ def test_reply_in_recruiter_thread_keeps_its_subject(self):
+  g=Gmail();m=base64.urlsafe_b64decode(g.raw+'='*(-len(g.raw)%4));from email import policy;from email.parser import BytesParser;msg=BytesParser(policy=policy.default).parsebytes(m);msg['In-Reply-To']='<m1@agency.test>';msg['References']='<m1@agency.test>';g.raw=base64.urlsafe_b64encode(msg.as_bytes()).decode()
+  self.assertEqual(prepare(g,updateSubject=True,subject='New subject')['error'],'THREADED_REPLY_SUBJECT_LOCKED')
+  p=prepare(g);self.assertTrue(p['ok']);self.assertTrue(commit(g,p)['updated'])
 if __name__=='__main__':unittest.main()

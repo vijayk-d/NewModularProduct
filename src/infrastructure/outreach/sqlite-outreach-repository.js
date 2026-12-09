@@ -88,6 +88,8 @@ export function createOutreachRepository({ filePath }) {
           verified: item.verified === true,
           application: structuredClone(item.application || {}),
           subject, bodyPlainText,
+          // A reply in the recruiter's Gmail thread (recruiter's emailed advert picked from Gmail); absent for new emails.
+          ...(item.replyThread ? {replyThread: structuredClone(item.replyThread)} : {}),
           ...(item.bodyHtml ? {bodyHtml:sanitizeSnapshotHtml(item.bodyHtml).html,
             firstname:String(item.firstname||''),lastname:String(item.lastname||''),attachment:structuredClone(item.attachment||null)} : {}),
           status: 'new',

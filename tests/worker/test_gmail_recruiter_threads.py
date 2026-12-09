@@ -17,6 +17,7 @@ def b64(text):
 
 def msg(mid, sender, subject, when, text='', reply_to=''):
     headers = [{'name': 'From', 'value': sender}, {'name': 'Subject', 'value': subject}, {'name': 'Date', 'value': 'Mon, 7 Dec 2026 09:00:00 +0000'}]
+    headers += [{'name': 'Message-Id', 'value': '<' + mid + '@mail.test>'}, {'name': 'References', 'value': '<a@mail.test>\n <b@mail.test>'}]
     if reply_to:
         headers.append({'name': 'Reply-To', 'value': reply_to})
     return {'id': mid, 'internalDate': str(when), 'snippet': 'Hi &amp; hello',
@@ -109,6 +110,7 @@ class RecruiterThreads(unittest.TestCase):
         self.assertIn('Rate: £600 per day', m['text'])
         self.assertNotIn('old text', m['text'])
         self.assertEqual(reading(Service(), threadId='t2', fromAddress='alex@agency.test')['messages'][0]['replyTo'], 'jobs@agency.test')
+        self.assertEqual((m['rfcMessageId'], m['references']), ('<m1@mail.test>', '<a@mail.test> <b@mail.test>'), 'kept to reply in this thread later')
         self.assertFalse([c for c in svc.calls if any(w in c for w in READ_ONLY_WORDS)])
 
     def test_refuses_bad_input_another_mailbox_and_explains_failures(self):

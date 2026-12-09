@@ -7,6 +7,8 @@ sys.dont_write_bytecode=True
 LIMIT=64*1024*1024
 SEP='\n\n-- \n'
 MARK='<!-- application-gmail-signature:v1 -->'
+def data_header(b,name):
+ m=BytesParser(policy=policy.default).parsebytes(b);return str(m.get(name) or '')
 def sha(b):return hashlib.sha256(b).hexdigest()
 def norm(s):return str(s).replace('\r\n','\n').strip()
 def decode(raw):
@@ -69,6 +71,7 @@ def process_update(r,service_factory=None,env=None,clock=None):
    if plain.splitlines()[0].strip()!='Dear '+first+',' or plain.splitlines()[-1].strip()!=candidate:return fail('GREETING_OR_SIGNOFF_CHANGED')
    new=copy.deepcopy(old);new.get_body(preferencelist=('plain',)).set_content(norm(plain)+(SEP+sp if sp else ''));new.get_body(preferencelist=('html',)).set_content(norm(html)+('<br><br>'+MARK+sh if sh else ''),subtype='html')
    if r.get('updateSubject') is True:
+    if old.get('In-Reply-To'):return fail('THREADED_REPLY_SUBJECT_LOCKED')
     subject=r.get('subject')
     if not isinstance(subject,str) or not subject.strip() or len(subject)>300 or '\r' in subject or '\n' in subject or '{{' in subject or '}}' in subject:return fail('NEW_SUBJECT_INVALID')
     new.replace_header('Subject',subject)
@@ -80,6 +83,7 @@ def process_update(r,service_factory=None,env=None,clock=None):
   if r.get('contentHash')!=sha(data) or proposed['attachment']!=before['attachment']:return fail('APPROVED_CONTENT_OR_CV_CHANGED')
   _,_,newsp,newsh=split_signature(proposed['bodyPlainText'],proposed['bodyHtml'])
   if (newsp,newsh)!=(sp,sh):return fail('SIGNATURE_CHANGED')
+  if old.get('In-Reply-To') and (str(proposed['subject'])!=before['subject'] or data_header(data,'In-Reply-To')!=str(old.get('In-Reply-To'))):return fail('THREADED_REPLY_SUBJECT_LOCKED')
  except Exception:return fail('DRAFT_UPDATE_PREFLIGHT_FAILED')
  if r['expiresAt']<=now():return fail('UPDATE_APPROVAL_EXPIRED')
  try:

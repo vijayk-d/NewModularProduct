@@ -5,6 +5,8 @@ import {recipientFirstName,assertResolvedMessage} from './outreach-recipient-ide
 import {randomUUID,createHash} from 'node:crypto';import {realpath,stat,readFile} from 'node:fs/promises';import path from 'node:path';
 import {prepareDraftSnapshot} from './outreach-message-snapshot.js';import {messageEditVersion} from './queue-message-editor.js';import {extractOutreachExperienceBody} from './compose-outreach-letter.js';import {runGmailSendWorker} from './gmail-send-worker-runner.js';
 const hash=b=>createHash('sha256').update(b).digest('hex');
+// A reply in the recruiter's Gmail thread is only ever sent into that thread; these say why it was stopped.
+const REPLY_REASONS={REPLY_THREAD_GONE:'the recruiter’s Gmail thread is no longer there (deleted or moved to Bin)',REPLY_THREAD_MISSING:'the reply is no longer linked to the recruiter’s Gmail thread',REPLY_SUBJECT_CHANGED:'the "Re:" subject of the reply was changed, so Gmail would not keep it in the thread'};
 function fail(m,code='SEND_BLOCKED',statusCode=409){const e=new Error(m);e.code=code;e.statusCode=statusCode;throw e;}
 // One-click send: development on 3000 or production (switched on via /settings/features). Never verification.
 export function oneClickEnvironment(env=process.env){const mode=env.NMP_ENV||'development';return (mode==='development'&&String(env.PORT||'3000')==='3000')||mode==='production';}
@@ -48,7 +50,7 @@ export function createGmailSendService({repository,mailboxPort,env=process.env,r
   if(bound&&(!/^[a-f0-9]{64}$/.test(expectedVersion||'')||expectedVersion!==version||String(expectedAccount||'').toLowerCase()!==account.toLowerCase()||String(expectedRecipient||'').toLowerCase()!==item.email.toLowerCase()||expectedMode!==mode||String(expectedDraftId||'')!==String(item.draftId||'')))fail('Selected message/sender/action changed after the Send click. Refresh/review.','SEND_INTENT_CHANGED');
   const draft=mode==='draft'?null:await tracked(await applyGmailSignature(await withCV(item),{account,env,signatureReader}),item);
   let r;try{r=await runner({payload:{action:'prepare',mode,expectedAddress:account,recipient:item.email,draftId:mode==='draft'?item.draftId:undefined,draft}});}catch{fail('Preparation failed; nothing sent. Check Python/OAuth setup.','SEND_PREFLIGHT',503);}
-  if(r.ok!==true||r.sent!==false||r.sendingAttempted!==false||String(r.sendingAccount||'').toLowerCase()!==account.toLowerCase())fail('Preparation failed; nothing sent: '+(r.error||'invalid receipt'),'SEND_PREFLIGHT');
+  if(r.ok!==true||r.sent!==false||r.sendingAttempted!==false||String(r.sendingAccount||'').toLowerCase()!==account.toLowerCase())fail('Preparation failed; nothing sent: '+(REPLY_REASONS[r.error]||r.error||'invalid receipt'),'SEND_PREFLIGHT');
   const summary=r.summary;if(!summary||typeof r.raw!=='string'||summary.recipient?.toLowerCase()!==item.email.toLowerCase()||hash(Buffer.from(r.raw,'base64url'))!==summary.contentHash)fail('Invalid prepared message receipt.');
   if(mode==='draft')assertFrozenDraftPalette(item,summary.bodyHtml);
   const plain=letterWithoutSignature(summary.bodyPlainText,summary.bodyHtml),first=recipientFirstName(item),candidate=String(env.CANDIDATE_DISPLAY_NAME||'Vijay DAFAL').trim();
@@ -65,7 +67,8 @@ export function createGmailSendService({repository,mailboxPort,env=process.env,r
   if(messageEditVersion(repository.getById(queueId)||{})!==version)fail('Queue changed while preparing; review again.');
   for(const [id,t] of tickets)if(t.expiresAt<=clock())tickets.delete(id);
   if(/* outreach-bulk-controls-v1 */ tickets.size>=50||[...tickets.values()].reduce((n,t)=>n+t.raw.length,0)+r.raw.length>96*1024*1024)fail('Too many pending confirmations; cancel or wait for expiry.');
-  const ticket=randomUUID(),expiresAt=clock()+300000;tickets.set(ticket,{queueId,account,mode,version,raw:r.raw,summary,expiresAt,draftId:mode==='draft'?item.draftId:null,cvHash:draft?.attachment.sha256});
+  const ticket=randomUUID(),expiresAt=clock()+300000;const threadId=typeof r.threadId==='string'&&/^[A-Za-z0-9]{1,40}$/.test(r.threadId)?r.threadId:'';if(item.replyThread&&threadId!==String(item.replyThread.threadId))fail('This reply is no longer in the recruiter’s Gmail thread. Nothing was sent.','REPLY_THREAD_MISSING',409);
+   tickets.set(ticket,{queueId,account,mode,version,raw:r.raw,summary,expiresAt,draftId:mode==='draft'?item.draftId:null,cvHash:draft?.attachment.sha256,threadId});
   return {ticket,expiresAt,mode,sendingAccount:account,recipient:item.email,emailVerified:item.verified===true,emailSource:item.emailSource||'unknown',subject:summary.subject,bodyPlainText:summary.bodyPlainText,bodyHtml:summary.bodyHtml,attachments:summary.attachments,contentHash:summary.contentHash,sent:false};
  },
  async reserveScheduled({ticket,confirmed=false,repeatApproved=false}={}){
@@ -80,7 +83,7 @@ export function createGmailSendService({repository,mailboxPort,env=process.env,r
   if(a.cvHash&&(await withCV(item)).attachment.sha256!==a.cvHash)fail('CV bytes changed after confirmation.');
   if(a.expiresAt<=clock()||gate().toLowerCase()!==account.toLowerCase())fail('Confirmation expired or sender changed.');
   const operation=repository.claimSendAttempt({queueId:item.id,account,version:a.version,mode:a.mode,summary:a.summary});
-  return {operation,queueId:item.id,account,raw:a.raw,summary:structuredClone(a.summary),sent:false};
+  return {operation,queueId:item.id,account,raw:a.raw,summary:structuredClone(a.summary),threadId:a.threadId||'',sent:false};
  },
  async commit({ticket,confirmed=false,repeatApproved=false}={}){
   const account=gate();if(confirmed!==true)fail('Confirm the exact prepared send.','SEND_CONFIRMATION',400);
@@ -92,13 +95,13 @@ export function createGmailSendService({repository,mailboxPort,env=process.env,r
   if(a.cvHash&&(await withCV(item)).attachment.sha256!==a.cvHash)fail('CV bytes changed after confirmation.');
   if(a.expiresAt<=clock())fail('Confirmation expired.');
   const op=repository.claimSendAttempt({queueId:item.id,account,version:a.version,mode:a.mode,summary:a.summary});
-  let r;try{r=await runner({payload:{action:'commit',mode:a.mode,confirmed:true,expiresAt:a.expiresAt,expectedAddress:account,recipient:item.email,draftId:a.draftId,raw:a.raw,expectedHash:a.summary.contentHash}});}catch{repository.finishSendAttempt({attemptId:op.id,status:'unknown'});fail('Send outcome uncertain. Check Gmail; do not retry.','SEND_UNKNOWN',503);}
+  let r;try{r=await runner({payload:{action:'commit',mode:a.mode,confirmed:true,expiresAt:a.expiresAt,expectedAddress:account,recipient:item.email,draftId:a.draftId,raw:a.raw,expectedHash:a.summary.contentHash,...(a.threadId?{threadId:a.threadId}:{})}});}catch{repository.finishSendAttempt({attemptId:op.id,status:'unknown'});fail('Send outcome uncertain. Check Gmail; do not retry.','SEND_UNKNOWN',503);}
   if(r.ok===true&&r.sent===true&&r.sendingAttempted===true&&typeof r.messageId==='string'&&r.messageId&&!/^local-/i.test(r.messageId)&&String(r.sendingAccount||'').toLowerCase()===account.toLowerCase()){
    try{repository.finishSendAttempt({attemptId:op.id,status:'sent',messageId:r.messageId,threadId:r.threadId||''});}
    catch{return {sent:true,persistenceConfirmed:false,messageId:r.messageId,error:'Gmail confirmed sending, but history persistence failed. Keep this ID; do not retry.'};}
    return {sent:true,persistenceConfirmed:true,messageId:r.messageId,threadId:r.threadId||'',sendingAccount:account};
   }
-  const definite=r.ok===false&&r.sent===false&&r.sendingAttempted===false;repository.finishSendAttempt({attemptId:op.id,status:definite?'failed':'unknown',safeToRetry:definite});fail(definite?'Sending was not attempted: '+(r.error||'preflight failed'):'Send outcome uncertain. Check Gmail; do not retry.',definite?'SEND_NOT_ATTEMPTED':'SEND_UNKNOWN',503);
+  const definite=r.ok===false&&r.sent===false&&r.sendingAttempted===false;repository.finishSendAttempt({attemptId:op.id,status:definite?'failed':'unknown',safeToRetry:definite});fail(definite?'Sending was not attempted: '+(REPLY_REASONS[r.error]||r.error||'preflight failed'):'Send outcome uncertain. Check Gmail; do not retry.',definite?'SEND_NOT_ATTEMPTED':'SEND_UNKNOWN',503);
  }};
 }
 

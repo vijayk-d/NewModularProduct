@@ -22,3 +22,9 @@ export function queueSnapshotSubject(review,submittedSubject) {
 export function reviewWithSavedSubject(review,subject) {
   return {...review,currentDraftSubject:normalizeSubject(subject)};
 }
+
+// A reply in the recruiter's own Gmail thread keeps their subject with one "Re: " in front (Gmail threads on it).
+export function replySubject(original) {
+  const base = String(original || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return normalizeSubject((/^re:/i.test(base) ? base : ('Re: ' + base).trim()).slice(0, MAX_SUBJECT_LENGTH));
+}

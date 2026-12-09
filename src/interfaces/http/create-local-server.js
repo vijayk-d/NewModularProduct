@@ -67,6 +67,7 @@ import { normaliseCertifications } from "../../domain/cv/owner-certifications.js
 import { createRecruiterReplyService, createReplyDraftPreparer } from "../../application/recruiter-reply.js";
 import { readGmailReplies, readTrackingAlerts, readRecentEmailThreads, readEmailThread, gmailReplyReadingEnabled } from "../../application/gmail-reply-reader.js";
 import { createGmailAdvertPicker } from "../../application/recruiter-email-advert.js";
+import { recruiterEmailThread } from "../../application/recruiter-email-thread.js";
 import { createEmailOpenService } from "../../application/email-open-tracking.js";
 import { createEmailOpensHandler } from "./email-opens-http.js";
 import { createLinkClicksHandler, createLinkOptOutsHandler } from "./link-clicks-http.js";
@@ -584,6 +585,8 @@ export function createLocalServer({
     // Emails queued from now on attach the tailored CV PDF when one is chosen for that application.
     tailoredAttachment: cvTailoringService && typeof cvTailoringService.emailAttachment === 'function' ? id => cvTailoringService.emailAttachment(id) : null,
     getReview: (id) => reviewStore.get(id),
+    // A recruiter's emailed advert picked from Gmail: the email to that recruiter is a reply in their thread.
+    emailThreadFor: review => recruiterEmailThread(review, jobImportService),
     peekReview: (id) => (typeof reviewStore.peek === 'function' ? reviewStore.peek(id) : reviewStore.get(id)),
     // Link-click tracking for emails prepared for Gmail; off unless ENABLE_LINK_TRACKING=true.
     linkTracker

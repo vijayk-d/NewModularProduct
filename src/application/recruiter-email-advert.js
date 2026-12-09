@@ -1,3 +1,6 @@
+import {normalizeGmailThread} from './web-advert-import.js';
+import {replySubject} from './review-subject.js';
+
 // A recruiter's email, read from Gmail, turned into the fields of "Add an advert from any job site" (recruiter email).
 // Local parsing only: no AI call and no network. Everything is a suggestion that you check before saving. It takes only
 // what the email says: an end client is filled in only when the email names one, and nothing is guessed.
@@ -160,6 +163,16 @@ const failure = (message, code, statusCode) => Object.assign(new Error(message),
 const readFailure = r => { const [code, status] = CODES[r?.code] || ['GMAIL_READ_FAILED', 502]; return failure(String(r?.error || 'Gmail could not be read. Nothing was changed.'), code, status); };
 const sameAddress = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
+// The details to reply in the recruiter's thread, or null when the message cannot be replied to (no usable Message-ID).
+// references is what the reply's References header will be: their References, then their own Message-ID.
+function replyThreadFrom(threadId, m) {
+  const rfc = String(m.rfcMessageId || '').trim(), RFC = /^<[^\s<>]{1,250}>$/;
+  if (!RFC.test(rfc) || !/^[A-Za-z0-9]{1,40}$/.test(String(m.messageId || ''))) return null;
+  const earlier = String(m.references || '').split(/\s+/).filter(r => RFC.test(r) && r !== rfc).slice(-39);
+  try { return normalizeGmailThread({threadId, messageId: String(m.messageId), rfcMessageId: rfc, references: [...earlier, rfc].join(' '), subject: String(m.subject || '').slice(0, 300)}); }
+  catch { return null; }
+}
+
 // One full email address, nothing else: it becomes the Gmail search from:<address>, so no other search can be smuggled in.
 const SENDER = /^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,63}$/;
 
@@ -193,7 +206,10 @@ export function createGmailAdvertPicker({mailbox = '', listThreads = null, readT
       const m = r?.ok === true && Array.isArray(r.messages) ? r.messages[0] : null;
       if (!m) throw readFailure(r);
       const email = {threadId: String(threadId), subject: String(m.subject || ''), fromName: String(m.fromName || ''), fromAddress: String(m.fromAddress || ''), date: String(m.date || '')};
-      return {email, ...interpretRecruiterEmail({...email, replyTo: String(m.replyTo || ''), text: String(m.text || '')})};
+      const read = interpretRecruiterEmail({...email, replyTo: String(m.replyTo || ''), text: String(m.text || '')});
+      const gmailThread = replyThreadFrom(email.threadId, m);
+      read.found.push({label: 'Outreach email', value: gmailThread ? 'A reply in this Gmail thread, subject "' + replySubject(email.subject) + '"' : 'A new email (this message has no Message-ID to reply to)'});
+      return {email, ...read, gmailThread};
     }
   };
 }

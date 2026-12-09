@@ -15,7 +15,7 @@ const required=(value,label)=>{if(typeof value!=='string'||!value.trim())conflic
 const address=(value,label)=>{const text=required(value,label);if(!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(text))conflict(`${label} is invalid.`,'GMAIL_DRAFT_INVALID');return text.toLowerCase();};
 export function draftSnapshotFingerprint(item) {
   return createHash('sha256').update(JSON.stringify({subject:item.subject,bodyPlainText:item.bodyPlainText,
-    bodyHtml:item.bodyHtml||'',attachment:item.attachment||null,...(item.application?.emailTheme!=null?{emailTheme:item.application.emailTheme}:{})})).digest('hex');
+    bodyHtml:item.bodyHtml||'',attachment:item.attachment||null,...(item.application?.emailTheme!=null?{emailTheme:item.application.emailTheme}:{}),...(item.replyThread?{replyThread:item.replyThread}:{})})).digest('hex');
 }
 export function createDraftAttemptLedger(db,mirrorQueue=()=>{},{releaseQueue=()=>{},deletionTable=DRAFT_DELETION_TABLE}={}) {
   if(!/^(?:[a-z_]+\.)?[a-z_]+$/.test(deletionTable))throw new Error('Invalid draft deletion table name.');

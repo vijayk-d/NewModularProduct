@@ -5,8 +5,9 @@ import { snapshotMessage, prepareDraftSnapshot } from './outreach-message-snapsh
 import { finalizeOutreachIdentity } from './outreach-final-identity.js';
 import { createHash } from 'node:crypto';
 import { queueSnapshotSubject } from './review-subject.js';
+import { replyThreadForRecipient } from './recruiter-email-thread.js';
 
-export function createOutreachQueueService({ repository, contactStore, getReview, tailoredAttachment = null }) {
+export function createOutreachQueueService({ repository, contactStore, getReview, tailoredAttachment = null, emailThreadFor = null }) {
   function invalid(message, statusCode = 400) {
     const error = new Error(message);
     error.statusCode = statusCode;
@@ -44,6 +45,8 @@ export function createOutreachQueueService({ repository, contactStore, getReview
       : selectedCv?.local_path ? {relativePath:String(selectedCv.local_path),name:cvDisplayName(process.env.CANDIDATE_DISPLAY_NAME||'Vijay DAFAL',form.jobTitle||selectedCv.role_name,selectedCv.local_path)} : null;
     const subject = queueSnapshotSubject(review, submittedSubject);
       if (!subject || /[\r\n]/.test(subject)) invalid('The application needs a valid single-line subject.');
+      // Picked from Gmail: the recruiter's row is a reply in their thread, with their subject ("Re: ..."), not the application subject.
+      const thread = typeof emailThreadFor === 'function' ? emailThreadFor(review) : null;
       const items = recipients.map(recipient => {
         if (!recipient || typeof recipient.contactId !== 'string' || typeof recipient.email !== 'string') {
           invalid('Each selected contact needs an explicit recipient email.');
@@ -73,7 +76,7 @@ export function createOutreachQueueService({ repository, contactStore, getReview
             organisationUrl: form.organisationUrl || '', jobAdvertLink: advert,
             jobReference: form.jobReference || '', selectedCvRoleCode: review.selectedCvRoleCode || '', emailTheme:freezeEmailPalette(review.emailTheme), advertReferenceLine:true
           },
-          subject, ...finalSnapshot,
+          ...(() => { const replyThread = replyThreadForRecipient(thread, email); return replyThread ? {subject: replyThread.subject, replyThread} : {subject}; })(), ...finalSnapshot,
         ...(finalSnapshot.bodyHtml ? {firstname:recipientFirstName(contact),
           lastname:String(contact.lastName || ''),attachment} : {})
         };

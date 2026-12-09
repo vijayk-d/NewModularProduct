@@ -13,7 +13,7 @@ from email import policy
 from email.parser import BytesParser
 from email.utils import getaddresses
 sys.dont_write_bytecode = True
-from gmail_draft_worker import _build_message, _gmail_service
+from gmail_draft_worker import _build_message, _gmail_service, reply_details, thread_still_there, THREAD_ID
 LIMIT = 64 * 1024 * 1024
 
 def process_send(request, service_factory=None, env=None):
@@ -44,8 +44,10 @@ def process_send(request, service_factory=None, env=None):
                     return failed('DRAFT_ID_MISSING')
                 result = service.users().drafts().get(userId='me', id=request['draftId'], format='raw').execute(num_retries=0)
                 raw = result.get('message', {}).get('raw', '')
+                draft_thread = str(result.get('message', {}).get('threadId', ''))
             else:
                 draft = request.get('draft', {})
+                draft_thread = (reply_details(draft) or {}).get('threadId', '')
                 message = _build_message(draft, account)
                 parts = list(message.iter_attachments())
                 if len(parts) != 1 or hashlib.sha256(parts[0].get_payload(decode=True)).hexdigest() != (draft.get('attachment') or {}).get('sha256'):
@@ -88,9 +90,19 @@ def process_send(request, service_factory=None, env=None):
         extension='.docx' if attachments[0]['type']==DOCX_MIME else '.pdf'
         if not attachments[0]['name'].lower().endswith(extension):return failed('CV_FILENAME_MISMATCH')
         if extension=='.docx':validate_docx(list(message.iter_attachments())[0].get_payload(decode=True))
+        # A reply in the recruiter's thread (it has In-Reply-To) is sent only into that thread: never as a new email.
+        thread_id = ''
+        if message.get('In-Reply-To'):
+            thread_id = draft_thread if request['action'] == 'prepare' else str(request.get('threadId', ''))
+            if not THREAD_ID.fullmatch(thread_id or ''):
+                return failed('REPLY_THREAD_MISSING')
+            if not re.match(r'(?i)^re:', subject.strip()):
+                return failed('REPLY_SUBJECT_CHANGED')
+            if request['action'] == 'prepare' and not thread_still_there(service, thread_id):
+                return failed('REPLY_THREAD_GONE')
         summary = {'recipient': recipient, 'subject': subject, 'attachments': attachments, 'contentHash': digest, 'bodyPlainText': plain_text, 'bodyHtml': html_text}
         if request['action'] == 'prepare':
-            return {'ok': True, 'sent': False, 'sendingAttempted': False, 'sendingAccount': mailbox, 'raw': raw, 'summary': summary}
+            return {'ok': True, 'sent': False, 'sendingAttempted': False, 'sendingAccount': mailbox, 'raw': raw, 'summary': summary, 'threadId': thread_id}
         if request.get('expectedHash') != digest:
             return failed('APPROVED_MESSAGE_CHANGED')
         if mode == 'draft':
@@ -98,15 +110,17 @@ def process_send(request, service_factory=None, env=None):
             value = current.get('message', {}).get('raw', '')
             if hashlib.sha256(base64.b64decode(value + '=' * (-len(value) % 4), altchars=b'-_', validate=True)).hexdigest() != digest:
                 return failed('GMAIL_DRAFT_CHANGED_AFTER_CONFIRMATION')
+            if thread_id and str(current.get('message', {}).get('threadId', '')) != thread_id:
+                return failed('REPLY_THREAD_MISSING')
     except Exception:
         return failed('SEND_PREFLIGHT_FAILED')
     if request['expiresAt'] <= time.time() * 1000:
         return failed('CONFIRMATION_EXPIRED')
     try:
         if mode == 'draft':
-            response = service.users().drafts().send(userId='me', body={'id': request['draftId'], 'message': {'raw': raw}}).execute(num_retries=0)
+            response = service.users().drafts().send(userId='me', body={'id': request['draftId'], 'message': {'raw': raw, **({'threadId': thread_id} if thread_id else {})}}).execute(num_retries=0)
         else:
-            response = service.users().messages().send(userId='me', body={'raw': raw}).execute(num_retries=0)
+            response = service.users().messages().send(userId='me', body={'raw': raw, **({'threadId': thread_id} if thread_id else {})}).execute(num_retries=0)
         key = response.get('id')
         if not isinstance(key, str) or not key or key.lower().startswith('local-'):
             raise ValueError('Unconfirmed ID')

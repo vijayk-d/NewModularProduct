@@ -4,7 +4,7 @@ import json
 import os
 import sys
 sys.dont_write_bytecode = True
-from gmail_draft_worker import _build_message, _gmail_service
+from gmail_draft_worker import _build_message, _gmail_service, reply_details, thread_still_there, draft_body
 
 
 def process_confirmed_draft(request, service_factory=None, env=None):
@@ -36,11 +36,14 @@ def process_confirmed_draft(request, service_factory=None, env=None):
         mailbox = str(profile.get('emailAddress', '')).strip()
         if not mailbox or mailbox.lower() != expected.lower():
             return failed('MAILBOX_MISMATCH')
+        reply = reply_details(drafts[0])
+        if reply and not thread_still_there(service, reply['threadId']):
+            return failed('REPLY_THREAD_GONE')
     except Exception:
         return failed('MESSAGE_OR_AUTH_PREFLIGHT_FAILED')
     try:
         raw = base64.urlsafe_b64encode(message.as_bytes()).decode('ascii')
-        response = service.users().drafts().create(userId='me', body={'message': {'raw': raw}}).execute()
+        response = service.users().drafts().create(userId='me', body=draft_body(raw, reply)).execute()
         draft_id = response.get('id')
         if not isinstance(draft_id, str) or not draft_id:
             raise ValueError('No confirmed draft ID')

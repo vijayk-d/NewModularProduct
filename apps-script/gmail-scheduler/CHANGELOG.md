@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4 — Replies in the recruiter's thread (9 Dec 2026)
+- Accepts `version: 2` schedule requests: a reply to a recruiter's emailed advert picked from Gmail. It must carry the recruiter's Gmail `threadId` and is sent with `Gmail.Users.Messages.send({raw, threadId})`, so it stays in their thread with the "Re:" subject.
+- Version 1 requests are unchanged. A version 1 request that names a thread is blocked.
+- Until this version is deployed, the old scheduler rejects version 2 requests ("envelope does not match"), so a reply is never sent as a new email.
+
 ## 0.3 — Tidy check (28 Nov 2026)
 - New read-only `nmpSchedulerTidyCheck`: reports row counts by action, rejected requests with the reason, the scheduler status of every job listed for tidy, how many rows the next tick would delete, trigger count and lock state, plus a plain-English verdict. Counts only; nothing changed or sent.
 - The check also reports the scheduler status of every job that still has stored rows, and how many rows belong to finished jobs.

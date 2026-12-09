@@ -291,6 +291,8 @@ def read_thread(request, service_factory=None, env=os.environ):
             return {'ok': True, 'mailbox': mailbox, 'messages': [{
                 'threadId': thread_id, 'messageId': str(m.get('id', '')), 'fromName': name[:160], 'fromAddress': address[:254],
                 'replyTo': reply_to[:254], 'subject': _header(headers, 'Subject')[:300], 'date': _header(headers, 'Date')[:80],
+                # For replying in this thread later: Gmail threads a reply only with In-Reply-To/References from these.
+                'rfcMessageId': _header(headers, 'Message-ID').strip()[:252], 'references': ' '.join(_header(headers, 'References').split())[:4000],
                 'internalDate': int(m.get('internalDate') or 0), 'text': (text or html.unescape(str(m.get('snippet', ''))))[:MAX_THREAD_TEXT]}]}
         return {'ok': False, 'code': 'NO_OTHER_SENDER', 'error': 'This thread has no email from that address.'}
     except Exception as error:

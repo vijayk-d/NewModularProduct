@@ -39,7 +39,7 @@ function nmpParseGroup_(c,id,parts){
  var text=parts.map(function(r){return String(r[5]);}).join('');if(text.length>4500000)return {reason:'too large'};
  if(nmpMac_(text,c.key)!==String(first[6]))return {reason:'signature does not match this script key'};
  var command;try{command=JSON.parse(text);}catch(ignore){return {reason:'unreadable'};}
- if(!command||typeof command!=='object'||command.version!==1||command.requestId!==id||command.jobId!==String(first[1])||command.action!==String(first[2]))return {reason:'envelope does not match'};
+ if(!command||typeof command!=='object'||(command.version!==1&&!(command.version===2&&command.action==='schedule'))||command.requestId!==id||command.jobId!==String(first[1])||command.action!==String(first[2]))return {reason:'envelope does not match'};
  if(command.namespace!==c.namespace||command.sheetId!==c.sheetId||command.account!==c.owner)return {reason:'account, Sheet or namespace does not match'};
  if(!/^[a-f0-9-]{36}$/.test(command.jobId)||['schedule','cancel','tidy'].indexOf(command.action)<0)return {reason:'unknown action'};
  if(command.action==='tidy'&&!nmpValidTidy_(command))return {reason:'invalid job list'};
@@ -54,7 +54,8 @@ function nmpCommands_(c,rejected){
  Object.keys(groups).forEach(function(id){var result=nmpParseGroup_(c,id,groups[id]);if(result.command)commands.push(result.command);else if(rejected){var key=String(groups[id][0][2])+': '+result.reason;rejected[key]=(rejected[key]||0)+1;}});
  return commands;
 }
-function nmpValidSchedule_(p,now){return p.version===1&&Number.isFinite(p.dueAt)&&Number.isFinite(p.expiresAt)&&p.expiresAt===p.dueAt+15*60000&&p.dueAt<=now+30*86400000&&typeof p.raw==='string'&&p.raw.length<=4*1024*1024&&/^[A-Za-z0-9_-]+={0,2}$/.test(p.raw)&&/^[a-f0-9]{64}$/.test(String(p.contentHash))&&nmpHashRaw_(p.raw)===p.contentHash;}
+// Version 2: a reply in the recruiter's Gmail thread; it must name the thread and is sent only into it.
+function nmpValidSchedule_(p,now){return (p.version===1&&p.threadId===undefined||p.version===2&&typeof p.threadId==='string'&&/^[A-Za-z0-9]{1,40}$/.test(p.threadId))&&Number.isFinite(p.dueAt)&&Number.isFinite(p.expiresAt)&&p.expiresAt===p.dueAt+15*60000&&p.dueAt<=now+30*86400000&&typeof p.raw==='string'&&p.raw.length<=4*1024*1024&&/^[A-Za-z0-9_-]+={0,2}$/.test(p.raw)&&/^[a-f0-9]{64}$/.test(String(p.contentHash))&&nmpHashRaw_(p.raw)===p.contentHash;}
 // Sheet tidy: after the app clears finished records it sends one signed 'tidy' command listing their job IDs. The
 // stored request rows (the full email copies) of those jobs are deleted, but only for jobs whose recorded status is
 // final: SENT, CANCELLED, MISSED or BLOCKED. UNKNOWN and pending jobs are never touched. Job receipts (Jobs tab) and
@@ -132,7 +133,7 @@ function nmpSchedulerTick(){
   var all=c.props.getProperties(),keys=Object.keys(all).filter(function(k){return k.indexOf('NMP_JOB_V1_')===0;}),attempted=0,dispatchStarted=Date.now();
   keys.forEach(function(key){var j=JSON.parse(all[key]);if(j.namespace!==c.namespace||j.sheetId!==c.sheetId||j.account!==c.owner)throw Error('Stored job identity mismatch.');if(j.status==='SENDING'){j.status='UNKNOWN';j.note='Earlier dispatch did not finish recording its result. Never retry automatically.';nmpPersist_(c,j);return;}if(j.status!=='SCHEDULED')return;var p=schedules[j.jobId],now=Date.now();if(!p||p.requestId!==j.requestId||p.contentHash!==j.contentHash||!nmpValidSchedule_(p,now)){j.status='BLOCKED';j.note='Frozen request missing or changed. No send attempted.';nmpPersist_(c,j);return;}if(now<p.dueAt)return;if(now>p.expiresAt){j.status='MISSED';j.note='Approved late window expired. No catch-up send.';nmpPersist_(c,j);return;}if(attempted>=20||Date.now()-dispatchStarted>=45000)return;
    nmpConfig_();j.status='SENDING';j.note='Dispatch reserved; cancellation is no longer assured.';nmpPersist_(c,j);attempted++;
-   try{var result=Gmail.Users.Messages.send({raw:p.raw},'me');if(!result||typeof result.id!=='string'||!result.id)throw Error('Missing Gmail receipt.');j.status='SENT';j.messageId=result.id;j.threadId=result.threadId||'';j.note='Gmail API accepted message; this is not proof of delivery or ATS submission.';nmpPersist_(c,j);}catch(error){j.status='UNKNOWN';j.note='Send or receipt persistence uncertain. Inspect Gmail; no automatic retry.';try{nmpPersist_(c,j);}catch(ignore){}}
+   try{var request={raw:p.raw};if(p.version===2)request.threadId=p.threadId;var result=Gmail.Users.Messages.send(request,'me');if(!result||typeof result.id!=='string'||!result.id)throw Error('Missing Gmail receipt.');j.status='SENT';j.messageId=result.id;j.threadId=result.threadId||'';j.note='Gmail API accepted message; this is not proof of delivery or ATS submission.';nmpPersist_(c,j);}catch(error){j.status='UNKNOWN';j.note='Send or receipt persistence uncertain. Inspect Gmail; no automatic retry.';try{nmpPersist_(c,j);}catch(ignore){}}
   });
   try{nmpTidy_(c,commands);}catch(error){console.warn('Sheet tidy skipped: '+error.message);}
  }finally{lock.releaseLock();}
