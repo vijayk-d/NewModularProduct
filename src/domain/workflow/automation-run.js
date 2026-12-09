@@ -163,3 +163,14 @@ export function diagnosticsReport(run, {page = '', userAgent = '', appVersion = 
 export function isWorking(run) {
   return Boolean(run) && (run.status === 'running' || (run.status === 'stopped' && run.pausedByYou === true));
 }
+
+// The queue rows of one application, as the draft step sees them: rows still to draft (new, or a failed draft that
+// is safe to retry, the same rule as the queue's Draft button), rows with a Gmail draft, and rows already sent.
+export function queueDraftState(items = []) {
+  const rows = Array.isArray(items) ? items.filter(Boolean) : [];
+  return {
+    toDraft: rows.filter(i => i.status === 'new' || (i.status === 'draft_failed' && i.safeToRetry === true)).length,
+    drafted: rows.filter(i => i.status === 'drafted').length,
+    sent: rows.filter(i => i.status === 'sent').length
+  };
+}

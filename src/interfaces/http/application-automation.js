@@ -1,7 +1,7 @@
 // Automate: one advert from the form to Gmail drafts, using the page's own controls, and a pause before sending.
 // It never sends, never retries an external step, and stops (keeping what is done) whenever something needs you.
 // The run is remembered in this browser so it carries on across the page loads that Generate and Polish cause.
-import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, pauseRun, isWorking, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, contactImportGaps, sendingSettled, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
+import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, pauseRun, isWorking, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, contactImportGaps, sendingSettled, queueDraftState, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
 import {completionCue, sentCue, createSoundCues, readSoundChoice, saveSoundChoice, SOUND_CHOICES} from './automation-sound.js';
 
 export const RUN_KEY = 'jobapp.automation.run';
@@ -410,17 +410,34 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       try { draft.closest('section')?.scrollIntoView({block: 'start'}); } catch {}
       const rows = section => section?.querySelectorAll('.outreach-queue-checkbox').length || 0;
       const queueSection = draft.closest('section');
-      if (rows(queueSection) > DRAFT_LIMIT && run.acknowledged !== 'draft') return ask('the outreach queue for this application has ' + rows(queueSection) + ' rows, more than ' + DRAFT_LIMIT + '. Remove the rows you do not want (or tick only the ones to draft and click Draft yourself). To draft every row on this page, carry on.', queueSection);
-      const section = draft.closest('section');
+      const section = queueSection;
       const statusText = () => (section?.querySelector('.outreach-queue-status') || section?.querySelector('[role="status"]'))?.textContent || '';
-      // While a Send batch runs the queue disables its buttons and ignores a Draft click: say so rather than wait on it.
+      // While a Send batch (or a Draft you started) runs, the queue disables its buttons and ignores a Draft click: say so rather than wait on it.
       if (draft.disabled) return stop('The outreach queue is busy (' + (statusText().replace(/\s+/g, ' ').trim().slice(0, 200) || 'another queue action is running') + '). Wait until it finishes and check Batch results, then Continue automation. The automation sent nothing.');
+      // Rows already drafted or sent (for example, drafting carried on after a stop) need nothing more from this step.
+      let state = null;
+      try { state = queueDraftState((await api('/api/outreach-queue?reviewId=' + encodeURIComponent(reviewId()))).items); } catch (e) { note('warning', 'Queue rows could not be read (' + e.message + '); drafting the rows on this page'); }
+      if (state && state.toDraft === 0) {
+        if (state.drafted + state.sent === 0) return stop('No queue row of this application is waiting for a Gmail draft. Check the outreach queue, then Continue automation. The automation sent nothing.');
+        note('info', 'Nothing left to draft: ' + state.drafted + ' row(s) have a Gmail draft, ' + state.sent + ' sent');
+        return done(read(), 'draft', {warning: state.drafted ? 'Review each Gmail draft (recipient, subject, CV) before you click Send emails.' : ''});
+      }
+      const waiting = state ? state.toDraft : rows(queueSection);
+      if (waiting > DRAFT_LIMIT && run.acknowledged !== 'draft') return ask('the outreach queue for this application has ' + waiting + ' rows to draft, more than ' + DRAFT_LIMIT + '. Remove the rows you do not want (or tick only the ones to draft and click Draft yourself). To draft every row on this page, carry on.', queueSection);
       if (!all.checked) { all.checked = true; changed(all); }
       await wait(300);
       draft.click();
       await until(() => /Creating draft/.test(statusText()), 5000);
-      const finished = await until(() => !/Creating draft/.test(statusText()) && !draft.disabled, Math.min(1740000, Math.max(180000, rows(queueSection) * 25000)), 1000);
-      if (!finished) return stop('Gmail drafts are still being created. Check the outreach queue, then Continue automation.');
+      // Each Gmail draft can take half a minute, so there is no fixed total: the step waits while the queue reports
+      // progress ("Creating draft 5 of 22") and stops only when nothing has moved for DRAFT_STALL_MS.
+      let last = statusText(), movedAt = now();
+      const finished = await until(() => {
+        const t = statusText();
+        if (t !== last) { last = t; movedAt = now(); }
+        if (!/Creating draft/.test(t) && !draft.disabled) return 'finished';
+        return now() - movedAt > DRAFT_STALL_MS ? 'stalled' : null;
+      }, STEP_LIMIT_MS.draft - 60000, 1000);
+      if (finished !== 'finished') return stop('Gmail drafts are still being created (' + (statusText().replace(/\s+/g, ' ').trim().slice(0, 120) || 'no progress shown') + '), with no progress for ' + Math.round(DRAFT_STALL_MS / 60000) + ' minutes. Check the outreach queue; when it has finished, Continue automation. Nothing was sent.');
       const outcome = draftOutcome(statusText());
       if (outcome.kind !== 'done') return stop(outcome.text);
       return done(read(), 'draft', {warning: 'Review each Gmail draft (recipient, subject, CV) before you click Send emails.'});
@@ -458,7 +475,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
   // Each go() has its own generation; Continue automation starts a new one and any older loop ends at its next check.
   let generation = 0;
   // Drafting takes about 10 seconds a row, so a long queue needs time: the draft step waits up to 30 minutes.
-  const STEP_LIMIT_MS = {prepare: 120000, contacts: 180000, keywords: 120000, draft: 1800000};
+  const STEP_LIMIT_MS = {prepare: 120000, contacts: 180000, keywords: 120000, draft: 3600000};
   async function go() {
     const mine = ++generation;
     {
@@ -534,6 +551,7 @@ export function observePage(doc, automation, {now = () => Date.now()} = {}) {
 }
 
 const DRAFT_LIMIT = 10;
+const DRAFT_STALL_MS = 180000; // no progress in the queue for this long while drafting: stop and ask you to look
 
 export function attachAutomation(doc = document, options) {
   const automation = createAutomation(doc, options);
