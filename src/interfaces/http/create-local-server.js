@@ -67,7 +67,7 @@ import { normaliseCertifications } from "../../domain/cv/owner-certifications.js
 import { createRecruiterReplyService, createReplyDraftPreparer } from "../../application/recruiter-reply.js";
 import { readGmailReplies, readTrackingAlerts, readRecentEmailThreads, readEmailThread, gmailReplyReadingEnabled } from "../../application/gmail-reply-reader.js";
 import { createGmailAdvertPicker } from "../../application/recruiter-email-advert.js";
-import { recruiterEmailThread } from "../../application/recruiter-email-thread.js";
+import { recruiterEmailThread, withRecruiterReplySubject } from "../../application/recruiter-email-thread.js";
 import { createEmailOpenService } from "../../application/email-open-tracking.js";
 import { createEmailOpensHandler } from "./email-opens-http.js";
 import { createLinkClicksHandler, createLinkOptOutsHandler } from "./link-clicks-http.js";
@@ -431,7 +431,8 @@ export function createLocalServer({
       research: stored.research,
       currentDraftPlainText: stored.currentDraftPlainText,
       currentDraftHtml: stored.currentDraftHtml,
-      currentDraftSubject: currentReviewSubject(stored),
+      currentDraftSubject: currentReviewSubject(withRecruiterReplySubject(stored,jobImportService)),
+      subjectLockedReason: withRecruiterReplySubject(stored,jobImportService)?.recruiterReplySubject?'This is a reply in the recruiter’s Gmail thread, so it keeps their subject. Gmail shows the same subject.':'',
       currentHighlightPhrases: stored.currentHighlightPhrases || [],
       letterTone: stored.letterTone || 'professional',
       letterLengthMode:stored.letterLengthMode||'standard',
@@ -453,7 +454,7 @@ export function createLocalServer({
     return renderApplicationReview({
       ...base,
       ...options,
-      ...(stored?{currentDraftPlainText:stored.currentDraftPlainText,currentDraftHtml:stored.currentDraftHtml,currentDraftSubject:currentReviewSubject(stored),currentHighlightPhrases:stored.currentHighlightPhrases||[],selectedCvRoleCode:stored.selectedCvRoleCode}:{}),
+      ...(stored?{currentDraftPlainText:stored.currentDraftPlainText,currentDraftHtml:stored.currentDraftHtml,currentDraftSubject:currentReviewSubject(withRecruiterReplySubject(stored,jobImportService)),currentHighlightPhrases:stored.currentHighlightPhrases||[],selectedCvRoleCode:stored.selectedCvRoleCode}:{}),
       contacts: await loadReviewContacts(options.reviewId),
       contactLinking: await loadContactLinking(options.reviewId)
     });
@@ -768,6 +769,7 @@ export function createLocalServer({
         selectedCvRoleCode: prepared.recommendation?.bestCv?.role_code || '',
         cvSelectionMessage: '',
         createdAt: Date.now(),
+        ...(()=>{const r=withRecruiterReplySubject({formData},jobImportService);return r?.recruiterReplySubject?{recruiterReplySubject:r.recruiterReplySubject}:{};})(),
         ...(()=>{try{const t=startingEmailTheme(emailThemeDefault?.get());return t?{emailTheme:t}:{};}catch{return {};}})()
       });
       if(applicationIntelligence){try{await applicationIntelligence.capture(reviewId);}catch{console.warn('[APPLICATION_INTELLIGENCE] ASSESSMENT_NOT_RECORDED');}}
@@ -1554,10 +1556,10 @@ export function createLocalServer({
       const review=reviewStore.get(reviewId);
       if(!review){sendJson(response,410,{ok:false,error:'This review expired. Prepare the application again.'});return;}
       try {
-        const updated=reviewWithSavedSubject(review,formBody.values.get('subject'));
+        const updated=reviewWithSavedSubject(withRecruiterReplySubject(review,jobImportService),formBody.values.get('subject'));
         reviewStore.set(reviewId,updated);
         sendJson(response,200,{ok:true,subject:updated.currentDraftSubject});
-      }catch(error){if(String(error.code||'').startsWith('REVIEW_STORE_'))throw error;sendJson(response,error.statusCode||400,{ok:false,error:'The application needs a valid single-line subject of at most 300 characters.'});}
+      }catch(error){if(String(error.code||'').startsWith('REVIEW_STORE_'))throw error;sendJson(response,error.statusCode||400,{ok:false,error:error.code==='SUBJECT_LOCKED'?error.message:'The application needs a valid single-line subject of at most 300 characters.'});}
       return;
     }
 
