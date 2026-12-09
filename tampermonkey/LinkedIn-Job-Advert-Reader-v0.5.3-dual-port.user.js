@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LinkedIn Job Advert - Diagnostic Reader
 // @namespace    local.linkedin-job-reader
-// @version      0.5.2
+// @version      0.5.3
 // @description  Review LinkedIn jobs and import to production (3100), development (3000), or both.
 // @match        https://www.linkedin.com/*
 // @run-at       document-idle
@@ -123,7 +123,7 @@
     const workplaceTypes = [...new Set(([workplace.value, ...preferences, primary.value].join("\n").match(/\b(?:hybrid|remote|on[- ]site)\b/gi) || []).map(value => /^hybrid$/i.test(value) ? "Hybrid" : /^remote$/i.test(value) ? "Remote" : "On-site"))];
     const id = location.pathname.match(JOB_PATH)?.[1] || "";
     return {
-      scriptVersion: "0.5.2", extractedAt: new Date().toISOString(), jobId: id, jobUrl: `https://www.linkedin.com/jobs/view/${id}/`, sourceUrl: location.href,
+      scriptVersion: "0.5.3", extractedAt: new Date().toISOString(), jobId: id, jobUrl: `https://www.linkedin.com/jobs/view/${id}/`, sourceUrl: location.href,
       jobTitle: clean(title.value),
       advertiser: {name: clean(company.value), linkedinUrl: companyAnchor ? absoluteUrl(companyAnchor.getAttribute("href")) : "", note: "Company/agency shown on the advert; not independently verified as the employer."},
       location: {raw: locationMatch.value, workplaceTypes, primaryDetailsRaw: primary.value, jobPreferencesRaw: preferences},
@@ -136,6 +136,8 @@
   }
   // LinkedIn button and menu labels that must never be taken for a company name.
   const UI_LABEL = /^(?:send|share|save|saved|apply|easy apply|message|follow|following|more|show more|show more options|report|report this job|promoted|reposted|unfollow|copy link|dismiss|close)$/i;
+  // LinkedIn's stand-in when an advert's company page cannot be shown.
+  const PLACEHOLDER_COMPANY = /\/company\/(?:unavailable|null|undefined)(?:[/?#]|$)/i;
   // Job title, company and location from the header text lines. LinkedIn shows either
   //   Company / Title / "London, United Kingdom · 2 days ago · 30 applicants"
   // or (seen December 2026) the location on its own line above a status line:
@@ -149,7 +151,9 @@
     const place = /,|\b(?:area|remote|united kingdom|england|scotland|wales|northern ireland|ireland|united states|united arab emirates|uae)\b/i.test(above) && !UI_LABEL.test(above);
     const locationOwnLine = status && place && metadata >= 3;
     const titleAt = locationOwnLine ? metadata - 2 : metadata - 1;
-    const company = header.slice(0, titleAt).reverse().find(value => value && !UI_LABEL.test(clean(value)));
+    // LinkedIn can repeat the job title above itself (a sticky title line): never take the title for the company.
+    const title = clean(header[titleAt]).toLowerCase();
+    const company = header.slice(0, titleAt).reverse().find(value => value && !UI_LABEL.test(clean(value)) && clean(value).toLowerCase() !== title);
     return {metadata, locationOwnLine, title: clean(header[titleAt]), company: company ? clean(company) : "", location: locationOwnLine ? above : first};
   }
   function applyTextFallbacks(result) {
@@ -185,6 +189,16 @@
       const meaningful = linesOf(profile.label).filter(line => !/^[·•]?\s*\d+(?:st|nd|rd|th)?\+?$/i.test(line) && !/^(Job poster|Message|Connect|Follow|View profile)$/i.test(line));
       return {fullName: meaningful[0] || "", headline: meaningful.slice(1).join(" "), linkedinUrl: profile.linkedinUrl, identification: 'Explicit "Job poster" label', rawText: profile.label};
     });
+    // LinkedIn links /company/unavailable/ when it cannot show the company page: that is not a company link.
+    if (PLACEHOLDER_COMPANY.test(result.advertiser.linkedinUrl)) {result.diagnostics.warnings.push("Ignored LinkedIn's placeholder company link (" + result.advertiser.linkedinUrl + ")."); result.advertiser.linkedinUrl = "";}
+    // A company name that is the job title is a misread header line, not the company.
+    if (result.advertiser.name && result.jobTitle && clean(result.advertiser.name).toLowerCase() === clean(result.jobTitle).toLowerCase()) {result.diagnostics.warnings.push("Ignored the job title (" + result.advertiser.name + ") found where the company name should be."); result.advertiser.name = "";}
+    if (!result.advertiser.linkedinUrl) {
+      // The About the company section links to the company's own page (for example /company/example/life/).
+      const section = sectionByHeading(/^About the company$/i);
+      const anchor = section && [...section.querySelectorAll('a[href*="/company/"]')].find(node => !PLACEHOLDER_COMPANY.test(absoluteUrl(node.getAttribute("href"))));
+      if (anchor) {result.advertiser.linkedinUrl = absoluteUrl(anchor.getAttribute("href")); mark("advertiser.linkedinUrl", "Company link in About the company");}
+    }
     if (!result.advertiser.linkedinUrl && result.advertiser.name) {
       const anchor = [...document.querySelectorAll('main a[href*="/company/"]')].find(node => !ownElement(node) && clean(text(node)).toLowerCase() === clean(result.advertiser.name).toLowerCase());
       if (anchor) {result.advertiser.linkedinUrl = absoluteUrl(anchor.getAttribute("href")); mark("advertiser.linkedinUrl", "Exact-text company link");}
@@ -274,7 +288,7 @@
       jobPosters:includePosters ? (r.hiringTeamOrJobPoster.identifiedJobPosters || [])
         .filter(p=>p.identification==='Explicit "Job poster" label')
         .map(p=>({fullName:p.fullName,headline:p.headline,linkedinUrl:p.linkedinUrl,identification:"explicit-job-poster-label"})) : [],
-      extraction:{readerVersion:"0.5.2",extractedAt:r.extractedAt,descriptionStatus:r.descriptionDetails.possiblyTruncated ? "possibly-truncated" : "unknown"}
+      extraction:{readerVersion:"0.5.3",extractedAt:r.extractedAt,descriptionStatus:r.descriptionDetails.possiblyTruncated ? "possibly-truncated" : "unknown"}
     };
   }
   function createImportTransaction(result, includePosters) {

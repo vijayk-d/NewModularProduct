@@ -241,6 +241,8 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       // Only the company People tab: the global LinkedIn people search also finds people who merely mention the organisation.
       // That button stays on the page for you to use yourself.
       const buttons = [...doc.querySelectorAll('[data-open-search-tabs]')].filter(b => /Company People/i.test(b.dataset.openSearchTabsTitle || b.textContent));
+      const titleAsName = $('[data-organisation-is-job-title]');
+      if (!buttons.length && titleAsName && run.acknowledged !== 'contacts') return ask('the Organisation name is the same as the job title, so the company People tab cannot be found. Correct the organisation name and add its LinkedIn company URL in the form, then generate again; or carry on with only the job poster.', titleAsName);
       if (!buttons.length) return skip(run, 'contacts', 'No company People tab for this organisation; only the job poster is used.');
       // The tabs open once per run: Continue automation, a timeout or a page reload waits for contacts without reopening them.
       if (run.acknowledged !== 'contacts' && !run.contactTabsOpenedAt) {
