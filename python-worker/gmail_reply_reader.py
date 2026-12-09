@@ -1,4 +1,5 @@
 """Read-only: find the replies to an application email: in the threads of the emails you sent, and recent messages from its contacts.
+Also lists recent inbox threads and reads one chosen thread, for adding a recruiter's emailed advert (list_recent_threads, read_thread).
 
 Reads only those threads and messages. Never sends, drafts, labels, archives or marks anything as read (threads.get does not change
 read state). Needs the gmail.readonly permission; without it the result says SCOPE_MISSING and nothing else happens.
@@ -193,6 +194,108 @@ def find_job_alerts(request, service_factory=None, env=os.environ):
     return {'ok': True, 'mailbox': mailbox, 'alerts': alerts}
 
 
+# Recruiter emails for "Add an advert from any job site": the inbox threads of the last two weeks, then one chosen thread.
+# Read-only: threads.list and threads.get only (no labels, no read state, no drafts, nothing sent). One call each; no retries.
+RECENT_QUERY = 'in:inbox -in:chats -category:social -category:promotions -from:me'
+MAX_RECENT_THREADS, MAX_THREAD_TEXT = 40, 40000
+SEARCH_WORDS = re.compile(r"[A-Za-z0-9 @.'&+_-]{0,80}")
+
+
+def _own_check(request, service, env):
+    expected = str(request.get('expectedAddress', '')).strip()
+    if not expected or expected.lower() != str(env.get('GMAIL_FROM_ADDRESS', '')).strip().lower():
+        return None, {'ok': False, 'code': 'SENDER_MISMATCH', 'error': 'The configured Gmail address does not match.'}
+    mailbox = str(service.users().getProfile(userId='me').execute().get('emailAddress', ''))
+    if mailbox.lower() != expected.lower():
+        return None, {'ok': False, 'code': 'SENDER_MISMATCH', 'error': 'The authorised Gmail mailbox is not the configured sender.'}
+    return mailbox, None
+
+
+def _read_error(error):
+    status, text = _status(error), str(error)
+    if status == 403 or 'insufficient' in text.lower() or 'scope' in text.lower():
+        return {'ok': False, 'code': 'SCOPE_MISSING', 'error': 'Gmail has not granted read access. Re-authorise Gmail with read-only access first.'}
+    if status == 404:
+        return {'ok': False, 'code': 'THREAD_NOT_FOUND', 'error': 'That email thread is no longer in Gmail.'}
+    return {'ok': False, 'code': 'READ_FAILED', 'error': 'Gmail could not be read. Nothing was changed.'}
+
+
+def list_recent_threads(request, service_factory=None, env=os.environ):
+    """list_recent_threads: inbox threads since a date (YYYY/MM/DD), newest first, with the subject, sender and date of the
+    first message from someone else. Optional plain search words narrow the list. At most MAX_RECENT_THREADS."""
+    if not str(env.get('GMAIL_FROM_ADDRESS', '')).strip() or str(request.get('expectedAddress', '')).strip().lower() != str(env.get('GMAIL_FROM_ADDRESS', '')).strip().lower():
+        return {'ok': False, 'code': 'SENDER_MISMATCH', 'error': 'The configured Gmail address does not match.'}
+    after = str(request.get('after', '') or '')
+    if not re.fullmatch(r'\d{4}/\d{2}/\d{2}', after):
+        return {'ok': False, 'code': 'INVALID_REQUEST', 'error': 'Invalid search date.'}
+    words = str(request.get('words', '') or '').strip()
+    if not SEARCH_WORDS.fullmatch(words):
+        return {'ok': False, 'code': 'INVALID_REQUEST', 'error': 'Use plain words only to narrow the list.'}
+    try:
+        service = (service_factory or _service)()
+        mailbox, refused = _own_check(request, service, env)
+        if refused:
+            return refused
+        own = mailbox.lower()
+        q = RECENT_QUERY + ' after:' + after + (' ' + words if words else '')
+        listed = service.users().threads().list(userId='me', q=q, maxResults=MAX_RECENT_THREADS).execute().get('threads') or []
+        threads = []
+        for item in listed[:MAX_RECENT_THREADS]:
+            thread = service.users().threads().get(userId='me', id=item['id'], format='metadata', metadataHeaders=['From', 'Subject', 'Date']).execute()
+            messages = sorted(thread.get('messages') or [], key=lambda m: int(m.get('internalDate') or 0))
+            first = None
+            for m in messages:
+                name, address = parseaddr(_header((m.get('payload') or {}).get('headers'), 'From'))
+                if address and address.lower() != own:
+                    first = (m, name, address)
+                    break
+            if not first:
+                continue
+            m, name, address = first
+            headers = (m.get('payload') or {}).get('headers')
+            threads.append({'threadId': str(thread.get('id') or item['id']), 'subject': _header(headers, 'Subject')[:300], 'fromName': name[:160],
+                            'fromAddress': address[:254], 'date': _header(headers, 'Date')[:80], 'internalDate': int(m.get('internalDate') or 0),
+                            'latestDate': int(messages[-1].get('internalDate') or 0), 'messageCount': len(messages),
+                            'snippet': html.unescape(str(m.get('snippet', '')))[:240]})
+    except Exception as error:
+        return _read_error(error)
+    threads.sort(key=lambda t: -t['latestDate'])
+    return {'ok': True, 'mailbox': mailbox, 'threads': threads}
+
+
+def read_thread(request, service_factory=None, env=os.environ):
+    """read_thread: the first message from someone else in one thread (the recruiter's approach), as text without the
+    quoted earlier messages. Returns its sender, Reply-To, subject and date. Read-only."""
+    thread_id = str(request.get('threadId', '') or '')
+    if not re.fullmatch(r'[A-Za-z0-9]{1,40}', thread_id):
+        return {'ok': False, 'code': 'INVALID_THREAD', 'error': 'A Gmail thread ID is not valid.'}
+    if not str(env.get('GMAIL_FROM_ADDRESS', '')).strip() or str(request.get('expectedAddress', '')).strip().lower() != str(env.get('GMAIL_FROM_ADDRESS', '')).strip().lower():
+        return {'ok': False, 'code': 'SENDER_MISMATCH', 'error': 'The configured Gmail address does not match.'}
+    try:
+        service = (service_factory or _service)()
+        mailbox, refused = _own_check(request, service, env)
+        if refused:
+            return refused
+        own = mailbox.lower()
+        thread = service.users().threads().get(userId='me', id=thread_id, format='full').execute()
+        messages = sorted(thread.get('messages') or [], key=lambda m: int(m.get('internalDate') or 0))
+        for m in messages:
+            headers = (m.get('payload') or {}).get('headers')
+            name, address = parseaddr(_header(headers, 'From'))
+            if not address or address.lower() == own:
+                continue
+            _, reply_to = parseaddr(_header(headers, 'Reply-To'))
+            text = without_quoted(body_text(m.get('payload') or {}))
+            text = re.sub(r'[ \t]+\n', '\n', re.sub(r'[ \t ]+', ' ', text)).strip()
+            return {'ok': True, 'mailbox': mailbox, 'messages': [{
+                'threadId': thread_id, 'messageId': str(m.get('id', '')), 'fromName': name[:160], 'fromAddress': address[:254],
+                'replyTo': reply_to[:254], 'subject': _header(headers, 'Subject')[:300], 'date': _header(headers, 'Date')[:80],
+                'internalDate': int(m.get('internalDate') or 0), 'text': (text or html.unescape(str(m.get('snippet', ''))))[:MAX_THREAD_TEXT]}]}
+        return {'ok': False, 'code': 'NO_OTHER_SENDER', 'error': 'This thread has only emails from you, so there is no recruiter to read.'}
+    except Exception as error:
+        return _read_error(error)
+
+
 def process_request(request, service_factory=None, env=os.environ):
     """find_replies: replies in the threads of emails you sent (by thread ID, or found from the sent message ID), plus
     recent messages from this application's contact addresses. Read-only; at most MAX_FOUND replies, newest first."""
@@ -200,6 +303,10 @@ def process_request(request, service_factory=None, env=os.environ):
         return find_tracking_alerts(request, service_factory, env)
     if isinstance(request, dict) and request.get('action') == 'find_job_alerts':
         return find_job_alerts(request, service_factory, env)
+    if isinstance(request, dict) and request.get('action') == 'list_recent_threads':
+        return list_recent_threads(request, service_factory, env)
+    if isinstance(request, dict) and request.get('action') == 'read_thread':
+        return read_thread(request, service_factory, env)
     if not isinstance(request, dict) or request.get('action') != 'find_replies':
         return {'ok': False, 'code': 'INVALID_REQUEST', 'error': 'Only reading replies is allowed.'}
     expected = str(request.get('expectedAddress', '')).strip()

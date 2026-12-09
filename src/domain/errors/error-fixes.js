@@ -26,6 +26,14 @@ const FIXES = [
     title: 'Gmail is signed in as a different account from the configured sender.',
     steps: ['Stop JobApp.', 'On the Maintenance page, run "Gmail token: reset (expired or revoked)" and sign in as the sender address shown on the System check.', 'Start JobApp again.'],
     links: [MAINTENANCE, SYSTEM_CHECK]}},
+  {codes: ['GMAIL_READ_FAILED'], fix: {
+    title: 'Gmail could not be read.',
+    steps: ['Nothing was changed or retried.', 'Open the System check and look at the "Gmail sign-in" row.', 'If it mentions invalid_grant, reset the Gmail token from the Maintenance page; otherwise check your internet connection and click again yourself.'],
+    links: [SYSTEM_CHECK, MAINTENANCE]}},
+  {codes: ['GMAIL_READ_DISABLED'], fix: {
+    title: 'Reading Gmail is switched off in this copy of JobApp.',
+    steps: ['In the configuration file, set ENABLE_GMAIL=true and GMAIL_FROM_ADDRESS to the signed-in Gmail address.', 'Restart JobApp. You can still paste the email by hand meanwhile.'],
+    links: [SYSTEM_CHECK]}},
   {codes: ['GMAIL_SIGNATURE_READ_FAILED'], fix: {
     title: 'The Gmail signature could not be read.',
     steps: ['Open the System check and look at the Gmail rows.', 'If it mentions invalid_grant, reset the Gmail token from the Maintenance page.', 'Otherwise, check the signature exists in Gmail settings for the sender address, then try again.'],

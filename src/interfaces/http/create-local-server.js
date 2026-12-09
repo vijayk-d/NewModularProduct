@@ -65,7 +65,8 @@ import { createLetterKeywordService } from "../../application/letter-keywords.js
 import { factLinesWithCertifications } from "../../domain/cv/cv-facts.js";
 import { normaliseCertifications } from "../../domain/cv/owner-certifications.js";
 import { createRecruiterReplyService, createReplyDraftPreparer } from "../../application/recruiter-reply.js";
-import { readGmailReplies, readTrackingAlerts, gmailReplyReadingEnabled } from "../../application/gmail-reply-reader.js";
+import { readGmailReplies, readTrackingAlerts, readRecentEmailThreads, readEmailThread, gmailReplyReadingEnabled } from "../../application/gmail-reply-reader.js";
+import { createGmailAdvertPicker } from "../../application/recruiter-email-advert.js";
 import { createEmailOpenService } from "../../application/email-open-tracking.js";
 import { createEmailOpensHandler } from "./email-opens-http.js";
 import { createLinkClicksHandler, createLinkOptOutsHandler } from "./link-clicks-http.js";
@@ -267,6 +268,7 @@ export function createLocalServer({
   advertRequirementsStore = null,
   gmailReplyReader = undefined,
   gmailTrackingReader = undefined,
+  gmailAdvertReader = undefined,
   activityLog: injectedActivityLog = null,
   emailOpenSignalsStore = null,
   linkTracker = null,
@@ -517,7 +519,10 @@ export function createLocalServer({
   // The checklist carries what has been learned about each statement (when the evidence engine is available).
   const achievementService=achievementEvidenceService&&evidenceLearning?{...achievementEvidenceService,load:async body=>evidenceLearning.annotate(await achievementEvidenceService.load(body))}:achievementEvidenceService;
   const handleAchievementPreparation=createAchievementPreparationHandler({service:achievementService,sendJson,sendText});
-  const handleJobs=createJobImportHandler({service:jobImportService,getReview:id=>reviewStore.get(id),contactStore:recruiterContactStore,sendJson,sendText,reviews:reviewStore,outreach:outreachRepository,portalExports});
+  // Read-only Gmail picker for "Add an advert from any job site": a test passes {mailbox,listThreads,readThread}; null switches it off.
+  const advertReader=gmailAdvertReader!==undefined?gmailAdvertReader:(gmailReplyReadingEnabled()?{mailbox:String(process.env.GMAIL_FROM_ADDRESS||'').trim(),listThreads:args=>readRecentEmailThreads(args),readThread:args=>readEmailThread(args)}:null);
+  const gmailAdvertPicker=advertReader?createGmailAdvertPicker(advertReader):null;
+  const handleJobs=createJobImportHandler({service:jobImportService,getReview:id=>reviewStore.get(id),contactStore:recruiterContactStore,sendJson,sendText,reviews:reviewStore,outreach:outreachRepository,portalExports,gmailPicker:gmailAdvertPicker});
   const handleSavedDelete=createSavedApplicationDeleteHandler({store:reviewStore,contactStore:recruiterContactStore,outreachRepository,sendJson,sendText});
   const handleOrganisationContacts=createOrganisationContactHandler({contactStore:recruiterContactStore,outreachRepository,getReview:id=>reviewStore.get(id),sendJson});
   const letterUpdates=outreachRepository?createUnsentLetterUpdateService({getReview:id=>reviewStore.get(id),repository:outreachRepository,draftUpdates:gmailDraftUpdatePort||createGmailDraftUpdatePort({linkTracker})}):null;
