@@ -23,7 +23,7 @@ export function completionCue(before, after) {
   if (!after) return null;
   if (after.status === 'finished' && before?.status !== 'finished') return {kind: 'finished', text: 'Automation finished. Nothing has been sent. Please review the drafts.'};
   if (after.status === 'stopped' && before?.status === 'running') {
-    if (/^Stopped by you/.test(after.message || '')) return null;
+    if (/^(Stopped|Paused) by you/.test(after.message || '')) return null;
     return {kind: 'stopped', text: 'Automation stopped. It needs you.'};
   }
   const newly = (after.done || []).filter(id => !(before?.done || []).includes(id));
