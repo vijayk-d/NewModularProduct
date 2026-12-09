@@ -21,3 +21,9 @@ test("LinkedIn's /company/unavailable/ placeholder is not a company: the People 
  assert.ok(r.company.every(l=>!l.url.includes('/company/unavailable')),'no link to the placeholder');
  assert.equal(r.company[0].label,'Directors');
 });
+test('an organisation name that is the job title builds no Company People links and is flagged',()=>{
+ const r=stakeholderSearchLinks({organisationName:'Agile Delivery Manager',jobTitle:' agile delivery  manager',organisationUrl:'https://www.linkedin.com/company/unavailable/'});
+ assert.equal(r.nameIsJobTitle,true);assert.deepEqual(r.company,[]);assert.equal(r.slug,'');
+ const real=stakeholderSearchLinks({organisationName:'Agile Delivery Manager',jobTitle:'Agile Delivery Manager',organisationUrl:'https://www.linkedin.com/company/example-travel/'});
+ assert.equal(real.nameIsJobTitle,false,'a real company link still wins');assert.equal(real.slug,'example-travel');
+});
