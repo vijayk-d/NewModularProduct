@@ -68,35 +68,37 @@ class HttpErr(Exception):
         self.resp = type('Resp', (), {'status': status})()
 
 
+SAM = 'sam@example-talent.test'
+
+
 def listing(svc, **extra):
-    return r.process_request({'action': 'list_recent_threads', 'expectedAddress': ME, 'after': '2026/11/25', **extra}, lambda: svc, ENV)
+    return r.process_request({'action': 'list_recent_threads', 'expectedAddress': ME, 'fromAddress': SAM, 'after': '2026/11/25', **extra}, lambda: svc, ENV)
 
 
 def reading(svc, **extra):
-    return r.process_request({'action': 'read_thread', 'expectedAddress': ME, 'threadId': 't1', **extra}, lambda: svc, ENV)
+    return r.process_request({'action': 'read_thread', 'expectedAddress': ME, 'fromAddress': SAM, 'threadId': 't1', **extra}, lambda: svc, ENV)
 
 
 READ_ONLY_WORDS = ('send', 'modify', 'trash', 'delete', 'drafts', 'labels', 'messages.')
 
 
 class RecruiterThreads(unittest.TestCase):
-    def test_lists_inbox_threads_since_the_date_newest_activity_first_skipping_threads_with_only_your_emails(self):
+    def test_lists_only_threads_from_the_given_sender_since_the_date(self):
         svc = Service()
-        out = listing(svc)
+        out = listing(svc, fromAddress=' Sam@Example-Talent.test ')
         self.assertTrue(out['ok'])
-        self.assertEqual([t['threadId'] for t in out['threads']], ['t1', 't2'])
+        self.assertEqual([t['threadId'] for t in out['threads']], ['t1'], 'threads without a message from that sender are left out')
         first = out['threads'][0]
         self.assertEqual((first['fromName'], first['fromAddress'], first['subject'], first['messageCount']),
-                         ('Sam Recruiter | Example Talent', 'sam@example-talent.test', 'Delivery Lead - London', 2))
+                         ('Sam Recruiter | Example Talent', SAM, 'Delivery Lead - London', 2))
         self.assertEqual(first['snippet'], 'Hi & hello')
-        self.assertIn('threads.list:' + r.RECENT_QUERY + ' after:2026/11/25:40', svc.calls)
+        self.assertIn('threads.list:from:' + SAM + ' after:2026/11/25:40', svc.calls)
         self.assertFalse([c for c in svc.calls if any(w in c for w in READ_ONLY_WORDS)])
 
-    def test_plain_search_words_narrow_the_list_and_anything_else_is_refused(self):
-        svc = Service()
-        listing(svc, words='delivery lead')
-        self.assertIn('threads.list:' + r.RECENT_QUERY + ' after:2026/11/25 delivery lead:40', svc.calls)
-        self.assertEqual(listing(Service(), words='x" OR in:sent (')['code'], 'INVALID_REQUEST')
+    def test_only_one_full_address_is_accepted_as_the_search(self):
+        for bad in ['', 'sam', '@agency.test', 'sam@agency.test OR in:sent', 'a@b.test b@c.test', 'x" OR (']:
+            self.assertEqual(listing(Service(), fromAddress=bad)['code'], 'INVALID_REQUEST', bad)
+            self.assertEqual(reading(Service(), fromAddress=bad)['code'], 'INVALID_REQUEST', bad)
 
     def test_reads_the_recruiters_first_message_without_the_quoted_text(self):
         svc = Service()
@@ -106,7 +108,7 @@ class RecruiterThreads(unittest.TestCase):
         self.assertEqual((m['messageId'], m['fromAddress'], m['subject']), ('m1', 'sam@example-talent.test', 'Delivery Lead - London'))
         self.assertIn('Rate: £600 per day', m['text'])
         self.assertNotIn('old text', m['text'])
-        self.assertEqual(reading(Service(), threadId='t2')['messages'][0]['replyTo'], 'jobs@agency.test')
+        self.assertEqual(reading(Service(), threadId='t2', fromAddress='alex@agency.test')['messages'][0]['replyTo'], 'jobs@agency.test')
         self.assertFalse([c for c in svc.calls if any(w in c for w in READ_ONLY_WORDS)])
 
     def test_refuses_bad_input_another_mailbox_and_explains_failures(self):

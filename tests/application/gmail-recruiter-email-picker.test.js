@@ -12,7 +12,7 @@ import {createJobImportHandler} from '../../src/interfaces/http/job-import-http.
 import {applyImportedJob} from '../../src/interfaces/http/job-import-controls.js';
 import {withFix} from '../../src/domain/errors/error-fixes.js';
 
-const ME = 'me@example.test';
+const ME = 'me@example.test', SAM = 'sam@agency.test';
 const EMAIL = [
   'Hi Vijay,',
   '',
@@ -121,34 +121,35 @@ function fakeReader({threads = {ok: true, mailbox: ME, threads: [{threadId: 't1'
   return {calls, mailbox: ME, listThreads: async a => { calls.push(['list', a]); return threads; }, readThread: async a => { calls.push(['read', a]); return thread; }};
 }
 
-test('the picker reads only the signed-in mailbox, the last two weeks, and one call per click', async () => {
+test('the picker searches your Gmail only for the one sender address you give, the last two weeks, one call per click', async () => {
   const reader = fakeReader(), picker = createGmailAdvertPicker({...reader, now: () => new Date('2026-12-09T10:00:00Z')});
   assert.deepEqual(picker.status(), {enabled: true, mailbox: ME, days: 14});
-  await assert.rejects(picker.list({address: 'other@example.test'}), e => e.code === 'GMAIL_ADDRESS_NOT_SIGNED_IN' && e.statusCode === 409);
-  await assert.rejects(picker.list({address: ME, words: 'x" OR in:sent'}), e => e.statusCode === 400);
-  assert.equal(reader.calls.length, 0, 'nothing read before the address is confirmed');
-  const listed = await picker.list({address: ' ME@Example.test ', words: 'delivery'});
-  assert.deepEqual(reader.calls[0], ['list', {after: '2026/11/25', words: 'delivery', expectedAddress: ME}]);
+  for (const bad of ['', 'sam', '@agency.test', 'sam@agency.test OR in:sent', 'x" OR (', ME, ' ME@Example.test '])
+    await assert.rejects(picker.list({fromAddress: bad}), e => e.code === 'GMAIL_INVALID_REQUEST' && e.statusCode === 400, bad);
+  assert.equal(reader.calls.length, 0, 'nothing read without one full recruiter address');
+  const listed = await picker.list({fromAddress: ' Sam@Agency.test '});
+  assert.deepEqual(reader.calls[0], ['list', {after: '2026/11/25', fromAddress: SAM, expectedAddress: ME}]);
+  assert.equal(listed.fromAddress, SAM);
   assert.deepEqual(listed.threads.map(t => t.threadId), ['t1'], 'a malformed thread ID is dropped');
-  const read = await picker.read({address: ME, threadId: 't1'});
-  assert.deepEqual(reader.calls[1], ['read', {threadId: 't1', expectedAddress: ME}]);
+  const read = await picker.read({fromAddress: SAM, threadId: 't1'});
+  assert.deepEqual(reader.calls[1], ['read', {threadId: 't1', fromAddress: SAM, expectedAddress: ME}]);
   assert.equal(read.email.subject, 'Contract opportunity - Delivery Lead - London');
   assert.equal(read.fields.jobTitle, 'Delivery Lead');
-  await assert.rejects(picker.read({address: ME, threadId: '../x'}), e => e.statusCode === 400);
+  await assert.rejects(picker.read({fromAddress: SAM, threadId: '../x'}), e => e.statusCode === 400);
   assert.equal(reader.calls.length, 2);
 });
 
 test('Gmail failures are passed on with a "How to fix" code, never retried', async () => {
   for (const [code, mapped] of [['SCOPE_MISSING', 'GMAIL_SCOPE_MISSING'], ['SENDER_MISMATCH', 'GMAIL_MAILBOX_MISMATCH'], ['READ_FAILED', 'GMAIL_READ_FAILED'], ['READ_TIMEOUT', 'GMAIL_READ_FAILED']]) {
     const reader = fakeReader({threads: {ok: false, code, error: 'Gmail could not be read.'}});
-    await assert.rejects(createGmailAdvertPicker(reader).list({address: ME}), e => e.code === mapped);
+    await assert.rejects(createGmailAdvertPicker(reader).list({fromAddress: SAM}), e => e.code === mapped);
     assert.equal(reader.calls.length, 1, code + ' is not retried');
   }
   assert.match(withFix({ok: false, code: 'GMAIL_READ_FAILED', error: 'Gmail could not be read.'}).error, /How to fix: .*Gmail sign-in/);
   assert.match(withFix({ok: false, code: 'GMAIL_READ_DISABLED', error: 'Off.'}).error, /ENABLE_GMAIL=true/);
   const off = createGmailAdvertPicker({mailbox: ME, listThreads: null, readThread: null});
   assert.equal(off.status().enabled, false);
-  await assert.rejects(off.list({address: ME}), e => e.code === 'GMAIL_READ_DISABLED');
+  await assert.rejects(off.list({fromAddress: SAM}), e => e.code === 'GMAIL_READ_DISABLED');
 });
 
 const service = () => createJobImportService(createMemoryJobImportRepository(), {webRepo: createMemoryWebAdvertRepository()});
@@ -164,15 +165,15 @@ test('the Gmail picker routes are local, same-origin, read-only and off without 
   const picker = createGmailAdvertPicker(fakeReader());
   const status = await invoke(picker, {method: 'GET', route: '/api/job-imports/gmail/status'});
   assert.deepEqual([status.status, status.data.enabled, status.data.mailbox], [200, true, ME]);
-  const listed = await invoke(picker, {route: '/api/job-imports/gmail/threads', payload: {address: ME}});
+  const listed = await invoke(picker, {route: '/api/job-imports/gmail/threads', payload: {fromAddress: SAM}});
   assert.equal(listed.status, 200); assert.equal(listed.data.threads[0].subject, 'Delivery Lead');
-  const read = await invoke(picker, {route: '/api/job-imports/gmail/thread', payload: {address: ME, threadId: 't1'}});
+  const read = await invoke(picker, {route: '/api/job-imports/gmail/thread', payload: {fromAddress: SAM, threadId: 't1'}});
   assert.equal(read.status, 200); assert.equal(read.data.fields.recruiterName, 'Sam Recruiter');
-  assert.equal((await invoke(picker, {route: '/api/job-imports/gmail/threads', payload: {address: 'x@y.test'}})).status, 409);
-  assert.equal((await invoke(picker, {route: '/api/job-imports/gmail/threads', payload: {address: ME}, origin: 'https://evil.test'})).status, 403);
-  assert.equal((await invoke(picker, {route: '/api/job-imports/gmail/threads', payload: {address: ME}, remote: '10.0.0.5'})).status, 403);
+  assert.equal((await invoke(picker, {route: '/api/job-imports/gmail/threads', payload: {fromAddress: 'x@y.test OR in:sent'}})).status, 400);
+  assert.equal((await invoke(picker, {route: '/api/job-imports/gmail/threads', payload: {fromAddress: SAM}, origin: 'https://evil.test'})).status, 403);
+  assert.equal((await invoke(picker, {route: '/api/job-imports/gmail/threads', payload: {fromAddress: SAM}, remote: '10.0.0.5'})).status, 403);
   assert.equal((await invoke(null, {method: 'GET', route: '/api/job-imports/gmail/status'})).data.enabled, false);
-  const off = await invoke(null, {route: '/api/job-imports/gmail/threads', payload: {address: ME}});
+  const off = await invoke(null, {route: '/api/job-imports/gmail/threads', payload: {fromAddress: SAM}});
   assert.deepEqual([off.status, off.data.code], [503, 'GMAIL_READ_DISABLED']);
 });
 
@@ -188,12 +189,12 @@ function fakeSpawn(stdout, seen) {
 
 test('the Node side asks the read-only worker for recent threads and one thread, and checks the mailbox it answers for', async () => {
   const seen = [];
-  const listed = await readRecentEmailThreads({after: '2026/11/25', words: 'lead', expectedAddress: ME, env: {}, spawnImpl: fakeSpawn(JSON.stringify({ok: true, mailbox: ME, threads: []}), seen)});
+  const listed = await readRecentEmailThreads({after: '2026/11/25', fromAddress: SAM, expectedAddress: ME, env: {}, spawnImpl: fakeSpawn(JSON.stringify({ok: true, mailbox: ME, threads: []}), seen)});
   assert.equal(listed.ok, true);
-  assert.deepEqual(seen[0], {action: 'list_recent_threads', after: '2026/11/25', words: 'lead', expectedAddress: ME});
-  const read = await readEmailThread({threadId: 't1', expectedAddress: ME, env: {}, spawnImpl: fakeSpawn(JSON.stringify({ok: true, mailbox: ME, messages: [message()]}), seen)});
+  assert.deepEqual(seen[0], {action: 'list_recent_threads', after: '2026/11/25', fromAddress: SAM, expectedAddress: ME});
+  const read = await readEmailThread({threadId: 't1', fromAddress: SAM, expectedAddress: ME, env: {}, spawnImpl: fakeSpawn(JSON.stringify({ok: true, mailbox: ME, messages: [message()]}), seen)});
   assert.equal(read.messages[0].messageId, 'm1');
-  assert.deepEqual(seen[1], {action: 'read_thread', threadId: 't1', expectedAddress: ME});
+  assert.deepEqual(seen[1], {action: 'read_thread', threadId: 't1', fromAddress: SAM, expectedAddress: ME});
   const wrong = await readEmailThread({threadId: 't1', expectedAddress: ME, env: {}, spawnImpl: fakeSpawn(JSON.stringify({ok: true, mailbox: 'other@x.test', messages: []}), seen)});
   assert.deepEqual([wrong.ok, wrong.code], [false, 'READ_FAILED']);
 });
