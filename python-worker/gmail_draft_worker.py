@@ -31,16 +31,15 @@ def reply_details(draft):
     return {'threadId': thread_id, 'inReplyTo': in_reply_to, 'references': ' '.join(references)}
 
 
-def thread_still_there(service, thread_id):
-    """Read-only check, one call: the recruiter's thread must still exist, or the reply would start a new thread."""
-    try:
-        thread = service.users().threads().get(userId='me', id=thread_id, format='minimal').execute()
-    except Exception as error:
-        status = getattr(getattr(error, 'resp', None), 'status', None)
-        if status == 404:
-            return False
-        raise
-    return str(thread.get('id', thread_id)) == thread_id and bool(thread.get('messages'))
+def thread_not_found(error):
+    """Gmail answers 404 when a reply names a thread that is no longer there: nothing was created or sent.
+    (Drafting uses the gmail.compose permission, which cannot read threads, so Gmail itself is the check.)"""
+    return getattr(getattr(error, 'resp', None), 'status', None) == 404
+
+
+def in_reply_thread(response, reply):
+    """The draft or message Gmail returned is in the recruiter's thread."""
+    return str((response.get('message') or response).get('threadId', '')) == reply['threadId']
 
 
 def draft_body(raw, reply):
@@ -136,13 +135,20 @@ def process_request(request, service_factory=None):
         try:
             raw = base64.urlsafe_b64encode(message.as_bytes()).decode('ascii')
             reply = reply_details(draft)
-            if reply and not thread_still_there(service, reply['threadId']):
-                details.append({'queueId': draft['queueId'], 'status': 'failed', 'draftId': None, 'messageId': None,
-                    'error': "The recruiter's Gmail thread is no longer there. No draft was created."})
-                continue
-            response = service.users().drafts().create(userId='me', body=draft_body(raw, reply)).execute()
+            try:
+                response = service.users().drafts().create(userId='me', body=draft_body(raw, reply)).execute()
+            except Exception as error:
+                if reply and thread_not_found(error):
+                    details.append({'queueId': draft['queueId'], 'status': 'failed', 'draftId': None, 'messageId': None,
+                        'error': "The recruiter's Gmail thread is no longer there. No draft was created."})
+                    continue
+                raise
             draft_id = response.get('id')
-            if not isinstance(draft_id, str) or not draft_id:
+            if reply and isinstance(draft_id, str) and draft_id and not in_reply_thread(response, reply):
+                details.append({'queueId': draft['queueId'], 'status': 'unknown', 'draftId': draft_id,
+                    'messageId': response.get('message', {}).get('id'),
+                    'error': "Gmail did not put the draft in the recruiter's thread. Check the draft in Gmail before sending."})
+            elif not isinstance(draft_id, str) or not draft_id:
                 details.append({'queueId': draft['queueId'], 'status': 'unknown', 'draftId': None,
                     'messageId': None, 'error': 'Provider returned no draft ID. Check Gmail before retrying.'})
             else:
