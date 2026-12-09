@@ -73,3 +73,29 @@ test('only the recruiter row is queued as a reply in their thread; other contact
   assert.notEqual(draftSnapshotFingerprint(sam), draftSnapshotFingerprint({...sam, replyThread: undefined}));
   assert.equal(draftSnapshotFingerprint(ada), draftSnapshotFingerprint({...ada}), 'new emails keep the same fingerprint as before');
 });
+
+// The application itself uses the reply subject, so the page, the saved application and the Gmail draft match.
+test('the application subject is the recruiter reply subject and cannot be changed', async () => {
+  const {withRecruiterReplySubject} = await import('../../src/application/recruiter-email-thread.js');
+  const {currentReviewSubject, queueSnapshotSubject, reviewWithSavedSubject} = await import('../../src/application/review-subject.js');
+  const threaded = withRecruiterReplySubject({...review, currentDraftSubject: 'Application for Delivery Lead | LinkedIn | Vijay DAFAL'}, imports);
+  assert.equal(threaded.recruiterReplySubject, 'Re: Delivery Lead - London');
+  assert.equal(currentReviewSubject(threaded), 'Re: Delivery Lead - London');
+  assert.equal(queueSnapshotSubject(threaded, 'Typed subject'), 'Re: Delivery Lead - London');
+  assert.throws(() => reviewWithSavedSubject(threaded, 'Other'), e => e.code === 'SUBJECT_LOCKED');
+  const plain = withRecruiterReplySubject({formData: {jobTitle: 'Delivery Lead'}}, imports);
+  assert.equal(plain.recruiterReplySubject, undefined, 'any other application keeps its own editable subject');
+  assert.equal(reviewWithSavedSubject(plain, 'Mine').currentDraftSubject, 'Mine');
+});
+
+test('the review page shows the reply subject read-only, without a Save subject button', async () => {
+  const {renderApplicationReview} = await import('../../src/interfaces/http/rendering.js');
+  const locked = renderApplicationReview({formData: {jobTitle: 'Delivery Lead'}, prepared: {coverLetter: {subject: 'S', plainText: 'Body'}}, reviewId: 'r',
+    currentDraftSubject: 'Re: Delivery Lead - London', subjectLockedReason: 'This is a reply in the recruiter’s Gmail thread, so it keeps their subject. Gmail shows the same subject.'});
+  assert.match(locked, /id="current-cover-letter-subject"[^>]*readonly[^>]*>Re: Delivery Lead - London</);
+  assert.doesNotMatch(locked, /id="save-current-subject"/);
+  assert.match(locked, /keeps their subject/);
+  const open = renderApplicationReview({formData: {jobTitle: 'Delivery Lead'}, prepared: {coverLetter: {subject: 'S', plainText: 'Body'}}, reviewId: 'r'});
+  assert.match(open, /id="save-current-subject"/);
+  assert.doesNotMatch(open, /data-subject-locked/);
+});

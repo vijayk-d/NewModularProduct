@@ -1037,7 +1037,8 @@ export function renderApplicationReview({
   contacts = [],
   contactLinking = null
 ,
-  relationshipSuggestion = null}) {
+  relationshipSuggestion = null,
+  subjectLockedReason = ''}) {
   const relationshipChoice = effectiveRelationship(formData || {}, relationshipSuggestion);
   const bestCv = prepared.recommendation?.bestCv || {};
   const alternativeCv = prepared.recommendation?.alternativeCv || null;
@@ -1837,9 +1838,9 @@ ${renderEmailDomainResolution(reviewId, formData, research)}
       }
       <label for="current-cover-letter-subject">Current subject</label>
       <textarea id="current-cover-letter-subject" class="subject-editor-input" rows="2" wrap="soft"
-        required maxlength="${MAX_SUBJECT_LENGTH}">${escapeHtml(subject)}</textarea>
-      <button id="save-current-subject" type="button" data-review-id="${escapeHtml(reviewId)}">Save subject</button>
-      <p id="current-subject-status" role="status" aria-live="polite">Save preserves this subject in the active review. Adding to the queue snapshots the visible subject, even before saving. Existing queue items are unchanged.</p>
+        required maxlength="${MAX_SUBJECT_LENGTH}"${subjectLockedReason?' readonly aria-readonly="true" data-subject-locked="true"':''}>${escapeHtml(subject)}</textarea>
+      ${subjectLockedReason?'':`<button id="save-current-subject" type="button" data-review-id="${escapeHtml(reviewId)}">Save subject</button>`}
+      <p id="current-subject-status" role="status" aria-live="polite">${subjectLockedReason?escapeHtml(subjectLockedReason):'Save preserves this subject in the active review. Adding to the queue snapshots the visible subject, even before saving. Existing queue items are unchanged.'}</p>
       ${qualityMarkup(plainText,'cover-letter-draft',{mode:currentLetterLengthMode,maxWords:qualityMaximumWords,advertUrl:formData.jobAdvertLink})}
       <label for="cover-letter-draft">Editable cover letter draft</label>
       <div class="rich-editor-toolbar" role="toolbar" aria-label="Cover letter formatting" data-editor-target="cover-letter-draft">

@@ -7,6 +7,8 @@ export function normalizeSubject(value) {
   return value.trim();
 }
 export function currentReviewSubject(review={}) {
+  // A reply in the recruiter's Gmail thread: the application subject is their subject with "Re: ", never changed.
+  if(review.recruiterReplySubject) return normalizeSubject(review.recruiterReplySubject);
   if(Object.hasOwn(review,'currentDraftSubject') && review.currentDraftSubject!==undefined) return normalizeSubject(review.currentDraftSubject);
   const raw=String(review.prepared?.coverLetter?.subject || '');
   const candidate=()=>normalizeSubject(String(review.candidateDisplayName || review.prepared?.candidateProfile?.displayName || process.env.CANDIDATE_DISPLAY_NAME || 'Vijay DAFAL'));
@@ -17,9 +19,10 @@ export function currentReviewSubject(review={}) {
   return normalizeSubject(`Application${title?' for '+title:''}${reference?' (Ref: '+reference+')':''} | ${candidate()}`);
 }
 export function queueSnapshotSubject(review,submittedSubject) {
-  return submittedSubject===undefined?currentReviewSubject(review):normalizeSubject(submittedSubject);
+  return submittedSubject===undefined||review?.recruiterReplySubject?currentReviewSubject(review):normalizeSubject(submittedSubject);
 }
 export function reviewWithSavedSubject(review,subject) {
+  if(review?.recruiterReplySubject){const error=new Error('This application replies in the recruiter’s Gmail thread, so it keeps their subject.');error.code='SUBJECT_LOCKED';error.statusCode=409;throw error;}
   return {...review,currentDraftSubject:normalizeSubject(subject)};
 }
 
