@@ -13,7 +13,7 @@ const advertText = 'Work with engineers on AWS cloud infrastructure, CI/CD pipel
 test('the tone decisions database is a new additive store in the storage contract', () => {
   const contract = JSON.parse(readFileSync(new URL('../../tools/deploy/storage-contract.json', import.meta.url), 'utf8'));
   const entry = contract.additiveStores.find(s => s.file === TONE_DECISIONS_DB);
-  assert.deepEqual(entry.tables, ['tone_decisions']);
+  assert.deepEqual(entry.tables, ['tone_decisions', 'tone_ai_tiebreaks']);
 });
 
 test('a decision records the suggestion and your choice, never the advert or letter text', () => {

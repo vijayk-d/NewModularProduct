@@ -82,6 +82,11 @@ import { currentOutcome, outcomeLabel } from "../../domain/insights/application-
 import { suggestAdvertiserRelationship, advertiserKey, effectiveRelationship } from "../../domain/cover-letter/advertiser-relationship-evidence.js";
 import { adviseLetterTone } from "../../domain/cover-letter/tone-advisor.js";
 import { toneDecision } from "../../infrastructure/tone-advisor/sqlite-tone-decision-store.js";
+import { createToneAdviceHandler, savedTiebreak, adviceForReview } from "./tone-advice-http.js";
+import { estimateToneTiebreakUsd } from "../../infrastructure/refinement/perplexity-tone-tiebreak-adapter.js";
+import { toneCandidates } from "../../domain/cover-letter/tone-tiebreak.js";
+import { toneStyleCheck } from "../../domain/cover-letter/tone-style-check.js";
+import { LETTER_TONES as TONE_LIST } from "../../application/cover-letter-controls.js";
 import { renderApplicationReview, renderRefinementPanel, renderOrganisationResearch, renderField, renderAdvertLink, getSelectableCompanyValues, renderResearchSource, renderOptionalDetail , renderApplicationForm, escapeHtml} from './rendering.js';
 import { readFormBody } from './form-body.js';
 import { sendText, sendHtml, sendJson } from './responses.js';
@@ -295,6 +300,7 @@ export function createLocalServer({
   achievementEvidenceService = null,
   jobScoutStore = null,
   toneDecisionStore = null,
+  toneTiebreakReader = null,
   jobScoutSources = [],
   jobScoutReviewer = null,
   jobScoutCvs = null,
@@ -407,6 +413,14 @@ export function createLocalServer({
     try { imported = form.jobImportId ? jobImportService?.get?.(form.jobImportId, form.jobImportRevision) : null; } catch { imported = null; }
     return {imported, name: String(imported?.advertiser?.name || form.organisationName || '').trim()};
   }
+  // Tone advisor phase 2: whether the AI tie-break button can show, its upper cost estimate, and any saved answer.
+  function toneAiState(review) {
+    try {
+      const f = review?.formData || {}, advice = adviceForReview(review, relationshipSuggestionFor(review));
+      return {available: Boolean(toneTiebreakReader?.available), estimateUsd: estimateToneTiebreakUsd({jobTitle: f.jobTitle, advertText: f.jobDescriptionText, candidates: toneCandidates(advice)}),
+        saved: savedTiebreak(review, toneDecisionStore, relationshipSuggestionFor(review))};
+    } catch { return null; }
+  }
   function relationshipSuggestionFor(review) {
     if (!review?.formData) return null;
     const form = review.formData, {imported, name} = advertiserOf(review);
@@ -451,6 +465,7 @@ export function createLocalServer({
       refinementProposal: stored.refinementProposal,
       selectedCvRoleCode: stored.selectedCvRoleCode,
       cvSelectionMessage: stored.cvSelectionMessage,
+      toneAi: toneAiState(stored),
       relationshipSuggestion: relationshipSuggestionFor(stored)
     } : {};
 
@@ -527,6 +542,7 @@ export function createLocalServer({
   // Read-only Gmail picker for "Add an advert from any job site": a test passes {mailbox,listThreads,readThread}; null switches it off.
   const advertReader=gmailAdvertReader!==undefined?gmailAdvertReader:(gmailReplyReadingEnabled()?{mailbox:String(process.env.GMAIL_FROM_ADDRESS||'').trim(),listThreads:args=>readRecentEmailThreads(args),readThread:args=>readEmailThread(args)}:null);
   const gmailAdvertPicker=advertReader?createGmailAdvertPicker(advertReader):null;
+  const handleToneAdvice=createToneAdviceHandler({getReview:id=>reviewStore.get(id),relationshipSuggestionFor,store:toneDecisionStore,reader:toneTiebreakReader,sendJson,log:event=>writeDiagnostic(event,{})});
   const handleJobs=createJobImportHandler({service:jobImportService,getReview:id=>reviewStore.get(id),contactStore:recruiterContactStore,sendJson,sendText,reviews:reviewStore,outreach:outreachRepository,portalExports,gmailPicker:gmailAdvertPicker});
   const handleSavedDelete=createSavedApplicationDeleteHandler({store:reviewStore,contactStore:recruiterContactStore,outreachRepository,sendJson,sendText});
   const handleOrganisationContacts=createOrganisationContactHandler({contactStore:recruiterContactStore,outreachRepository,getReview:id=>reviewStore.get(id),sendJson});
@@ -624,6 +640,7 @@ export function createLocalServer({
     if(await handleCoverReferences(request,response,url))return;
     if(await handleAchievementPreparation(request,response,url))return;
     if (await handleJobs(request,response,url)) return;
+    if (await handleToneAdvice(request,response,url)) return;
     if (await handleSavedDelete(request,response,url)) return;
     if (await handleSystemCheck(request,response,url)) return;
     if (await handleOutcomes(request,response,url)) return;
@@ -1496,6 +1513,9 @@ export function createLocalServer({
       try{writingState=resolveWritingInput(writingState.references);requireWritingReferenceCostApproval(writingState,reviewStore.get(reviewId),formBody.values);}catch(error){error.message='Writing example or application context changed while polishing. The provider request completed, but this proposal was not accepted. Refresh references and review before a new request; no automatic retry.';throw error;}
       if(writingState.references.length)refinementProposal={...refinementProposal,writingReferenceSnapshot:writingReferenceAudit(writingState)};
       if(scenarioState.references.length)refinementProposal={...refinementProposal,scenarioEvidenceSnapshot:scenarioState};
+      // Tone advisor phase 2: a free local check of the proposal against the chosen tone. Advice only: kept apart from
+      // the quality warnings, so it never blocks using the proposal (or automatic use of a clean one).
+      try{const toneFlags=toneStyleCheck(refinementProposal.proposedDraft,letterTone,TONE_LIST.find(t=>t.value===letterTone)?.label||letterTone);refinementProposal={...refinementProposal,toneFlags};}catch{}
       let quality;try{quality=assertLetterLength(refinementProposal.proposedDraft,{mode:letterLengthMode,maxWords:coverLetterRefinementMaxWords,advertUrl:review.formData.jobAdvertLink});}
       catch(lengthError){if(lengthError.code!=='REFINEMENT_LENGTH_EXCEEDED'||!allowOverLength||!lengthError.quality)throw lengthError;quality=lengthError.quality;}
       refinementProposal={...refinementProposal,letterLengthMode,quality,qualityAdvertUrl:review.formData.jobAdvertLink,...(quality.withinLimit?{}:{allowOverLength:true,warnings:[...(refinementProposal.warnings||[]),`This proposal has ${quality.wordCount} words, over the ${quality.mode} limit of ${quality.maximumWords}. You allowed this before polishing: check the length before you apply it.`]})};if(refinementProposal.polishParameters)refinementProposal={...refinementProposal,polishParameters:{...refinementProposal.polishParameters,words:quality.wordCount,narrativeParagraphs:quality.narrativeParagraphs,targetWords:quality.targetMinimum+'–'+quality.maximumWords}};

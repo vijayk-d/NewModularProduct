@@ -2,15 +2,15 @@ import {test as base,expect} from '@playwright/test';import {once} from 'node:ev
 import {createLocalServer} from '../../src/interfaces/http/create-local-server.js';import {createDurableReviewStore,createMemoryReviewRepository} from '../../src/application/durable-review-store.js';import {POLISHING_MODELS,DEFAULT_POLISHING_MODEL} from '../../src/application/polishing-model-catalog.js';import {newApplicationPolishingModel} from '../../src/application/new-review-defaults.js';
 const subject='Application for Delivery Manager | A sufficiently long subject that should retain all its content';
 const test=base.extend({workspaceApp:async({},use)=>{
- const store=createDurableReviewStore(createMemoryReviewRepository()),cv={role_code:'PM',role_name:'Project Manager',local_path:'PM/fixture.pdf'},body='Dear Hiring Manager,\n\nI led delivery.\n\nWarm regards,\nTest Candidate';let paidCalls=0;
+ const store=createDurableReviewStore(createMemoryReviewRepository()),cv={role_code:'PM',role_name:'Project Manager',local_path:'PM/fixture.pdf'},body='Dear Hiring Manager,\n\nI led delivery.\n\nWarm regards,\nTest Candidate';let paidCalls=0,toneCalls=0;
  const prepared={jobDescription:{role:'Delivery Manager',location:['London']},coverLetter:{subject,plainText:body},recommendation:{bestCv:cv,alternativeCv:null,ats:{score:75}},rankedCvs:[{cv,ats:{score:75,matchedKeywords:['delivery'],missingKeywords:[]}}]};
  const contact={id:'fixture-contact',firstName:'Alex',lastName:'Example',fullName:'Alex Example',role:'Recruiter',linkedinUrl:'https://www.linkedin.com/in/synthetic-person/',selectedEmail:'alex@business.test',emailCandidates:['alex@business.test'],emailSource:'inferred'};
  const contacts={async listAll(){return [{...contact,lastImportedAt:Date.now(),linkedApplicationReviewIds:['new-review']}];},async listByReview(){return [contact];}};
  const repository={list:()=>[],listDraftOperations:()=>[],listSendAttempts:()=>[],listSentEmails:()=>[0,1].map(i=>({id:'send-'+i,fullName:'Alex Example',email:'alex@business.test',subject:subject+' #'+i,action:'send_again',sentAt:'2026-10-17T12:00:00Z',messageId:'fixture-message-'+i,linkedinUrl:contact.linkedinUrl}))};
- const server=createLocalServer({applicationReviewStore:store,recruiterContactStore:contacts,outreachRepository:repository,prepareApplication:async()=>prepared,cvEvidenceLoader:async()=>({selectedCvText:'I led delivery.',jobDescriptionText:'Lead delivery.'}),coverLetterRefinementPort:{async refine(){paidCalls++;return {proposedDraft:'I led delivery.',warnings:[]};}}});
+ const server=createLocalServer({applicationReviewStore:store,recruiterContactStore:contacts,outreachRepository:repository,prepareApplication:async()=>prepared,cvEvidenceLoader:async()=>({selectedCvText:'I led delivery.',jobDescriptionText:'Lead delivery.'}),coverLetterRefinementPort:{async refine(){paidCalls++;return {proposedDraft:'I led delivery.',warnings:[]};}},toneTiebreakReader:{available:true,model:'fixture',async choose(){toneCalls++;return {tone:'professional',evidence:[{quote:'Lead delivery',why:'The advert is short and plain.'}],rationale:'Little to go on.',model:'fixture'};}}});
  server.listen(0,'127.0.0.1');await once(server,'listening');const url='http://127.0.0.1:'+server.address().port;
  const legacy={formData:{jobTitle:'Delivery Manager',organisationName:'Example',jobDescriptionText:'Lead delivery.',jobAdvertLink:'https://business.test/job',advertiserRelationship:'unknown'},prepared,currentDraftPlainText:body,currentDraftSubject:subject,selectedCvRoleCode:'PM',polishingModel:DEFAULT_POLISHING_MODEL,letterTone:'concise',createdAt:Date.now()};store.set('legacy',legacy);
- try{await use({url,store,get paidCalls(){return paidCalls;},async create(){const r=await fetch(url+'/applications',{method:'POST',body:new URLSearchParams({jobTitle:'Delivery Manager',organisationName:'Example',jobDescriptionText:'Lead delivery.',jobAdvertLink:'https://business.test/job',advertiserRelationship:'unknown'})});if(r.status!==200)throw new Error('Fixture preparation failed '+r.status);const html=await r.text(),id=html.match(/name="reviewId"\s+value="([^"]+)"/)?.[1];if(!id)throw new Error('Fixture review ID missing');return id;}});}finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+ try{await use({url,store,get paidCalls(){return paidCalls;},get toneCalls(){return toneCalls;},async create(){const r=await fetch(url+'/applications',{method:'POST',body:new URLSearchParams({jobTitle:'Delivery Manager',organisationName:'Example',jobDescriptionText:'Lead delivery.',jobAdvertLink:'https://business.test/job',advertiserRelationship:'unknown'})});if(r.status!==200)throw new Error('Fixture preparation failed '+r.status);const html=await r.text(),id=html.match(/name="reviewId"\s+value="([^"]+)"/)?.[1];if(!id)throw new Error('Fixture review ID missing');return id;}});}finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 }});
 test('new applications default to catalogue Luna and expose single model/tone cards without paid calls',async({page,workspaceApp})=>{
  const id=await workspaceApp.create(),luna=newApplicationPolishingModel(POLISHING_MODELS);expect(workspaceApp.store.get(id).polishingModel).toBe(luna);await page.goto(workspaceApp.url+'/applications/'+id);
@@ -142,4 +142,16 @@ test('the tone advisor suggests a tone with its reasons, follows your tone choic
  await expect(advice.locator('[data-tone-advice-choice]')).toHaveText(suggested==='warm'?'Your Letter tone matches the suggestion.':'Your Letter tone is Warm and conversational. The suggestion is advice only: it does not change your choice.');
  await advice.getByText('Why this tone').click();
  await expect(advice).toContainText('no provider call and no cost');
+});
+test('a close tone call offers one AI tie-break click that shows its checked answer and leaves the tone alone',async({page,workspaceApp})=>{
+ await page.setViewportSize({width:1440,height:900});const id=await workspaceApp.create();await page.goto(workspaceApp.url+'/applications/'+id);
+ const ask=page.getByRole('button',{name:/Ask AI to break the tie \(up to \$0\.\d{4}\)/});
+ await expect(ask).toBeVisible();
+ await ask.click();
+ await expect(page.locator('[data-tone-ai-result]')).toContainText('AI tie-break: Professional and evidence-led');
+ await expect(page.locator('[data-tone-ai-result]')).toContainText('“Lead delivery”');
+ await expect(page.locator('[data-tone-ai-status]')).toHaveText('Done. Your Letter tone is unchanged.');
+ await expect(ask).toBeDisabled();
+ await expect(page.locator('select[name="letterTone"]')).toHaveValue('professional');
+ expect(workspaceApp.toneCalls).toBe(1);
 });

@@ -820,6 +820,35 @@ export function attachToneAdviceChoice(doc = document) {
   update(); setTimeout(update, 0);
   return true;
 }
+// Tone advisor phase 2: "Ask AI to break the tie". One request per click (the button stays disabled while it runs and
+// afterwards), never retried. Shows the answer; it never changes the Letter tone.
+const TONE_LABELS = {'problem-solver': 'Problem solver', professional: 'Professional and evidence-led', confident: 'Confident and direct', warm: 'Warm and conversational',
+  concise: 'Concise and understated', executive: 'Executive and strategic', consultative: 'Consultative and problem-solving', collaborative: 'Collaborative leadership', technical: 'Technical and delivery-focused'};
+export function attachToneTiebreak(doc = document, fetchImpl = globalThis.fetch) {
+  const button = doc.querySelector('[data-tone-ai]'), status = doc.querySelector('[data-tone-ai-status]'), out = doc.querySelector('[data-tone-ai-result]');
+  const reviewId = doc.querySelector('input[name="reviewId"]')?.value || doc.querySelector('.refresh-imported-contacts-button')?.dataset.reviewId || '';
+  if (!button || !out || !reviewId || button.dataset.toneAiAttached) return false; button.dataset.toneAiAttached = 'true';
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    button.disabled = true; if (status) status.textContent = 'Asking Perplexity…';
+    try {
+      const r = await fetchImpl('/api/tone-advice/ai', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({reviewId})});
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || 'The tone tie-break failed. Nothing was retried.');
+      const x = d.result, el = (tag, text) => { const e = doc.createElement(tag); e.textContent = text; return e; };
+      const head = el('p', ''); head.append(el('strong', 'AI tie-break: ' + (TONE_LABELS[x.tone] || x.tone)), doc.createTextNode(' · ' + ({high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence'}[x.confidence] || '') + (d.cached ? ' · saved answer, no new cost' : '')));
+      const parts = [head, el('p', x.note || '')];
+      if (x.quotes?.length) { const ul = doc.createElement('ul'); for (const q of x.quotes) ul.append(el('li', '“' + q.quote + '”' + (q.why ? ' — ' + q.why : ''))); parts.push(ul); }
+      if (x.rationale) parts.push(el('p', x.rationale));
+      if (x.dropped) parts.push(el('p', x.dropped + ' quote(s) not found in the advert were ignored.'));
+      out.replaceChildren(...parts); out.hidden = false;
+      if (status) status.textContent = 'Done. Your Letter tone is unchanged.';
+    } catch (e) {
+      if (status) status.textContent = String(e.message || e) + ' Reload the page to ask again.';
+    }
+  });
+  return true;
+}
 function attachSearchTabButtons() {
   for (const button of document.querySelectorAll('[data-open-search-tabs]')) {
     if (button.dataset.tabsAttached) continue; button.dataset.tabsAttached = 'true';
@@ -905,6 +934,6 @@ function publishSavedDomainOnLoad() {
   if (input && input.dataset.manual === 'true' && input.value.trim()) publishEmailDomain(input.value);
 }
 if (typeof document !== 'undefined') {
-  const start = () => { attachSearchTabButtons(); attachToneAdviceChoice(); attachAutoImportChoice(); attachCloseTabsOnDrafting(document, openedSearchTabs); publishSavedDomainOnLoad(); attachContactRefreshOnReturn(); attachBridgeImportNotices(); attachAutoApplyProposal(); setTimeout(() => startAutomaticDomainLookup(), 0); };
+  const start = () => { attachSearchTabButtons(); attachToneAdviceChoice(); attachToneTiebreak(); attachAutoImportChoice(); attachCloseTabsOnDrafting(document, openedSearchTabs); publishSavedDomainOnLoad(); attachContactRefreshOnReturn(); attachBridgeImportNotices(); attachAutoApplyProposal(); setTimeout(() => startAutomaticDomainLookup(), 0); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
 }
