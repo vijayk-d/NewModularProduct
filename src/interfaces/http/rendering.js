@@ -764,6 +764,25 @@ export function toneTiebreakResultHtml(r) {
   return `<p><strong>AI tie-break: ${escapeHtml(toneLabel(r.tone))}</strong> · ${escapeHtml({high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence'}[r.confidence] || '')}${r.cached ? ' · saved answer, no new cost' : ''}</p>`
     + `<p>${escapeHtml(r.note || '')}</p>${quotes ? `<ul>${quotes}</ul>` : ''}${r.rationale ? `<p>${escapeHtml(r.rationale)}</p>` : ''}${r.dropped ? `<p>${r.dropped} quote(s) not found in the advert were ignored.</p>` : ''}`;
 }
+// Tone advisor phase 4: an optional 50/50 draw between two tones you are equally happy with, once per application.
+// The controls have no form names, so they are never sent with polishing. Advice only.
+export function toneCoinTossText(toss) {
+  return `Coin toss between ${toss.tones.map(toneLabel).join(' and ')}: ${toneLabel(toss.drawn)}. To keep tone results fair, select ${toneLabel(toss.drawn)} as your Letter tone yourself; nothing was changed for you.`;
+}
+export function renderToneCoinToss(advice, toneAi) {
+  const c = toneAi?.coinToss;
+  if (!c) return '';
+  if (c.saved) return `<p data-tone-toss-result data-tone-toss-drawn="${escapeHtml(c.saved.drawn)}"><strong>${escapeHtml(toneCoinTossText(c.saved))}</strong></p>`;
+  if (!c.enabled) return '';
+  const second = advice.secondary || LETTER_TONES.find(t => t.value !== advice.primary)?.value;
+  const select = (label, chosen) => `<label>${label} <select data-tone-toss-tone>${LETTER_TONES.map(t => `<option value="${t.value}"${t.value === chosen ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}</select></label>`;
+  return `<details data-tone-toss><summary>Coin toss between two tones (optional, for roles that are not a priority)</summary>
+          <p>Pick two tones you are equally happy with for this application. The app draws one, 50/50, once only. Tone outcomes then has a fair comparison that your own preferences cannot sway.</p>
+          <p>${select('First tone', advice.primary)} ${select('Second tone', second)}</p>
+          <p><label><input type="checkbox" data-tone-toss-confirm> This role is not a priority and both tones are fine</label></p>
+          <p><button type="button" data-tone-toss-button>Toss the coin</button> <span data-tone-toss-status role="status" aria-live="polite"></span></p>
+        </details>`;
+}
 export function renderToneAdvice(advice, selectedTone = 'professional', toneAi = null) {
   if (!advice?.primary) return '';
   const confidence = {high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence'}[advice.confidence] || '';
@@ -774,7 +793,8 @@ export function renderToneAdvice(advice, selectedTone = 'professional', toneAi =
           <p data-tone-advice-choice>${toneChoiceText(advice, selectedTone)}</p>
           ${advice.note ? `<p>${escapeHtml(advice.note)}</p>` : ''}
           ${renderToneTiebreak(advice, toneAi)}
-          <details><summary>Why this tone</summary><ul>${reasons}</ul><p>Worked out from the advert by fixed rules (${escapeHtml(advice.version)}); no provider call and no cost. Your choice is recorded when you polish, to tune the rules later.</p></details>
+          ${renderToneCoinToss(advice, toneAi)}
+          <details><summary>Why this tone</summary><ul>${reasons}</ul><p>Worked out from the advert by fixed rules (${escapeHtml(advice.version)}); no provider call and no cost. Your choice is recorded when you polish, to tune the rules later.${/\+t/.test(advice.version) ? ' Includes tone adjustments you approved on <a href="/insights/tone/tuning">Tone tuning</a>.' : ''}</p></details>
         </div>`;
 }
 
@@ -1115,7 +1135,7 @@ export function renderApplicationReview({
     letterLengthMode,qualityMaximumWords,rejectedRefinementProposal,allowOverLength,
     advertiserRelationship:relationshipChoice.relationship,
     toneAi,
-    toneAdvice:adviseLetterTone({jobTitle:formData.jobTitle,advertText:formData.jobDescriptionText,organisationName:formData.organisationName,advertiserRelationship:relationshipChoice.relationship,emailAdvert:/^https:\/\/recruiter-email\.invalid\//.test(String(formData.jobAdvertLink||''))}),
+    toneAdvice:adviseLetterTone({jobTitle:formData.jobTitle,advertText:formData.jobDescriptionText,organisationName:formData.organisationName,advertiserRelationship:relationshipChoice.relationship,emailAdvert:/^https:\/\/recruiter-email\.invalid\//.test(String(formData.jobAdvertLink||'')),tuning:toneAi?.tuning||[]}),
     relationshipSource:relationshipChoice.source,
     relationshipSuggestion,
     allowWithoutOrganisationResearch:usesCandidateValues({...formData,advertiserRelationship:relationshipChoice.relationship})

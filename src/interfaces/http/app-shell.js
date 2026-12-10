@@ -32,7 +32,8 @@ export const NAV_GROUPS = Object.freeze([
     { href: '/insights', label: 'Insights', icon: I.chart, match: (p) => p === '/insights' },
     { href: '/insights/data', label: 'Insights data', icon: I.pulse },
     { href: '/insights/evidence', label: 'Evidence learning', icon: I.evidence },
-    { href: '/insights/tone', label: 'Tone outcomes', icon: I.letter },
+    { href: '/insights/tone', label: 'Tone outcomes', icon: I.letter, match: (p) => p === '/insights/tone' },
+    { href: '/insights/tone/tuning', label: 'Tone tuning', icon: I.letter },
     { href: '/job-scout', label: 'Job Scout', icon: I.flag },
   ] },
   { label: 'Outreach', primary: true, items: [

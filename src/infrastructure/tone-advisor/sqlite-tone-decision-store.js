@@ -18,7 +18,10 @@ followed INTEGER NOT NULL,action TEXT NOT NULL,signals TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS tone_decisions_review ON tone_decisions(review_id);
 CREATE TABLE IF NOT EXISTS tone_ai_tiebreaks(advert_key TEXT PRIMARY KEY,review_id TEXT NOT NULL,created_at INTEGER NOT NULL,advisor_version TEXT NOT NULL,
 model TEXT NOT NULL,candidates TEXT NOT NULL,answer TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS tone_reply_categories(review_id TEXT PRIMARY KEY,category TEXT NOT NULL,based_on_outcome TEXT NOT NULL,confirmed_at INTEGER NOT NULL,rules_version TEXT NOT NULL);`);
+CREATE TABLE IF NOT EXISTS tone_reply_categories(review_id TEXT PRIMARY KEY,category TEXT NOT NULL,based_on_outcome TEXT NOT NULL,confirmed_at INTEGER NOT NULL,rules_version TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tone_tuning(id INTEGER PRIMARY KEY AUTOINCREMENT,context_tone TEXT NOT NULL,stratum TEXT NOT NULL,to_tone TEXT NOT NULL,points REAL NOT NULL,
+evidence_n INTEGER NOT NULL,evidence_k INTEGER NOT NULL,approved_at INTEGER NOT NULL,retired_at INTEGER);
+CREATE TABLE IF NOT EXISTS tone_coin_tosses(review_id TEXT PRIMARY KEY,tones TEXT NOT NULL,drawn TEXT NOT NULL,tossed_at INTEGER NOT NULL);`);
   const row = r => ({id: r.id, reviewId: r.review_id, decidedAt: r.decided_at, advisorVersion: r.advisor_version, suggestedPrimary: r.suggested_primary,
     suggestedSecondary: r.suggested_secondary || null, confidence: r.confidence, chosenTone: r.chosen_tone, followed: r.followed === 1, action: r.action, signals: JSON.parse(r.signals)});
   return {
@@ -41,6 +44,22 @@ CREATE TABLE IF NOT EXISTS tone_reply_categories(review_id TEXT PRIMARY KEY,cate
         .run(String(c.reviewId), String(c.category), String(c.basedOn || ''), Number(c.confirmedAt) || Date.now(), String(c.rulesVersion));
     },
     categories() { return db.prepare('SELECT * FROM tone_reply_categories').all().map(r => ({reviewId: r.review_id, category: r.category, basedOn: r.based_on_outcome, confirmedAt: r.confirmed_at, rulesVersion: r.rules_version})); },
+    decisions() { return db.prepare('SELECT * FROM tone_decisions ORDER BY id').all().map(row); },
+    // Phase 4: adjustments you approved (active ones have no retiredAt), and the coin toss per application.
+    tuning() { return db.prepare('SELECT * FROM tone_tuning ORDER BY id').all().map(r => ({id: r.id, contextTone: r.context_tone, stratum: r.stratum, toTone: r.to_tone, points: r.points,
+      n: r.evidence_n, k: r.evidence_k, approvedAt: r.approved_at, retiredAt: r.retired_at || null})); },
+    approveTuning(t) {
+      return Number(db.prepare('INSERT INTO tone_tuning(context_tone,stratum,to_tone,points,evidence_n,evidence_k,approved_at) VALUES(?,?,?,?,?,?,?)')
+        .run(String(t.contextTone), String(t.stratum), String(t.toTone), Number(t.points), Number(t.n) || 0, Number(t.k) || 0, Number(t.approvedAt) || Date.now()).lastInsertRowid);
+    },
+    retireTuning(id, at = Date.now()) { return db.prepare('UPDATE tone_tuning SET retired_at=? WHERE id=? AND retired_at IS NULL').run(Number(at), Number(id)).changes > 0; },
+    coinToss(reviewId) { const r = db.prepare('SELECT * FROM tone_coin_tosses WHERE review_id=?').get(String(reviewId)); return r ? {reviewId: r.review_id, tones: JSON.parse(r.tones), drawn: r.drawn, tossedAt: r.tossed_at} : null; },
+    coinTosses() { return db.prepare('SELECT * FROM tone_coin_tosses').all().map(r => ({reviewId: r.review_id, tones: JSON.parse(r.tones), drawn: r.drawn, tossedAt: r.tossed_at})); },
+    // One toss per application: a second request gets the first draw back.
+    saveCoinToss(t) {
+      db.prepare('INSERT INTO tone_coin_tosses VALUES(?,?,?,?) ON CONFLICT(review_id) DO NOTHING').run(String(t.reviewId), JSON.stringify(t.tones), String(t.drawn), Number(t.tossedAt) || Date.now());
+      return this.coinToss(t.reviewId);
+    },
     close() { db.close(); }
   };
 }
@@ -55,5 +74,5 @@ export function toneTiebreakKey({advice, jobTitle = '', advertText = ''}) {
 export function toneDecision({reviewId, advice, chosenTone, now = Date.now(), action = 'polish'}) {
   return {reviewId, decidedAt: now, advisorVersion: advice.version, suggestedPrimary: advice.primary, suggestedSecondary: advice.secondary || null,
     confidence: advice.confidence, chosenTone, followed: chosenTone === advice.primary || chosenTone === advice.secondary, action,
-    signals: (advice.reasons || []).map(r => ({tone: r.tone, points: r.points, quotes: r.quotes || []}))};
+    signals: (advice.reasons || []).map(r => ({tone: r.tone, points: r.points, quotes: r.quotes || [], ...(r.adjustment ? {adjustment: r.adjustment} : {})}))};
 }

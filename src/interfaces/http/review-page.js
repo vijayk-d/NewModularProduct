@@ -849,6 +849,29 @@ export function attachToneTiebreak(doc = document, fetchImpl = globalThis.fetch)
   });
   return true;
 }
+// Tone advisor phase 4: the coin toss. One request; the draw is kept for the application. Never changes the Letter tone.
+export function attachToneCoinToss(doc = document, fetchImpl = globalThis.fetch) {
+  const box = doc.querySelector('[data-tone-toss]'), button = box?.querySelector('[data-tone-toss-button]'), status = box?.querySelector('[data-tone-toss-status]');
+  const reviewId = doc.querySelector('input[name="reviewId"]')?.value || doc.querySelector('.refresh-imported-contacts-button')?.dataset.reviewId || '';
+  if (!box || !button || !reviewId || button.dataset.toneTossAttached) return false; button.dataset.toneTossAttached = 'true';
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    const tones = [...box.querySelectorAll('[data-tone-toss-tone]')].map(s => s.value), notPriority = Boolean(box.querySelector('[data-tone-toss-confirm]')?.checked);
+    button.disabled = true; if (status) status.textContent = 'Tossing…';
+    try {
+      const r = await fetchImpl('/api/tone-advice/coin-toss', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({reviewId, tones, notPriority})});
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || 'The coin toss failed.');
+      const t = d.toss, label = v => TONE_LABELS[v] || v, p = doc.createElement('p'), strong = doc.createElement('strong');
+      p.dataset.toneTossResult = ''; p.dataset.toneTossDrawn = t.drawn;
+      strong.textContent = 'Coin toss between ' + t.tones.map(label).join(' and ') + ': ' + label(t.drawn) + '. To keep tone results fair, select ' + label(t.drawn) + ' as your Letter tone yourself; nothing was changed for you.';
+      p.append(strong); box.replaceWith(p);
+    } catch (e) {
+      button.disabled = false; if (status) status.textContent = String(e.message || e);
+    }
+  });
+  return true;
+}
 function attachSearchTabButtons() {
   for (const button of document.querySelectorAll('[data-open-search-tabs]')) {
     if (button.dataset.tabsAttached) continue; button.dataset.tabsAttached = 'true';
@@ -934,6 +957,6 @@ function publishSavedDomainOnLoad() {
   if (input && input.dataset.manual === 'true' && input.value.trim()) publishEmailDomain(input.value);
 }
 if (typeof document !== 'undefined') {
-  const start = () => { attachSearchTabButtons(); attachToneAdviceChoice(); attachToneTiebreak(); attachAutoImportChoice(); attachCloseTabsOnDrafting(document, openedSearchTabs); publishSavedDomainOnLoad(); attachContactRefreshOnReturn(); attachBridgeImportNotices(); attachAutoApplyProposal(); setTimeout(() => startAutomaticDomainLookup(), 0); };
+  const start = () => { attachSearchTabButtons(); attachToneAdviceChoice(); attachToneTiebreak(); attachToneCoinToss(); attachAutoImportChoice(); attachCloseTabsOnDrafting(document, openedSearchTabs); publishSavedDomainOnLoad(); attachContactRefreshOnReturn(); attachBridgeImportNotices(); attachAutoApplyProposal(); setTimeout(() => startAutomaticDomainLookup(), 0); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
 }
