@@ -707,6 +707,8 @@ export function openSearchTabsStep(button, openImpl) {
     next++;
   }
   const opened = next - start;
+  // Whether the browser blocked any tab on this click (even the first, which leaves the next tab at 1 of N): automation reads it.
+  button.dataset.openSearchTabsBlocked = String(next < urls.length);
   if (next >= urls.length) {
     button.dataset.openSearchTabsNext = '0'; button.textContent = title;
     return { opened, remaining: 0, message: `Opened ${opened} tab${opened === 1 ? '' : 's'}${start ? ' (all searches now open)' : ''}.` };

@@ -245,12 +245,17 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       if (!buttons.length && titleAsName && run.acknowledged !== 'contacts') return ask('the Organisation name is the same as the job title, so the company People tab cannot be found. Correct the organisation name and add its LinkedIn company URL in the form, then generate again; or carry on with only the job poster.', titleAsName);
       if (!buttons.length) return skip(run, 'contacts', 'No company People tab for this organisation; only the job poster is used.');
       // The tabs open once per run: Continue automation, a timeout or a page reload waits for contacts without reopening them.
-      if (run.acknowledged !== 'contacts' && !run.contactTabsOpenedAt) {
+      // When the browser blocked them (pop-ups not allowed, often after the page reloaded), Continue automation opens the rest:
+      // that click is yours, so the browser lets the tabs open.
+      if (run.contactTabsBlocked || (run.acknowledged !== 'contacts' && !run.contactTabsOpenedAt)) {
         for (const box of doc.querySelectorAll('[data-auto-import-tabs]')) if (!box.checked) { box.checked = true; changed(box); }
-        write({...read(), contactTabsOpenedAt: now()});
+        write({...read(), contactTabsOpenedAt: now(), contactTabsBlocked: false});
         for (const b of buttons) b.click();
-        const blocked = buttons.some(b => b.dataset.openSearchTabsNext && b.dataset.openSearchTabsNext !== '0');
-        if (blocked) return stop('The browser blocked some LinkedIn tabs. Click the tab buttons on this page to open the rest (or allow pop-ups for this site), then Continue automation.');
+        const blocked = buttons.filter(b => b.dataset.openSearchTabsBlocked === 'true');
+        if (blocked.length) {
+          write({...read(), contactTabsBlocked: true});
+          return stop('The browser blocked the LinkedIn tabs (pop-ups are not allowed for this site), so no contacts can arrive. Click Continue automation to open them, or allow pop-ups for this site in the address bar so they open on their own next time.');
+        }
       }
       const tabsOpened = buttons.reduce((n, b) => { try { return n + JSON.parse(b.dataset.openSearchTabs || '[]').length; } catch { return n; } }, 0);
       // What the bridge sent since the tabs opened against what this application shows (see contactImportGaps).
