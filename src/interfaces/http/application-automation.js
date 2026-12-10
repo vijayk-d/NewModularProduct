@@ -76,7 +76,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     });
     // Paused while a step in this tab is still working: it finishes first, and Continue waits until it has.
     const pausing = run.status === 'stopped' && run.pausedByYou === true && stepBusy;
-    const head = doc.createElement('strong'); head.textContent = run.status === 'finished' ? 'Automation finished: nothing has been sent' : pausing ? 'Pausing: finishing ' + stepLabel(run.step) + '…' : run.status === 'stopped' ? (run.pausedByYou ? 'Automation paused' : 'Automation stopped') : 'Automation running';
+    const head = doc.createElement('strong'); head.textContent = run.status === 'finished' ? 'Automation complete: every email is a Gmail draft. Nothing was sent.' : pausing ? 'Pausing: finishing ' + stepLabel(run.step) + '…' : run.status === 'stopped' ? (run.pausedByYou ? 'Automation paused' : 'Automation stopped') : 'Automation running';
     const message = doc.createElement('p'); message.dataset.automationMessage = ''; message.setAttribute('role', 'status'); message.style.margin = '4px 0';
     message.textContent = run.message || (run.status === 'running' ? 'Working on: ' + stepLabel(run.step) + '. Pause any time: this step finishes first.' : '');
     const cost = doc.createElement('p'); cost.style.margin = '4px 0'; cost.textContent = `Approved for paid steps: $${run.maxUsd.toFixed(2)} · estimated so far: $${run.spentUsd.toFixed(4)} · last update ${new Date(run.updatedAt || now()).toLocaleTimeString('en-GB')}`;
@@ -422,7 +422,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       if (state && state.toDraft === 0) {
         if (state.drafted + state.sent === 0) return stop('No queue row of this application is waiting for a Gmail draft. Check the outreach queue, then Continue automation. The automation sent nothing.');
         note('info', 'Nothing left to draft: ' + state.drafted + ' row(s) have a Gmail draft, ' + state.sent + ' sent');
-        return done(read(), 'draft', {warning: state.drafted ? 'Review each Gmail draft (recipient, subject, CV) before you click Send emails.' : ''});
+        return done(read(), 'draft', {warning: state.drafted ? 'Review each Gmail draft (recipient, subject, CV) before sending; the automation never sends.' : ''});
       }
       const waiting = state ? state.toDraft : rows(queueSection);
       if (waiting > DRAFT_LIMIT && run.acknowledged !== 'draft') return ask('the outreach queue for this application has ' + waiting + ' rows to draft, more than ' + DRAFT_LIMIT + '. Remove the rows you do not want (or tick only the ones to draft and click Draft yourself). To draft every row on this page, carry on.', queueSection);
@@ -442,7 +442,11 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       if (finished !== 'finished') return stop('Gmail drafts are still being created (' + (statusText().replace(/\s+/g, ' ').trim().slice(0, 120) || 'no progress shown') + '), with no progress for ' + Math.round(DRAFT_STALL_MS / 60000) + ' minutes. Check the outreach queue; when it has finished, Continue automation. Nothing was sent.');
       const outcome = draftOutcome(statusText());
       if (outcome.kind !== 'done') return stop(outcome.text);
-      return done(read(), 'draft', {warning: 'Review each Gmail draft (recipient, subject, CV) before you click Send emails.'});
+      // Complete only once every queue row of this application has its Gmail draft (or was already sent).
+      let after = null;
+      try { after = queueDraftState((await api('/api/outreach-queue?reviewId=' + encodeURIComponent(reviewId()))).items); } catch (e) { note('warning', 'Queue rows could not be re-read (' + e.message + ')'); }
+      if (after && after.toDraft > 0) return stop(after.toDraft + ' queue row(s) of this application still have no Gmail draft. Check the outreach queue (Draft them, or remove the rows you do not want), then Continue automation. Nothing was sent.');
+      return done(read(), 'draft', {warning: 'Review each Gmail draft (recipient, subject, CV) before sending; the automation never sends.'});
     }
   };
   const stop = reason => { if (!read()) return 'ended'; write(logEvent(stopRun(read(), reason, {now: now()}), {kind: 'stop', text: reason}, now())); return 'stopped'; };

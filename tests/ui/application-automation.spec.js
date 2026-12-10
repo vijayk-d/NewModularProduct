@@ -319,7 +319,7 @@ test('after you send the drafts of a finished run, it announces the result and t
   await seed(page, run('review', {status: 'finished', done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply', 'keywords', 'save', 'queue', 'draft']}));
   await page.goto(app.url + '/applications/r1');
   const panel = page.locator('#automation-panel');
-  await expect(panel).toContainText('Automation finished');
+  await expect(panel).toContainText('Automation complete: every email is a Gmail draft');
   // The outreach queue raises this event when its Send batch ends; no email is sent in this test.
   await page.evaluate(() => document.dispatchEvent(new CustomEvent('nmp-emails-sent', {detail: {sent: 2, uncertain: 0, notSent: 0}})));
   await expect(panel).toHaveCount(0);
