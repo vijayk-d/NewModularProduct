@@ -6,7 +6,24 @@ export function createSqliteReviewStore({filePath,clock=()=>new Date().toISOStri
  if(filePath!==':memory:')mkdirSync(path.dirname(filePath),{recursive:true});
  const db=openSqlite(filePath);db.exec(`CREATE TABLE IF NOT EXISTS application_reviews(review_id TEXT PRIMARY KEY,revision INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,job_title TEXT NOT NULL,organisation TEXT NOT NULL,subject TEXT NOT NULL,cv_code TEXT NOT NULL,advert_url TEXT NOT NULL,payload TEXT NOT NULL);CREATE TABLE IF NOT EXISTS deleted_application_reviews(review_id TEXT PRIMARY KEY,deleted_at TEXT NOT NULL);CREATE INDEX IF NOT EXISTS application_reviews_updated ON application_reviews(updated_at);`);
  const read=id=>{let row;try{row=db.prepare('SELECT revision,payload FROM application_reviews WHERE review_id=?').get(id);}catch{throw reviewStoreError('Saved application could not be read.','REVIEW_STORE_READ_FAILED');}if(!row)return undefined;try{return {revision:row.revision,value:JSON.parse(row.payload)};}catch{throw reviewStoreError('Saved application JSON is invalid. Do not clear the database.');}};
- const repository={read,durable:true,
+ // Polish-gate fields only (refinementHistory, refinementProposal.proposedDraft, sendWithoutPolish), extracted by SQLite
+ // so the outreach queue does not parse every whole saved application (often over 1 MB) on each request. Cached by
+ // revision: any save bumps the revision, so a cached answer is never stale.
+ const gateCache=new Map();
+ const readPolish=id=>{let row;try{row=db.prepare('SELECT revision FROM application_reviews WHERE review_id=?').get(id);}catch{throw reviewStoreError('Saved application could not be read.','REVIEW_STORE_READ_FAILED');}
+  if(!row){gateCache.delete(id);return undefined;}
+  const cached=gateCache.get(id);if(cached&&cached.revision===row.revision)return cached.value;
+  let fields;try{fields=db.prepare(`SELECT revision,payload->'$.refinementHistory' AS h,payload->'$.refinementProposal.proposedDraft' AS p,payload->'$.sendWithoutPolish' AS s FROM application_reviews WHERE review_id=?`).get(id);}
+  catch{return read(id)?.value;}
+  if(!fields)return undefined;
+  let value;try{const history=fields.h==null?undefined:JSON.parse(fields.h),proposed=fields.p==null?undefined:JSON.parse(fields.p);
+   // Only whether any entry was applied matters to the gate, so one applied entry is kept, not every draft.
+   value={refinementHistory:Array.isArray(history)?history.filter(h=>h&&h.appliedAt).slice(0,1).map(h=>({appliedAt:h.appliedAt})):history,
+    refinementProposal:{proposedDraft:proposed},sendWithoutPolish:fields.s==null?undefined:JSON.parse(fields.s)};}
+  catch{throw reviewStoreError('Saved application JSON is invalid. Do not clear the database.');}
+  if(gateCache.size>=5000)gateCache.delete(gateCache.keys().next().value);
+  gateCache.set(id,{revision:fields.revision,value});return value;};
+ const repository={read,readPolish,durable:true,
   remove(id,revision){db.exec('BEGIN IMMEDIATE');try{const row=db.prepare('SELECT revision FROM application_reviews WHERE review_id=?').get(id);if(!row)throw reviewStoreError('Application missing/deleted.','REVIEW_STORE_DELETED',404);if(row.revision!==revision)throw reviewStoreError('Application changed.','REVIEW_STORE_CONFLICT',409);db.prepare('INSERT INTO deleted_application_reviews VALUES(?,?)').run(id,clock());db.prepare('DELETE FROM application_reviews WHERE review_id=? AND revision=?').run(id,revision);db.exec('COMMIT');return {deleted:true};}catch(e){db.exec('ROLLBACK');throw e;}},
   write(id,revision,value){let begun=false;try{db.exec('BEGIN IMMEDIATE');begun=true;
    if(db.prepare('SELECT review_id FROM deleted_application_reviews WHERE review_id=?').get(id))throw reviewStoreError('Application permanently deleted; stale saves cannot recreate it.','REVIEW_STORE_DELETED',410);

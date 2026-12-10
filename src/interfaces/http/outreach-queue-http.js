@@ -163,8 +163,9 @@ export function createOutreachHttpHandler({ repository, contactStore, getReview,
       if (!service) { json(response, 503, { ok: false, error: 'Outreach storage is not configured.' }); return true; }
       // Enrichment context, built once per request: attempted keys, the polish gate per application (light read) and the send history.
       const enrichment=()=>{
-        const messageAttempts=[...(repository.listDraftOperations?.()||[]),...(repository.listSendAttempts?.()||[])];const sendStatus=sends.getStatus();
-        const attemptedKeys=new Set(messageAttempts.map(a=>a.applicationKey+'\n'+a.recipientKey));
+        const sendStatus=sends.getStatus();
+        const attemptedKeys=typeof repository.attemptedMessageKeys==='function'?repository.attemptedMessageKeys()
+          :new Set([...(repository.listDraftOperations?.()||[]),...(repository.listSendAttempts?.()||[])].map(a=>a.applicationKey+'\n'+a.recipientKey));
         const gates=new Map(),gateOnce=id=>{if(!gates.has(id))gates.set(id,polishGate((peekReview||getReview)?.(id)));return gates.get(id);};
         const sendContext=typeof sends.eligibilityContext==='function'?sends.eligibilityContext(sendStatus.configuredMailbox):null;
         return item=>{const operation=item.draftOperationId&&repository.getDraftOperationById?.(item.draftOperationId);
@@ -173,7 +174,7 @@ export function createOutreachHttpHandler({ repository, contactStore, getReview,
       };
       if (request.method === 'GET' && route === '/api/outreach-queue') {
         const scope=url.searchParams.get('reviewId');
-        if(scope!==null&&(!/^[A-Za-z0-9-]{1,100}$/.test(scope)||!getReview(scope))){json(response,404,{ok:false,error:'Application review not found; no queue records returned.'});return true;}
+        if(scope!==null&&(!/^[A-Za-z0-9-]{1,100}$/.test(scope)||!(peekReview||getReview)(scope))){json(response,404,{ok:false,error:'Application review not found; no queue records returned.'});return true;}
         // Paging is server-side: filters and sorting apply to the whole scope, then only one page is enriched.
         const query=parseQueuePageQuery(url.searchParams);
         const scoped=service.list().filter(item=>scope===null||item.reviewId===scope);

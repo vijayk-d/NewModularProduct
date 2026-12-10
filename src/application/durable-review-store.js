@@ -16,6 +16,8 @@ export function createDurableReviewStore(repository){
   // Read-only light read for display checks (for example the polish gate on the outreach queue): no validation copy
   // or field hashes. Never save what it returns; use get() before any write.
   peek(id){const row=repository.read(id);return row?row.value:undefined;},
+  // Lighter still: only the fields the polish gate reads (see polishGate), when the repository can extract them.
+  peekPolish(id){return typeof repository.readPolish==='function'?repository.readPolish(id):store.peek(id);},
   get(id){const row=repository.read(id);if(!row)return undefined;const value=clean(row.value);return {...value,_storageMeta:{revision:row.revision,fields:hashes(value)}};},
   has(id){return Boolean(repository.read(id));},
   set(id,input){

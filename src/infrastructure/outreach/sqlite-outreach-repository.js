@@ -36,7 +36,7 @@ export function createOutreachRepository({ filePath }) {
   const deletionsPath = filePath === ':memory:' ? ':memory:' : path.join(path.dirname(filePath), DRAFT_DELETIONS_FILE);
   db.exec(`ATTACH DATABASE '${deletionsPath.replaceAll("'", "''")}' AS draft_deletions`);
   const letterUpdates=createUnsentLetterUpdateStore(db);
- const sendLedger=createSendLedger(db,{additionalBlocker:item=>letterUpdates.isBlocked(item)});
+ const sendLedger=createSendLedger(db,{additionalBlocker:item=>letterUpdates.isBlocked(item),blockerContext:()=>letterUpdates.blockedContext()});
   const draftLedger = createDraftAttemptLedger(db, (operation) => {
     const row = db.prepare('SELECT payload FROM outreach_queue WHERE id = ?').get(operation.queueId);
     if (!row) return;
@@ -179,6 +179,12 @@ export function createOutreachRepository({ filePath }) {
     getDraftOperationById: draftLedger.getById,
     findDraftOperation: draftLedger.find,
     listDraftOperations: draftLedger.list,
+    draftOperationsFor: draftLedger.byAccount,
+    // Keys (applicationKey + '\n' + recipientKey) of every draft or send attempt, without parsing their payloads.
+    attemptedMessageKeys() {
+      return new Set(db.prepare(`SELECT application_key AS a, recipient_key AS r FROM outreach_gmail_draft_operations
+        UNION SELECT application_key, recipient_key FROM outreach_gmail_send_attempts`).all().map(row => row.a + '\n' + row.r));
+    },
     recordDraftDeletion: draftLedger.recordDeletion,
     recordConfirmedSend({ queueId, sendingAccount, messageId, threadId = '', sentAt }) {
       const item = get(required(queueId, 'Queue ID'));

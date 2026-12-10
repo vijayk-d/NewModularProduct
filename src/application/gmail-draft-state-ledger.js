@@ -33,6 +33,12 @@ export function createDraftAttemptLedger(db,mirrorQueue=()=>{},{releaseQueue=()=
   return {
     find({applicationKey,email,sendingAccount}) {return withDeletion(find(required(applicationKey,'Application key'),address(email,'Recipient email'),address(sendingAccount,'Sending account')));},
     getById(id){return withDeletion(get(required(id,'Draft operation ID')));},
+    // find() for a whole list: one read of the account's operations, keyed applicationKey + '\n' + lower-case email.
+    byAccount(sendingAccount){const account=address(sendingAccount,'Sending account'),out=new Map();
+      const deletions=new Map(db.prepare(`SELECT operation_id,payload FROM ${deletionTable}`).all().map(r=>[r.operation_id,decode(r)]));
+      for(const r of db.prepare('SELECT application_key,recipient_key,payload FROM outreach_gmail_draft_operations WHERE sending_account = ?').all(account)){
+        const record=decode(r),deletion=deletions.get(record?.id);out.set(r.application_key+'\n'+r.recipient_key,withDeletion(record,deletion&&deletion.operationId===record.id?deletion:null));}
+      return out;},
     list(){const deletions=new Map(db.prepare(`SELECT payload FROM ${deletionTable} ORDER BY rowid`).all().map(decode).filter(Boolean).map(d=>[d.operationId,d]));
       return db.prepare('SELECT payload FROM outreach_gmail_draft_operations ORDER BY rowid').all().map(decode).map(record=>withDeletion(record,deletions.get(record?.id)||null));},
     // Records that the Gmail draft of a drafted operation is gone (deleted now, or already missing in Gmail).
