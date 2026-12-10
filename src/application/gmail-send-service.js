@@ -25,11 +25,15 @@ export function createGmailSendService({repository,mailboxPort,env=process.env,r
    if(!item.draftId||String(item.sendingAccount||'').toLowerCase()!==account.toLowerCase())fail('Draft ID/mailbox does not match the configured sender.');return {mode:'draft',state:s};
   }
   if(!['new','send_failed','draft_failed'].includes(item.status))fail('This state is not eligible for sending.');
-  const d=repository.findDraftOperation?.({applicationKey:item.applicationKey,email:item.email,sendingAccount:account});
+  const draftKey=ctx?.drafts&&ctx.account===String(account).toLowerCase()&&typeof item.applicationKey==='string'&&item.applicationKey&&item.applicationKey===item.applicationKey.trim()
+   &&/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(String(item.email||'').trim())?item.applicationKey+'\n'+String(item.email).trim().toLowerCase():null;
+  const d=draftKey?ctx.drafts.get(draftKey)||null:repository.findDraftOperation?.({applicationKey:item.applicationKey,email:item.email,sendingAccount:account});
   if(d&&!d.draftDeleted&&!(d.status==='failed'&&d.safeToRetry===true))fail('Resolve the existing draft operation before sending a new message.');return {mode:'new',state:s};
  }
  // ctx (optional): eligibilityContext(account), read once for a whole list; same answers, one pass over history.
- function eligibilityContext(account){try{return account&&typeof repository?.getSendStateContext==='function'?repository.getSendStateContext(account):null;}catch{return null;}}
+ function eligibilityContext(account){try{if(!account||typeof repository?.getSendStateContext!=='function')return null;const ctx=repository.getSendStateContext(account);
+ // Draft operations for the account, read once, so each row does not query them (same answers as findDraftOperation).
+ if(ctx&&typeof repository.draftOperationsFor==='function'){try{ctx.drafts=repository.draftOperationsFor(account);}catch{ctx.drafts=null;}}return ctx;}catch{return null;}}
  function eligibility(item,account,ctx=null){try{const {mode,state}=modeFor(item,account,ctx);return {eligible:true,mode,label:state.retryAllowed?'Retry send':mode==='repeat'?'Send again':mode==='draft'?'Send draft':'Send email'};}catch(e){return {eligible:false,reason:e.message};}}
  async function withCV(item){
   const draft=prepareDraftSnapshot({...item,status:'new'}),relative=String(draft.attachment?.relativePath||'').replaceAll('\\','/');

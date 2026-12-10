@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {messageEditVersion} from './queue-message-editor.js';
 const fail=m=>{const e=new Error(m);e.statusCode=409;throw e;};
-export function createSendLedger(db,{additionalBlocker=()=>false}={}){
+export function createSendLedger(db,{additionalBlocker=()=>false,blockerContext=null}={}){
  db.exec(`CREATE TABLE IF NOT EXISTS outreach_gmail_send_attempts(id TEXT PRIMARY KEY,application_key TEXT NOT NULL,recipient_key TEXT NOT NULL,sending_account TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL);
  CREATE UNIQUE INDEX IF NOT EXISTS outreach_one_active_send ON outreach_gmail_send_attempts(application_key,recipient_key,sending_account) WHERE status IN ('reserved','unknown');`);
  const decode=r=>r?JSON.parse(r.payload):null;
@@ -12,13 +12,14 @@ export function createSendLedger(db,{additionalBlocker=()=>false}={}){
   const acct=String(account||'').toLowerCase(),attempts=new Map(),sent=new Set();
   for(const r of db.prepare('SELECT application_key,recipient_key,payload FROM outreach_gmail_send_attempts WHERE sending_account=? ORDER BY rowid DESC').all(acct)){const k=r.application_key+'\n'+r.recipient_key;if(!attempts.has(k))attempts.set(k,[]);attempts.get(k).push(JSON.parse(r.payload));}
   for(const r of db.prepare(`SELECT json_extract(payload,'$.applicationKey') AS a,lower(json_extract(payload,'$.email')) AS e FROM outreach_sent_emails WHERE sending_account=?`).all(acct))sent.add(r.a+'\n'+r.e);
-  return {account:acct,attempts,sent};
+  // The extra blocker (active letter updates) is read once too, when the store offers a whole-list form.
+  return {account:acct,attempts,sent,blocked:typeof blockerContext==='function'?blockerContext():null};
  }
  function state(item,account,ctx=null){
   const key=item.applicationKey+'\n'+item.email.toLowerCase(),usable=ctx&&ctx.account===account.toLowerCase();
   const records=usable?(ctx.attempts.get(key)||[]):db.prepare('SELECT payload FROM outreach_gmail_send_attempts WHERE application_key=? AND recipient_key=? AND sending_account=? ORDER BY rowid DESC').all(item.applicationKey,item.email.toLowerCase(),account.toLowerCase()).map(decode);
   const legacy=usable?(ctx.sent.has(key)||null):db.prepare(`SELECT id FROM outreach_sent_emails WHERE sending_account=? AND json_extract(payload,'$.applicationKey')=? AND lower(json_extract(payload,'$.email'))=? LIMIT 1`).get(account.toLowerCase(),item.applicationKey,item.email.toLowerCase());
-  return {blocked:records.some(r=>['reserved','unknown'].includes(r.status))||additionalBlocker(item),hasSent:Boolean(legacy)||records.some(r=>r.status==='sent'),retryAllowed:records[0]?.status==='failed'&&records[0].safeToRetry===true,last:records[0],count:records.length};
+  return {blocked:records.some(r=>['reserved','unknown'].includes(r.status))||(usable&&ctx.blocked?ctx.blocked(item):additionalBlocker(item)),hasSent:Boolean(legacy)||records.some(r=>r.status==='sent'),retryAllowed:records[0]?.status==='failed'&&records[0].safeToRetry===true,last:records[0],count:records.length};
  }
  return {state,context,list:()=>db.prepare('SELECT payload FROM outreach_gmail_send_attempts ORDER BY rowid DESC').all().map(decode),
  claim({queueId,account,version,mode,summary}){

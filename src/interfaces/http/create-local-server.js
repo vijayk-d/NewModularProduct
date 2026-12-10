@@ -643,7 +643,8 @@ export function createLocalServer({
     getReview: (id) => reviewStore.get(id),
     // A recruiter's emailed advert picked from Gmail: the email to that recruiter is a reply in their thread.
     emailThreadFor: review => recruiterEmailThread(review, jobImportService),
-    peekReview: (id) => (typeof reviewStore.peek === 'function' ? reviewStore.peek(id) : reviewStore.get(id)),
+    // Light read for the polish gate and scope checks: only the gate's fields, cached by revision (not the whole application).
+    peekReview: (id) => (typeof reviewStore.peekPolish === 'function' ? reviewStore.peekPolish(id) : typeof reviewStore.peek === 'function' ? reviewStore.peek(id) : reviewStore.get(id)),
     // Link-click tracking for emails prepared for Gmail; off unless ENABLE_LINK_TRACKING=true.
     linkTracker
   });

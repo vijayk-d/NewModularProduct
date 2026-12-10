@@ -55,3 +55,30 @@ test('with nothing in progress the line says so, and attach listens to server re
   server.emit('request', request('GET', '/outreach'), new EventEmitter());
   assert.equal(monitor.activeCount(), 1);
 });
+
+test('a gap of minutes is the PC asleep: logged as [PAUSED], never as a slow step', () => {
+  const {monitor, lines, advance} = fixture();
+  monitor.start();
+  advance(495398); monitor.tick();
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^\[PAUSED\] No activity for about 495 s: the PC was probably asleep\. Not a slow step\.$/);
+  assert.doesNotMatch(lines[0], /\[SLOW\]/);
+});
+
+test('a request open across a sleep is timed without the sleep', () => {
+  const {monitor, lines, advance} = fixture();
+  monitor.start();
+  const asleep = new EventEmitter(), slow = new EventEmitter();
+  monitor.track(request('GET', '/api/outreach-queue'), asleep);
+  monitor.track(request('POST', '/api/outreach-queue/items'), slow);
+  advance(100); monitor.tick();
+  advance(600000); monitor.tick();
+  assert.match(lines[0], /^\[PAUSED\] .* Waiting across it: GET \/api\/outreach-queue \(600100 ms\), POST \/api\/outreach-queue\/items \(600100 ms\)$/);
+  advance(50); asleep.emit('finish');
+  assert.equal(lines.length, 1, 'a quick request that only waited through the sleep is not slow');
+  advance(2500); slow.emit('finish');
+  assert.equal(lines.length, 2);
+  assert.match(lines[1], /^\[SLOW\] POST \/api\/outreach-queue\/items took \d+ ms \(not counting about 600 s while the PC was asleep\)$/);
+  const ms = Number(lines[1].match(/took (\d+) ms/)[1]);
+  assert.ok(ms > 2000 && ms < 3000, 'only the awake time is counted: ' + ms);
+});
