@@ -17,21 +17,21 @@ async function body(req) {
 }
 
 // The rule-based advice for a saved application, as the review page shows it.
-export function adviceForReview(review, relationshipSuggestion = null, tuning = []) {
+export function adviceForReview(review, relationshipSuggestion = null, tuning = [], similar = null) {
   const f = review?.formData || {};
   return adviseLetterTone({jobTitle: f.jobTitle, advertText: f.jobDescriptionText, organisationName: f.organisationName,
-    advertiserRelationship: effectiveRelationship(f, relationshipSuggestion).relationship, emailAdvert: /^https:\/\/recruiter-email\.invalid\//.test(String(f.jobAdvertLink || '')), tuning});
+    advertiserRelationship: effectiveRelationship(f, relationshipSuggestion).relationship, emailAdvert: /^https:\/\/recruiter-email\.invalid\//.test(String(f.jobAdvertLink || '')), tuning, similar});
 }
 
 // The saved tie-break for this application's advert, combined with today's rules; null when none was asked for.
-export function savedTiebreak(review, store, relationshipSuggestion = null, tuning = []) {
+export function savedTiebreak(review, store, relationshipSuggestion = null, tuning = [], similar = null) {
   if (!store?.tiebreak) return null;
-  const advice = adviceForReview(review, relationshipSuggestion, tuning), f = review?.formData || {};
+  const advice = adviceForReview(review, relationshipSuggestion, tuning, similar), f = review?.formData || {};
   const saved = store.tiebreak(toneTiebreakKey({advice, jobTitle: f.jobTitle, advertText: f.jobDescriptionText}));
   return saved ? {...combineToneAdvice({advice, ai: saved.answer, advertText: f.jobDescriptionText, jobTitle: f.jobTitle}), model: saved.model, cached: true} : null;
 }
 
-export function createToneAdviceHandler({getReview, relationshipSuggestionFor = () => null, store = null, reader = null, sendJson, log = () => {}, tuning = () => [], coinTossEnabled = () => false, random = Math.random}) {
+export function createToneAdviceHandler({getReview, relationshipSuggestionFor = () => null, store = null, reader = null, sendJson, log = () => {}, tuning = () => [], similarFor = () => null, coinTossEnabled = () => false, random = Math.random}) {
   let busy = false;
   return async (req, res, url) => {
     if (url.pathname === '/api/tone-advice/coin-toss') return coinToss(req, res);
@@ -42,7 +42,7 @@ export function createToneAdviceHandler({getReview, relationshipSuggestionFor = 
       const {reviewId} = await body(req);
       const review = getReview(String(reviewId || ''));
       if (!review) throw fail('Application not found.', 404, 'TONE_AI_NOT_FOUND');
-      const f = review.formData || {}, advice = adviceForReview(review, relationshipSuggestionFor(review), tuning());
+      const f = review.formData || {}, advice = adviceForReview(review, relationshipSuggestionFor(review), tuning(), similarFor(review, String(reviewId)));
       if (!tieBreakUseful(advice)) throw fail('The rule-based suggestion is already high confidence, so no AI question is needed.', 409, 'TONE_AI_NOT_NEEDED');
       const key = toneTiebreakKey({advice, jobTitle: f.jobTitle, advertText: f.jobDescriptionText});
       const saved = store?.tiebreak?.(key);

@@ -794,7 +794,7 @@ export function renderToneAdvice(advice, selectedTone = 'professional', toneAi =
           ${advice.note ? `<p>${escapeHtml(advice.note)}</p>` : ''}
           ${renderToneTiebreak(advice, toneAi)}
           ${renderToneCoinToss(advice, toneAi)}
-          <details><summary>Why this tone</summary><ul>${reasons}</ul><p>Worked out from the advert by fixed rules (${escapeHtml(advice.version)}); no provider call and no cost. Your choice is recorded when you polish, to tune the rules later.${/\+t/.test(advice.version) ? ' Includes tone adjustments you approved on <a href="/insights/tone/tuning">Tone tuning</a>.' : ''}</p></details>
+          <details><summary>Why this tone</summary><ul>${reasons}</ul><p>Worked out from the advert by fixed rules (${escapeHtml(advice.version)}); no provider call and no cost. Your choice is recorded when you polish, to tune the rules later.${/\+t/.test(advice.version) ? ' Includes tone adjustments you approved on <a href="/insights/tone/tuning">Tone tuning</a>.' : ''}${/\+s/.test(advice.version) ? ' Includes the tones you chose for similar earlier adverts (worked out on this PC).' : ''}</p></details>
         </div>`;
 }
 
@@ -1135,7 +1135,7 @@ export function renderApplicationReview({
     letterLengthMode,qualityMaximumWords,rejectedRefinementProposal,allowOverLength,
     advertiserRelationship:relationshipChoice.relationship,
     toneAi,
-    toneAdvice:adviseLetterTone({jobTitle:formData.jobTitle,advertText:formData.jobDescriptionText,organisationName:formData.organisationName,advertiserRelationship:relationshipChoice.relationship,emailAdvert:/^https:\/\/recruiter-email\.invalid\//.test(String(formData.jobAdvertLink||'')),tuning:toneAi?.tuning||[]}),
+    toneAdvice:adviseLetterTone({jobTitle:formData.jobTitle,advertText:formData.jobDescriptionText,organisationName:formData.organisationName,advertiserRelationship:relationshipChoice.relationship,emailAdvert:/^https:\/\/recruiter-email\.invalid\//.test(String(formData.jobAdvertLink||'')),tuning:toneAi?.tuning||[],similar:toneAi?.similar||null}),
     relationshipSource:relationshipChoice.source,
     relationshipSuggestion,
     allowWithoutOrganisationResearch:usesCandidateValues({...formData,advertiserRelationship:relationshipChoice.relationship})

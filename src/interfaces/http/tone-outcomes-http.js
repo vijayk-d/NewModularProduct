@@ -72,7 +72,17 @@ const toneName = v => LETTER_TONES.find(t => t.value === v)?.label || v;
 const KIND = {all: 'Any advert', agency: 'Agency adverts', employer: 'Employer adverts', unknown: 'Advertiser not set'};
 
 // Tone tuning page (phase 4): proposals from your own choices, which you approve or ignore, and the adjustments in use.
-export function renderToneTuning({tuning, adjustments, done = ''}) {
+function similaritySection(s) {
+  if (!s) return '';
+  const c = s.check, pc = v => v === null || v === undefined ? '—' : Math.round(v * 100) + '%';
+  const body = !c.ready ? `<p class="muted">Needs at least ${c.minExamples + 1} earlier applications with a recorded tone and advert text (${c.examples} so far).</p>`
+    : `<p data-similarity-check>Checked on your ${c.examples} earlier applications, each against the others: the rules' suggestion matched your choice in <strong>${pc(c.rulesRate)}</strong>. Similar adverts gave an answer for ${pc(c.coverage)} of them and matched your choice in <strong>${pc(c.similarRate)}</strong> of those.</p>
+<p class="muted">${c.similarRate !== null && c.rulesRate !== null && c.similarRate > c.rulesRate + 0.1 && c.coverage >= 0.3 ? 'Similar adverts look better than the rules alone at predicting your choice.' : 'So far similar adverts do not clearly beat the rules; it is fine to leave this off.'}</p>`;
+  return `<section aria-labelledby="similar"><h2 id="similar">Adverts like this one</h2>
+<p data-similarity-state="${s.enabled ? 'on' : 'off'}">${s.enabled ? 'On: the suggestion includes the tones you chose for the most similar earlier adverts.' : 'Off. Turn on "Tone advisor: adverts like this one" on the Features page, then restart, to use it.'} Worked out on this PC from your own applications; no download, no provider call.</p>${body}</section>`;
+}
+
+export function renderToneTuning({tuning, adjustments, done = '', similarity = null}) {
   const active = adjustments.filter(a => !a.retiredAt), retired = adjustments.filter(a => a.retiredAt), reviewOf = new Map(tuning.review.map(r => [r.id, r]));
   const describe = a => `When the advisor would suggest <strong>${esc(toneName(a.contextTone))}</strong> for ${esc(KIND[a.stratum].toLowerCase())}, add ${a.points} points to <strong>${esc(toneName(a.toTone))}</strong>`;
   const hidden = p => ['contextTone', 'stratum', 'toTone'].map(k => `<input type="hidden" name="${k}" value="${esc(p[k])}">`).join('');
@@ -95,12 +105,13 @@ Since then: ${r.n} application${r.n === 1 ? '' : 's'}, you kept ${esc(toneName(a
 ${tuning.contexts.length ? `<div class="scroll"><table><thead><tr><th scope="col">Suggested</th><th scope="col">Adverts</th><th scope="col">Applications</th><th scope="col">You kept it</th><th scope="col">Most chosen instead</th></tr></thead><tbody>
 ${tuning.contexts.slice(0, 40).map(c => `<tr data-tuning-context="${esc(c.contextTone + '|' + c.stratum)}"><td>${esc(toneName(c.contextTone))}</td><td>${esc(KIND[c.stratum])}</td><td>${c.n}${c.n < tuning.minDecisions ? ` <span class="muted">(needs ${tuning.minDecisions - c.n} more)</span>` : ''}</td><td>${c.followed}</td><td>${c.topOverride ? esc(toneName(c.topOverride)) + ' (' + c.overrides + ', ' + Math.round(c.share * 100) + '%)' : '—'}</td></tr>`).join('')}
 </tbody></table></div>` : '<p class="muted">No tone choices recorded yet. A choice is recorded each time you polish a letter.</p>'}</section>
+${similaritySection(similarity)}
 ${retired.length ? `<section aria-labelledby="retired"><h2 id="retired">Retired</h2>${retired.map(a => `<p class="muted">${describe(a)} (tuning ${a.id}, retired ${esc(new Date(a.retiredAt).toISOString().slice(0, 10))}).</p>`).join('')}</section>` : ''}
 <p class="muted"><a href="/insights/tone">Tone outcomes</a> · <a href="/api/insights/tone/tuning">JSON</a></p>
 </main></body></html>`;
 }
 
-export function createToneOutcomesHandler({snapshot, store, sendJson, sendHtml, now = () => Date.now()}) {
+export function createToneOutcomesHandler({snapshot, store, sendJson, sendHtml, now = () => Date.now(), similarity = null}) {
   const state = () => {
     const {rows = [], builtAt = null} = snapshot.read() || {};
     const items = toneOutcomeItems(rows, store.categories(), {now: now(), tosses: store.coinTosses?.() || []});
@@ -108,7 +119,9 @@ export function createToneOutcomesHandler({snapshot, store, sendJson, sendHtml, 
   };
   const tuningState = () => {
     const {rows = []} = snapshot.read() || {}, adjustments = store.tuning();
-    return {tuning: proposeToneTuning({decisions: store.decisions(), rows: rows.map(r => ({reviewId: r.reviewId, stratum: stratumOf(r.advertiserRelationship)})), adjustments}), adjustments};
+    let sim = null;
+    try { sim = similarity ? similarity() : null; } catch { sim = null; }
+    return {tuning: proposeToneTuning({decisions: store.decisions(), rows: rows.map(r => ({reviewId: r.reviewId, stratum: stratumOf(r.advertiserRelationship)})), adjustments}), adjustments, similarity: sim};
   };
   const TUNING_ROUTES = ['/insights/tone/tuning/approve', '/insights/tone/tuning/retire'];
   return async (req, res, url) => {
