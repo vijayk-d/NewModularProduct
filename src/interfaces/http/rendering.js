@@ -1,4 +1,5 @@
 import {inspectApplicationRole} from '../../application/application-role-review.js';
+import {adviseLetterTone} from '../../domain/cover-letter/tone-advisor.js';
 import {roleConsistencyWarnings} from '../../application/contextual-highlights.js';
 import {assessLetterQuality,lengthPolicy,CUSTOM_WORDS,customLengthMode} from '../../domain/cover-letter/letter-quality-policy.js';
 import {renderAchievementPreparation,renderAchievementSummary} from './achievement-preparation-view.js';
@@ -742,6 +743,26 @@ function relationshipEvidenceMarkup(suggestion, source, selected) {
   return `<div class="relationship-evidence" data-relationship-suggestion="${escapeHtml(suggestion.relationship)}" data-relationship-source="${escapeHtml(source)}"><p>${lead}</p>${list}</div>`;
 }
 
+// Tone advisor (phase 1): a suggestion with its reasons. Advisory only: it never changes the Letter tone you chose.
+const toneLabel = value => LETTER_TONES.find(t => t.value === value)?.label || value;
+// Plain text (no markup): the page script repeats it when you pick another tone.
+export function toneChoiceText(advice, selectedTone) {
+  return advice.primary === selectedTone || advice.secondary === selectedTone ? 'Your Letter tone matches the suggestion.'
+    : 'Your Letter tone is ' + escapeHtml(toneLabel(selectedTone)) + '. The suggestion is advice only: it does not change your choice.';
+}
+export function renderToneAdvice(advice, selectedTone = 'professional') {
+  if (!advice?.primary) return '';
+  const confidence = {high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence'}[advice.confidence] || '';
+  const matches = advice.primary === selectedTone || advice.secondary === selectedTone;
+  const reasons = (advice.reasons || []).map(r => `<li data-tone-reason="${escapeHtml(r.tone)}">${escapeHtml(toneLabel(r.tone))}: ${escapeHtml(r.text)}${r.quotes?.length ? ' (' + r.quotes.map(q => '“' + escapeHtml(q) + '”').join(', ') + ')' : ''}</li>`).join('');
+  return `<div class="rich-editor-notice" data-tone-advice data-tone-advice-primary="${escapeHtml(advice.primary)}" data-tone-advice-secondary="${escapeHtml(advice.secondary || '')}" data-tone-advice-confidence="${escapeHtml(advice.confidence)}">
+          <p><strong>Suggested tone: ${escapeHtml(toneLabel(advice.primary))}</strong>${advice.secondary ? ` (or ${escapeHtml(toneLabel(advice.secondary))})` : ''} · ${escapeHtml(confidence)}</p>
+          <p data-tone-advice-choice>${toneChoiceText(advice, selectedTone)}</p>
+          ${advice.note ? `<p>${escapeHtml(advice.note)}</p>` : ''}
+          <details><summary>Why this tone</summary><ul>${reasons}</ul><p>Worked out from the advert by fixed rules (${escapeHtml(advice.version)}); no provider call and no cost. Your choice is recorded when you polish, to tune the rules later.</p></details>
+        </div>`;
+}
+
 export function renderRefinementPanel({
   reviewId,
   research,
@@ -758,7 +779,7 @@ export function renderRefinementPanel({
   relationshipSource = 'default',
   relationshipSuggestion = null,
   allowWithoutOrganisationResearch = false,
-  letterLengthMode='standard',qualityMaximumWords=500,rejectedRefinementProposal=null,allowOverLength=false
+  letterLengthMode='standard',qualityMaximumWords=500,rejectedRefinementProposal=null,allowOverLength=false,toneAdvice=null
 }) {
   const values = getSelectableCompanyValues(research);
   const selectedTone = normalizeLetterTone(letterTone);
@@ -810,6 +831,7 @@ export function renderRefinementPanel({
         <select id="cover-letter-tone" name="letterTone">
           ${LETTER_TONES.map(tone => `<option value="${tone.value}"${tone.value === selectedTone ? ' selected' : ''}>${escapeHtml(tone.label)}</option>`).join('')}
         </select>
+        ${renderToneAdvice(toneAdvice, selectedTone)}
         <input type="hidden" name="webSearchEnabled" value="false">
         <label>
           <input type="checkbox" name="webSearchEnabled" value="true"${refinementLastAttempt?.webSearchEnabled===false?'':' checked'}>
@@ -1073,6 +1095,7 @@ export function renderApplicationReview({
     applicationRoleVersion:roleState?.version||'',
     letterLengthMode,qualityMaximumWords,rejectedRefinementProposal,allowOverLength,
     advertiserRelationship:relationshipChoice.relationship,
+    toneAdvice:adviseLetterTone({jobTitle:formData.jobTitle,advertText:formData.jobDescriptionText,organisationName:formData.organisationName,advertiserRelationship:relationshipChoice.relationship,emailAdvert:/^https:\/\/recruiter-email\.invalid\//.test(String(formData.jobAdvertLink||''))}),
     relationshipSource:relationshipChoice.source,
     relationshipSuggestion,
     allowWithoutOrganisationResearch:usesCandidateValues({...formData,advertiserRelationship:relationshipChoice.relationship})
