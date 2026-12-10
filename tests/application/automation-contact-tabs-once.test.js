@@ -80,3 +80,17 @@ test('when the browser blocks every LinkedIn tab the run stops and says so, and 
   assert.equal(company.clicks, 2, 'Continue opened the tabs');
   assert.equal(run.contactTabsBlocked, false);
 });
+
+test('a minimised panel opens again when the run stops and needs you, but not for your own Pause', async () => {
+  const {stopRun, pauseRun} = await import('../../src/domain/workflow/automation-run.js');
+  const storage = memoryStorage();
+  const {doc} = page(storage);
+  const automation = createAutomation(doc, {now: () => 2000, wait: async () => {}, sound: {play() {}}});
+  automation.write({...startRun({maxUsd: 0.1, now: 1000}), step: 'keywords', reviewId: 'r1'});
+  storage.setItem('jobapp.automation.panel', JSON.stringify({minimised: true}));
+  automation.write(pauseRun(automation.read(), {now: 2000}));
+  assert.equal(JSON.parse(storage.getItem('jobapp.automation.panel')).minimised, true, 'your Pause keeps it minimised');
+  automation.write({...automation.read(), status: 'running', pausedByYou: false});
+  automation.write(stopRun(automation.read(), 'The Keywords check did not finish.', {now: 2000}));
+  assert.equal(JSON.parse(storage.getItem('jobapp.automation.panel')).minimised, false, 'a stop that needs you opens it');
+});
