@@ -794,7 +794,7 @@ export function renderToneAdvice(advice, selectedTone = 'professional', toneAi =
           ${advice.note ? `<p>${escapeHtml(advice.note)}</p>` : ''}
           ${renderToneTiebreak(advice, toneAi)}
           ${renderToneCoinToss(advice, toneAi)}
-          <details><summary>Why this tone</summary><ul>${reasons}</ul><p>Worked out from the advert by fixed rules (${escapeHtml(advice.version)}); no provider call and no cost. Your choice is recorded when you polish, to tune the rules later.${/\+t/.test(advice.version) ? ' Includes tone adjustments you approved on <a href="/insights/tone/tuning">Tone tuning</a>.' : ''}${/\+s/.test(advice.version) ? ' Includes the tones you chose for similar earlier adverts (worked out on this PC).' : ''}</p></details>
+          <details><summary>Why this tone</summary><ul>${reasons}</ul><p>Worked out from the advert by fixed rules (${escapeHtml(advice.version)}); no provider call and no cost. Your choice is recorded when you polish, to tune the rules later. Automate uses this suggestion (or your coin toss) when it polishes, unless you picked a tone on this application yourself.${/\+t/.test(advice.version) ? ' Includes tone adjustments you approved on <a href="/insights/tone/tuning">Tone tuning</a>.' : ''}${/\+s/.test(advice.version) ? ' Includes the tones you chose for similar earlier adverts (worked out on this PC).' : ''}</p></details>
         </div>`;
 }
 

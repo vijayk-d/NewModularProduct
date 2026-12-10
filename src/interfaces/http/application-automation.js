@@ -32,6 +32,23 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
   const write = run => { const before = read(); if (run) run = {...run, updatedAt: now()}; try { if (run) store.setItem(RUN_KEY, JSON.stringify(run)); else store.removeItem(RUN_KEY); } catch {} try { cues.play(completionCue(before, run)); } catch {} render(); return run; };
   const $ = s => doc.querySelector(s);
   const note = (kind, text) => { const r = read(); if (r) write(logEvent(r, {kind, text}, now())); };
+  // Letter tone: a tone you picked on this application stays. Otherwise automation uses the coin-toss draw (if you tossed
+  // for this application) or the tone advisor's suggestion, and marks the polish so tuning does not count it as your choice.
+  const TONE_NAMES = {'problem-solver': 'Problem solver', professional: 'Professional and evidence-led', confident: 'Confident and direct', warm: 'Warm and conversational',
+    concise: 'Concise and understated', executive: 'Executive and strategic', consultative: 'Consultative and problem-solving', collaborative: 'Collaborative leadership', technical: 'Technical and delivery-focused'};
+  function chooseLetterTone(form) {
+    const select = form.querySelector('select[name="letterTone"]'), advice = doc.querySelector('[data-tone-advice]');
+    if (!select) return;
+    form.querySelector('input[name="toneSetBy"]')?.remove();
+    const name = v => TONE_NAMES[v] || v;
+    if (select.dataset.selectionExplicit === 'true') { note('info', 'Letter tone kept as you chose: ' + name(select.value)); return; }
+    const drawn = doc.querySelector('[data-tone-toss-result]')?.dataset.toneTossDrawn || '';
+    const target = drawn || advice?.dataset.toneAdvicePrimary || '';
+    if (!target || ![...select.options].some(o => o.value === target)) { note('info', 'No tone suggestion on this page; Letter tone left as ' + name(select.value)); return; }
+    if (select.value !== target) { select.value = target; changed(select); }
+    const marker = doc.createElement('input'); marker.type = 'hidden'; marker.name = 'toneSetBy'; marker.value = 'automation'; form.append(marker);
+    note('info', 'Letter tone set to ' + name(target) + (drawn ? ' (your coin toss)' : ' (suggested, ' + (advice?.dataset.toneAdviceConfidence || '') + ' confidence)'));
+  }
   const live = () => { const r = read(); return Boolean(r && isLive(r, now()) && isWorking(r)); };
   const reviewId = () => $('input[name="reviewId"]')?.value || '';
   const form = () => doc.getElementById('application-form');
@@ -384,6 +401,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       if (role) return ask(ROLE_REASON, role);
       const f = $('form[action="/cover-letter-refinement"]');
       if (!f) return stop('Polish cover letter is not available on this page.');
+      chooseLetterTone(f);
       const r = await fetchImpl('/cover-letter-refinement/estimate', {method: 'POST', headers: {'content-type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams(new FormData(f)).toString()});
       const est = await r.json();
       if (r.status === 409 && /APPLICATION_ROLE_CONFIRMATION_REQUIRED|Confirm the application role/i.test((est.code || '') + ' ' + (est.error || ''))) return ask(ROLE_REASON, roleNeeded() || $('details.application-role-title-review'));

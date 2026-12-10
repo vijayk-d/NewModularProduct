@@ -48,6 +48,11 @@ test('a proposal needs enough applications with the same suggestion, mostly over
   assert.deepEqual(covered.proposals, [], 'no proposal while an adjustment already covers it');
 });
 
+test('tones automation chose are not your choices, so they never teach the advisor', () => {
+  const decisions = [decision(1, 'a', 'professional', 'warm'), {...decision(2, 'a', 'professional', 'professional'), action: 'polish-auto'}, {...decision(3, 'b', 'professional', 'professional'), action: 'polish-auto'}];
+  assert.deepEqual(latestChoices(decisions).map(c => [c.reviewId, c.chosen]), [['a', 'warm']]);
+});
+
 test('a tuned decision counts against the untuned suggestion, and an adjustment you keep undoing is flagged', () => {
   const adj = {id: 3, contextTone: 'professional', stratum: 'all', toTone: 'concise', points: 1.5};
   const decisions = Array.from({length: 5}, (_, i) => decision(i + 1, 'r' + i, 'concise', 'professional', [{tone: 'concise', points: 1.5, quotes: [], adjustment: 3}]));

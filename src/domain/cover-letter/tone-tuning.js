@@ -20,7 +20,8 @@ export function untunedSuggestion(decision, adjustmentsById = new Map()) {
 export function latestChoices(decisions = [], rows = [], adjustments = []) {
   const byId = new Map(adjustments.map(a => [String(a.id), a])), stratum = new Map(rows.map(r => [r.reviewId, r.stratum]));
   const last = new Map();
-  for (const d of decisions) { const prev = last.get(d.reviewId); if (!prev || d.id > prev.id) last.set(d.reviewId, d); }
+  // Tones automation chose are not your choices, so they do not teach the advisor.
+  for (const d of decisions.filter(x => x.action !== 'polish-auto')) { const prev = last.get(d.reviewId); if (!prev || d.id > prev.id) last.set(d.reviewId, d); }
   return [...last.values()].map(d => ({reviewId: d.reviewId, suggested: untunedSuggestion(d, byId), chosen: d.chosenTone, stratum: stratum.get(d.reviewId) || 'unknown',
     adjustment: (d.signals || []).find(s => s?.adjustment)?.adjustment || null, decidedAt: d.decidedAt}));
 }

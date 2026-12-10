@@ -385,3 +385,38 @@ test('the panel minimises to one line, fades when see-through, moves by dragging
   const docked = await panel.boundingBox(), size = page.viewportSize();
   expect(Math.abs(docked.x + docked.width - (size.width - 16))).toBeLessThan(4);
 });
+
+// The fixture advert is short, so the advisor suggests the default; the page is rewritten to suggest Warm.
+const suggestWarm = page => page.route('**/applications/r1', async route => {
+  const res = await route.fetch(), body = (await res.text()).replace('data-tone-advice-primary="professional"', 'data-tone-advice-primary="warm"');
+  await route.fulfill({response: res, body});
+});
+const polishPosts = page => { const posts = []; page.route('**/cover-letter-refinement', route => { if (route.request().method() !== 'POST') return route.continue(); posts.push(new URLSearchParams(route.request().postData() || '')); return route.fulfill({contentType: 'text/html', body: '<!doctype html><title>Polished</title><p>Polished (test)</p>'}); }); return posts; };
+
+test('Polish sets the suggested Letter tone and marks it as chosen by automation', async ({page, app}) => {
+  test.setTimeout(60000);
+  page.on('dialog', d => { throw new Error('No browser dialog expected: ' + d.message()); });
+  await suggestWarm(page);
+  const posts = polishPosts(page);
+  await seed(page, run('polish', {maxUsd: 5, done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios']}));
+  await page.goto(app.url + '/applications/r1');
+  await expect(page.locator('body')).toContainText('Polished (test)', {timeout: 40000});
+  expect(posts).toHaveLength(1);
+  expect(posts[0].get('letterTone')).toBe('warm');
+  expect(posts[0].get('toneSetBy')).toBe('automation');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('jobapp.automation.run')));
+  expect(saved.log.map(e => e.text).join('\n')).toContain('Letter tone set to Warm and conversational (suggested,');
+});
+
+test('Polish keeps a Letter tone you chose on this application', async ({page, app}) => {
+  test.setTimeout(60000);
+  page.on('dialog', d => { throw new Error('No browser dialog expected: ' + d.message()); });
+  await suggestWarm(page);
+  const posts = polishPosts(page);
+  await page.addInitScript(() => localStorage.setItem('workspace-choice-v2:r1:tone', JSON.stringify({base: 'professional', value: 'executive'})));
+  await seed(page, run('polish', {maxUsd: 5, done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios']}));
+  await page.goto(app.url + '/applications/r1');
+  await expect(page.locator('body')).toContainText('Polished (test)', {timeout: 40000});
+  expect(posts[0].get('letterTone')).toBe('executive');
+  expect(posts[0].get('toneSetBy')).toBeNull();
+});

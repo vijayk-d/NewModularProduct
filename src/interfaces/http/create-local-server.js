@@ -1491,8 +1491,8 @@ export function createLocalServer({
       allowOverLength=formBody.values.get('allowOverLength')==='true';
       letterTone = normalizeLetterTone(formBody.values.get('letterTone') || letterTone);
       review.letterTone = letterTone;
-      // Tone advisor phase 1: record what it suggested and what you chose. Advisory only; a failure never blocks polishing.
-      try{toneDecisionStore?.record(toneDecision({reviewId,chosenTone:letterTone,advice:adviseLetterTone({jobTitle:review.formData.jobTitle,advertText:review.formData.jobDescriptionText,organisationName:review.formData.organisationName,
+      // Tone advisor: record what it suggested and the tone used (marked when automation chose it). A failure never blocks polishing.
+      try{toneDecisionStore?.record(toneDecision({reviewId,chosenTone:letterTone,action:formBody.values.get('toneSetBy')==='automation'?'polish-auto':'polish',advice:adviseLetterTone({jobTitle:review.formData.jobTitle,advertText:review.formData.jobDescriptionText,organisationName:review.formData.organisationName,
         advertiserRelationship:effectiveRelationship(review.formData,relationshipSuggestionFor(review)).relationship,emailAdvert:/^https:\/\/recruiter-email\.invalid\//.test(String(review.formData.jobAdvertLink||'')),tuning:activeToneTuning(),similar:toneSimilarFor(review,reviewId)})}));}catch{writeDiagnostic('tone_decision_not_recorded',{reviewId});}
       polishingModel = normalizePolishingModel(formBody.values.get('polishingModel') || polishingModel);
       review.polishingModel = polishingModel;
