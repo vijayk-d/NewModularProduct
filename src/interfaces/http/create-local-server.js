@@ -79,7 +79,9 @@ import { createApplicationQuestionsService } from "../../application/application
 import { createInsightsHandler } from "./insights-http.js";
 import { createLetterGateHandler } from "./letter-gate-http.js";
 import { currentOutcome, outcomeLabel } from "../../domain/insights/application-outcome.js";
-import { suggestAdvertiserRelationship, advertiserKey } from "../../domain/cover-letter/advertiser-relationship-evidence.js";
+import { suggestAdvertiserRelationship, advertiserKey, effectiveRelationship } from "../../domain/cover-letter/advertiser-relationship-evidence.js";
+import { adviseLetterTone } from "../../domain/cover-letter/tone-advisor.js";
+import { toneDecision } from "../../infrastructure/tone-advisor/sqlite-tone-decision-store.js";
 import { renderApplicationReview, renderRefinementPanel, renderOrganisationResearch, renderField, renderAdvertLink, getSelectableCompanyValues, renderResearchSource, renderOptionalDetail , renderApplicationForm, escapeHtml} from './rendering.js';
 import { readFormBody } from './form-body.js';
 import { sendText, sendHtml, sendJson } from './responses.js';
@@ -292,6 +294,7 @@ export function createLocalServer({
   coverLetterRefinementMaxWords = 500,
   achievementEvidenceService = null,
   jobScoutStore = null,
+  toneDecisionStore = null,
   jobScoutSources = [],
   jobScoutReviewer = null,
   jobScoutCvs = null,
@@ -1434,6 +1437,9 @@ export function createLocalServer({
       allowOverLength=formBody.values.get('allowOverLength')==='true';
       letterTone = normalizeLetterTone(formBody.values.get('letterTone') || letterTone);
       review.letterTone = letterTone;
+      // Tone advisor phase 1: record what it suggested and what you chose. Advisory only; a failure never blocks polishing.
+      try{toneDecisionStore?.record(toneDecision({reviewId,chosenTone:letterTone,advice:adviseLetterTone({jobTitle:review.formData.jobTitle,advertText:review.formData.jobDescriptionText,organisationName:review.formData.organisationName,
+        advertiserRelationship:effectiveRelationship(review.formData,relationshipSuggestionFor(review)).relationship,emailAdvert:/^https:\/\/recruiter-email\.invalid\//.test(String(review.formData.jobAdvertLink||''))})}));}catch{writeDiagnostic('tone_decision_not_recorded',{reviewId});}
       polishingModel = normalizePolishingModel(formBody.values.get('polishingModel') || polishingModel);
       review.polishingModel = polishingModel;
       const cvEvidence = cvEvidenceLoader ? await cvEvidenceLoader(review) : {};

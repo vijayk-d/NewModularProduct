@@ -129,3 +129,17 @@ test('Outreach rail items show their contact counts in brackets and follow the p
   await expect(organisation).toHaveAttribute('aria-label', `Organisation contacts (${before + 1})`);
   await expect(organisation).toContainText(`Organisation contacts (${before + 1})`);
 });
+test('the tone advisor suggests a tone with its reasons, follows your tone choice, and never changes it',async({page,workspaceApp})=>{
+ await page.setViewportSize({width:1440,height:900});const id=await workspaceApp.create();await page.goto(workspaceApp.url+'/applications/'+id);
+ const advice=page.locator('[data-tone-advice]');
+ await expect(advice).toContainText('Suggested tone:');
+ const tone=page.locator('select[name="letterTone"]');
+ const before=await tone.inputValue();
+ const suggested=await advice.getAttribute('data-tone-advice-primary');
+ expect(before).toBe('professional');
+ await page.locator('[data-choice-kind="tone"]').getByText('Warm and conversational').click();
+ await expect(tone).toHaveValue('warm');
+ await expect(advice.locator('[data-tone-advice-choice]')).toHaveText(suggested==='warm'?'Your Letter tone matches the suggestion.':'Your Letter tone is Warm and conversational. The suggestion is advice only: it does not change your choice.');
+ await advice.getByText('Why this tone').click();
+ await expect(advice).toContainText('no provider call and no cost');
+});

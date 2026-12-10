@@ -806,6 +806,20 @@ export function domainForSearchTabs(doc = document, publish = publishEmailDomain
   const reviewId = doc.querySelector('.find-email-domain-button')?.dataset.reviewId || doc.querySelector('.refresh-imported-contacts-button')?.dataset.reviewId || '';
   return {published: true, saving: reviewId ? Promise.resolve().then(() => save(reviewId, value)).catch(() => null) : null};
 }
+// Tone advisor: keeps "Your Letter tone is …" in step when you pick another tone. Reads only; never changes the tone.
+export function attachToneAdviceChoice(doc = document) {
+  const box = doc.querySelector('[data-tone-advice]'), select = doc.querySelector('select[name="letterTone"]'), line = box?.querySelector('[data-tone-advice-choice]');
+  if (!box || !select || !line || select.dataset.toneAdviceAttached) return false; select.dataset.toneAdviceAttached = 'true';
+  const update = () => {
+    const v = select.value, label = select.selectedOptions?.[0]?.textContent || v;
+    line.textContent = v === box.dataset.toneAdvicePrimary || v === box.dataset.toneAdviceSecondary ? 'Your Letter tone matches the suggestion.'
+      : 'Your Letter tone is ' + label + '. The suggestion is advice only: it does not change your choice.';
+  };
+  select.addEventListener('change', update);
+  // A tone remembered by the tone cards is restored on load without a change event.
+  update(); setTimeout(update, 0);
+  return true;
+}
 function attachSearchTabButtons() {
   for (const button of document.querySelectorAll('[data-open-search-tabs]')) {
     if (button.dataset.tabsAttached) continue; button.dataset.tabsAttached = 'true';
@@ -891,6 +905,6 @@ function publishSavedDomainOnLoad() {
   if (input && input.dataset.manual === 'true' && input.value.trim()) publishEmailDomain(input.value);
 }
 if (typeof document !== 'undefined') {
-  const start = () => { attachSearchTabButtons(); attachAutoImportChoice(); attachCloseTabsOnDrafting(document, openedSearchTabs); publishSavedDomainOnLoad(); attachContactRefreshOnReturn(); attachBridgeImportNotices(); attachAutoApplyProposal(); setTimeout(() => startAutomaticDomainLookup(), 0); };
+  const start = () => { attachSearchTabButtons(); attachToneAdviceChoice(); attachAutoImportChoice(); attachCloseTabsOnDrafting(document, openedSearchTabs); publishSavedDomainOnLoad(); attachContactRefreshOnReturn(); attachBridgeImportNotices(); attachAutoApplyProposal(); setTimeout(() => startAutomaticDomainLookup(), 0); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
 }
