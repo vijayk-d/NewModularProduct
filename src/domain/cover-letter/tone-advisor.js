@@ -3,6 +3,8 @@
 // "Professional and evidence-led" is the default and wins whenever the
 // signals are weak or close. Design: the research report "Cover letter tone selection" (2026-12-10), phase 1 of 5.
 
+import {stratumOf} from './tone-outcomes.js';
+
 export const TONE_ADVISOR_VERSION = 'tone-advisor-v1';
 export const TONE_IDS = Object.freeze(['problem-solver', 'professional', 'confident', 'warm', 'concise', 'executive', 'consultative', 'collaborative', 'technical']);
 
@@ -33,7 +35,10 @@ const round = n => Math.round(n * 100) / 100;
 
 // Advice for one application: {version, primary, secondary, confidence, scores, reasons, note}.
 // reasons: [{tone, text, quotes}] for the signals behind the top tones; quotes are words found in the advert or title.
-export function adviseLetterTone({jobTitle = '', advertText = '', organisationName = '', advertiserRelationship = '', emailAdvert = false} = {}) {
+// tuning (phase 4): adjustments you approved on the Tone tuning page, each {id, contextTone, stratum, toTone, points}. One
+// applies when the untuned suggestion is its contextTone for an advert of its kind (agency, employer or all); it adds its
+// points to the tone you usually chose instead. Never used on a short advert, where the default stands.
+export function adviseLetterTone({jobTitle = '', advertText = '', organisationName = '', advertiserRelationship = '', emailAdvert = false, tuning = []} = {}) {
   const title = String(jobTitle || ''), text = String(advertText || ''), all = title + '\n' + text + '\n' + String(organisationName || '');
   const words = text.split(/\s+/).filter(Boolean).length;
   const scores = Object.fromEntries(TONE_IDS.map(t => [t, 0]));
@@ -66,7 +71,16 @@ export function adviseLetterTone({jobTitle = '', advertText = '', organisationNa
   if (FORMAL.test(text)) add('professional', 0.5, 'Formal advert wording', [quote(text, FORMAL)]);
 
   for (const t of TONE_IDS) scores[t] = round(scores[t]);
-  const ranked = [...TONE_IDS].sort((a, b) => scores[b] - scores[a] || (a === 'professional' ? -1 : b === 'professional' ? 1 : 0));
+  const rankTones = () => [...TONE_IDS].sort((a, b) => scores[b] - scores[a] || (a === 'professional' ? -1 : b === 'professional' ? 1 : 0));
+  const untuned = rankTones()[0], stratum = stratumOf(advertiserRelationship), applied = [];
+  if (words >= 80) for (const t of Array.isArray(tuning) ? tuning : []) {
+    if (t?.contextTone !== untuned || !TONE_IDS.includes(t.toTone) || !(t.stratum === 'all' || t.stratum === stratum) || applied.some(a => a.toTone === t.toTone)) continue;
+    const points = Math.min(3, Math.max(0, Number(t.points) || 0));
+    scores[t.toTone] = round(scores[t.toTone] + points);
+    reasons.push({tone: t.toTone, points: round(points), text: 'Your past choices: you usually picked this over ' + untuned.replace('-', ' ') + ' for adverts like this (tuning ' + t.id + ')', quotes: [], adjustment: t.id});
+    applied.push(t);
+  }
+  const ranked = rankTones();
   let primary = ranked[0], second = ranked[1];
   const gap = scores[primary] - scores[second];
   let confidence = gap >= 1 ? 'high' : gap >= 0.4 ? 'medium' : 'low', note = '';
@@ -78,6 +92,6 @@ export function adviseLetterTone({jobTitle = '', advertText = '', organisationNa
   }
   const secondary = confidence === 'high' || second === primary || scores[second] <= 0 ? null : second;
   const keep = new Set([primary, secondary].filter(Boolean));
-  return {version: TONE_ADVISOR_VERSION, primary, secondary, confidence, scores, advertWords: words, note,
+  return {version: TONE_ADVISOR_VERSION + (applied.length ? '+t' + applied.map(a => a.id).join('.') : ''), untunedPrimary: untuned, primary, secondary, confidence, scores, advertWords: words, note,
     reasons: reasons.filter(r => keep.has(r.tone)).sort((a, b) => b.points - a.points)};
 }

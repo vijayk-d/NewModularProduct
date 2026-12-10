@@ -302,6 +302,8 @@ export function createLocalServer({
   jobScoutStore = null,
   toneDecisionStore = null,
   toneTiebreakReader = null,
+  toneCoinTossEnabled = () => featureEnabled("tone-coin-toss"),
+  toneRandom = Math.random,
   jobScoutSources = [],
   jobScoutReviewer = null,
   jobScoutCvs = null,
@@ -415,11 +417,15 @@ export function createLocalServer({
     return {imported, name: String(imported?.advertiser?.name || form.organisationName || '').trim()};
   }
   // Tone advisor phase 2: whether the AI tie-break button can show, its upper cost estimate, and any saved answer.
-  function toneAiState(review) {
+  // Tone advisor phase 4: the adjustments you approved on the Tone tuning page (none until you approve one).
+  function activeToneTuning() { try { return (toneDecisionStore?.tuning?.() || []).filter(t => !t.retiredAt); } catch { return []; } }
+  function toneAiState(review, reviewId = '') {
     try {
-      const f = review?.formData || {}, advice = adviceForReview(review, relationshipSuggestionFor(review));
+      const tuning = activeToneTuning(), f = review?.formData || {}, advice = adviceForReview(review, relationshipSuggestionFor(review), tuning);
+      let coinToss = null;
+      try { coinToss = {enabled: Boolean(toneCoinTossEnabled()) && Boolean(toneDecisionStore), saved: reviewId ? toneDecisionStore?.coinToss?.(reviewId) || null : null}; } catch { coinToss = null; }
       return {available: Boolean(toneTiebreakReader?.available), estimateUsd: estimateToneTiebreakUsd({jobTitle: f.jobTitle, advertText: f.jobDescriptionText, candidates: toneCandidates(advice)}),
-        saved: savedTiebreak(review, toneDecisionStore, relationshipSuggestionFor(review))};
+        saved: savedTiebreak(review, toneDecisionStore, relationshipSuggestionFor(review), tuning), tuning, coinToss};
     } catch { return null; }
   }
   function relationshipSuggestionFor(review) {
@@ -466,7 +472,7 @@ export function createLocalServer({
       refinementProposal: stored.refinementProposal,
       selectedCvRoleCode: stored.selectedCvRoleCode,
       cvSelectionMessage: stored.cvSelectionMessage,
-      toneAi: toneAiState(stored),
+      toneAi: toneAiState(stored, options.reviewId),
       relationshipSuggestion: relationshipSuggestionFor(stored)
     } : {};
 
@@ -543,7 +549,7 @@ export function createLocalServer({
   // Read-only Gmail picker for "Add an advert from any job site": a test passes {mailbox,listThreads,readThread}; null switches it off.
   const advertReader=gmailAdvertReader!==undefined?gmailAdvertReader:(gmailReplyReadingEnabled()?{mailbox:String(process.env.GMAIL_FROM_ADDRESS||'').trim(),listThreads:args=>readRecentEmailThreads(args),readThread:args=>readEmailThread(args)}:null);
   const gmailAdvertPicker=advertReader?createGmailAdvertPicker(advertReader):null;
-  const handleToneAdvice=createToneAdviceHandler({getReview:id=>reviewStore.get(id),relationshipSuggestionFor,store:toneDecisionStore,reader:toneTiebreakReader,sendJson,log:event=>writeDiagnostic(event,{})});
+  const handleToneAdvice=createToneAdviceHandler({getReview:id=>reviewStore.get(id),relationshipSuggestionFor,store:toneDecisionStore,reader:toneTiebreakReader,sendJson,log:event=>writeDiagnostic(event,{}),tuning:activeToneTuning,coinTossEnabled:()=>Boolean(toneCoinTossEnabled()),random:toneRandom});
   const handleJobs=createJobImportHandler({service:jobImportService,getReview:id=>reviewStore.get(id),contactStore:recruiterContactStore,sendJson,sendText,reviews:reviewStore,outreach:outreachRepository,portalExports,gmailPicker:gmailAdvertPicker});
   const handleSavedDelete=createSavedApplicationDeleteHandler({store:reviewStore,contactStore:recruiterContactStore,outreachRepository,sendJson,sendText});
   const handleOrganisationContacts=createOrganisationContactHandler({contactStore:recruiterContactStore,outreachRepository,getReview:id=>reviewStore.get(id),sendJson});
@@ -1460,7 +1466,7 @@ export function createLocalServer({
       review.letterTone = letterTone;
       // Tone advisor phase 1: record what it suggested and what you chose. Advisory only; a failure never blocks polishing.
       try{toneDecisionStore?.record(toneDecision({reviewId,chosenTone:letterTone,advice:adviseLetterTone({jobTitle:review.formData.jobTitle,advertText:review.formData.jobDescriptionText,organisationName:review.formData.organisationName,
-        advertiserRelationship:effectiveRelationship(review.formData,relationshipSuggestionFor(review)).relationship,emailAdvert:/^https:\/\/recruiter-email\.invalid\//.test(String(review.formData.jobAdvertLink||''))})}));}catch{writeDiagnostic('tone_decision_not_recorded',{reviewId});}
+        advertiserRelationship:effectiveRelationship(review.formData,relationshipSuggestionFor(review)).relationship,emailAdvert:/^https:\/\/recruiter-email\.invalid\//.test(String(review.formData.jobAdvertLink||'')),tuning:activeToneTuning()})}));}catch{writeDiagnostic('tone_decision_not_recorded',{reviewId});}
       polishingModel = normalizePolishingModel(formBody.values.get('polishingModel') || polishingModel);
       review.polishingModel = polishingModel;
       const cvEvidence = cvEvidenceLoader ? await cvEvidenceLoader(review) : {};

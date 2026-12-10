@@ -47,14 +47,16 @@ export function maturity(row, now = Date.now()) {
 
 // Joins the insights rows (letter tone, relationship, applied date, latest outcome) with your confirmations.
 // A confirmation counts only while the outcome it was based on is still the current one.
-export function toneOutcomeItems(rows = [], confirmations = [], {now = Date.now()} = {}) {
-  const confirmed = new Map(confirmations.map(c => [c.reviewId, c]));
+// tosses (phase 4): coin tosses; an application counts as coin-tossed only if you used the drawn tone.
+export function toneOutcomeItems(rows = [], confirmations = [], {now = Date.now(), tosses = []} = {}) {
+  const confirmed = new Map(confirmations.map(c => [c.reviewId, c])), tossed = new Map(tosses.map(t => [t.reviewId, t]));
   return rows.map(r => {
     const m = maturity(r, now), c = confirmed.get(r.reviewId), basis = r.outcome || '';
     const status = m.state !== 'mature' ? m.state : !c ? 'to-confirm' : c.basedOn !== basis ? 'changed' : 'confirmed';
     return {reviewId: r.reviewId, organisation: r.organisation || '', jobTitle: r.jobTitle || '', appliedOn: String(r.appliedAt || '').slice(0, 10), tone: r.letterTone || 'professional',
       family: toneFamily(r.letterTone), stratum: stratumOf(r.advertiserRelationship), outcome: basis, ...m, status,
-      proposed: proposeCategory(basis), category: status === 'confirmed' ? c.category : null, previousCategory: c?.category || null};
+      proposed: proposeCategory(basis), category: status === 'confirmed' ? c.category : null, previousCategory: c?.category || null,
+      coinToss: tossed.get(r.reviewId)?.drawn === (r.letterTone || 'professional')};
   }).filter(i => i.state !== 'not-applied');
 }
 
@@ -84,8 +86,8 @@ export function toneOutcomeReport(items = []) {
     const sd = Math.sqrt(variance);
     return {n, humanReplies: human, humanReplyRate: n ? round(human / n) : null, averageScore: n ? round(sum / n) : null, estimate: round(mean), low: round(Math.max(0, mean - 1.645 * sd)), high: round(Math.min(1, mean + 1.645 * sd)), variance};
   };
-  const strata = [{id: 'all', label: 'All applications'}, ...STRATA].map(s => {
-    const inStratum = scored.filter(i => s.id === 'all' || i.stratum === s.id);
+  const strata = [{id: 'all', label: 'All applications'}, ...STRATA, {id: 'coin-toss', label: 'Coin-toss applications only (the fairest comparison)'}].map(s => {
+    const inStratum = scored.filter(i => s.id === 'all' || (s.id === 'coin-toss' ? i.coinToss : i.stratum === s.id));
     const families = TONE_FAMILIES.map(f => ({id: f.id, label: f.label, ...cell(inStratum.filter(i => i.family === f.id))}));
     const ranked = families.filter(f => f.n > 0).sort((x, y) => y.estimate - x.estimate);
     let comparison = null;

@@ -66,5 +66,5 @@ test('it refuses unknown categories, unready or unknown applications and cross-s
 test('the page is in the Insights menu and the new table is in the storage contract', () => {
   assert.ok(NAV_GROUPS.find(g => g.label === 'Insights').items.some(i => i.href === '/insights/tone'));
   const contract = JSON.parse(readFileSync(new URL('../../tools/deploy/storage-contract.json', import.meta.url), 'utf8'));
-  assert.deepEqual(contract.additiveStores.find(s => s.file === 'tone-decisions-v1.db').tables, ['tone_decisions', 'tone_ai_tiebreaks', 'tone_reply_categories']);
+  assert.deepEqual(contract.additiveStores.find(s => s.file === 'tone-decisions-v1.db').tables, ['tone_decisions', 'tone_ai_tiebreaks', 'tone_reply_categories', 'tone_tuning', 'tone_coin_tosses']);
 });
