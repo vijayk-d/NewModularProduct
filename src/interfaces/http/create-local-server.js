@@ -83,6 +83,7 @@ import { suggestAdvertiserRelationship, advertiserKey, effectiveRelationship } f
 import { adviseLetterTone } from "../../domain/cover-letter/tone-advisor.js";
 import { toneDecision } from "../../infrastructure/tone-advisor/sqlite-tone-decision-store.js";
 import { createToneAdviceHandler, savedTiebreak, adviceForReview } from "./tone-advice-http.js";
+import { createToneOutcomesHandler } from "./tone-outcomes-http.js";
 import { estimateToneTiebreakUsd } from "../../infrastructure/refinement/perplexity-tone-tiebreak-adapter.js";
 import { toneCandidates } from "../../domain/cover-letter/tone-tiebreak.js";
 import { toneStyleCheck } from "../../domain/cover-letter/tone-style-check.js";
@@ -573,6 +574,8 @@ export function createLocalServer({
   const priorityKeywordRequest=async(reviewId,draft,allowPaid)=>{const list=await keywordService.priorityKeywords(reviewId,draft,{allowPaid});return list.length?{priorityKeywords:list}:{};};
   const handleLetterGate=createLetterGateHandler({reviewStore,sendJson,sendText});
   const handleInsights=createInsightsHandler({snapshot:insightsSnapshot,learning:evidenceLearning,sendJson,sendHtml});
+  // Tone advisor phase 3: reply categories you confirm and read-only results per tone family (/insights/tone).
+  const handleToneOutcomes=createToneOutcomesHandler({snapshot:insightsSnapshot,store:toneDecisionStore,sendJson,sendHtml});
   // Email opens from your tracker's alert emails (read-only, free); counts saved in their own file.
   const emailOpenService=createEmailOpenService({store:emailOpenSignalsStore||createMemoryEmailOpenSignalsStore(),sentEmails:()=>outreachRepository?.listSentEmails?.()||[],queueItems:()=>outreachRepository?.list?.()||[],mailbox:String(process.env.GMAIL_FROM_ADDRESS||'').trim(),
     readAlerts:gmailTrackingReader!==undefined?gmailTrackingReader:(gmailReplyReadingEnabled()?args=>readTrackingAlerts(args):null)});
@@ -653,6 +656,7 @@ export function createLocalServer({
     if (await handleQuestions(request,response,url)) return;
     if (await handleReply(request,response,url)) return;
     if (await handleKeywords(request,response,url)) return;
+    if (await handleToneOutcomes(request,response,url)) return;
     if (await handleInsights(request,response,url)) return;
     if (await handleLetterGate(request,response,url)) return;
     if (await handleCvTailoring(request,response,url)) return;
