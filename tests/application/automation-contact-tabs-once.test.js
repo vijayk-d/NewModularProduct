@@ -11,7 +11,7 @@ class El {
 }
 function page(storage) {
   const company = Object.assign(new El('button'), {textContent: 'Company People tab', clicks: 0}), global = Object.assign(new El('button'), {textContent: 'LinkedIn people search', clicks: 0});
-  for (const b of [company, global]) { b.dataset.openSearchTabs = '[]'; b.click = () => { b.clicks++; b.dataset.openSearchTabsNext = '0'; }; }
+  for (const b of [company, global]) { b.dataset.openSearchTabs = '[]'; b.click = () => { b.clicks++; b.dataset.openSearchTabsNext = '0'; b.dataset.openSearchTabsBlocked = String(b.blockNext === true); b.blockNext = false; }; }
   const box = Object.assign(new El('input'), {checked: true});
   const doc = {
     body: new El('body'), createElement: t => new El(t), createTextNode: t => t,
@@ -57,4 +57,26 @@ test('without a company People tab the contacts step skips instead of opening th
   const run = JSON.parse(storage.getItem(RUN_KEY));
   assert.ok(run.done.includes('contacts'));
   assert.match(run.warnings.join(' '), /No company People tab/);
+});
+
+test('when the browser blocks every LinkedIn tab the run stops and says so, and Continue automation opens them', async () => {
+  const storage = memoryStorage();
+  storage.setItem(RUN_KEY, JSON.stringify({...startRun({maxUsd: 0.1, now: 1000}), step: 'contacts', reviewId: 'r1'}));
+  const {doc, company} = page(storage);
+  company.dataset.openSearchTabs = JSON.stringify(['u1', 'u2', 'u3', 'u4']);
+  company.blockNext = true;
+  let t = 1000;
+  const automation = createAutomation(doc, {now: () => (t += 10), fetchImpl: async () => ({ok: true, json: async () => ({ok: true, linked: [], unlinked: []})}),
+    wait: async () => { const r = JSON.parse(storage.getItem(RUN_KEY)); storage.setItem(RUN_KEY, JSON.stringify({...r, status: 'stopped'})); }});
+  assert.equal(await automation.steps.contacts(automation.read()), 'stopped');
+  let run = JSON.parse(storage.getItem(RUN_KEY));
+  assert.equal(company.clicks, 1);
+  assert.equal(run.contactTabsBlocked, true);
+  assert.match(run.message, /^The browser blocked the LinkedIn tabs/);
+  // Continue automation (acknowledged) opens them again, this time allowed, then waits for contacts.
+  storage.setItem(RUN_KEY, JSON.stringify({...run, status: 'running', acknowledged: 'contacts'}));
+  await automation.steps.contacts(automation.read());
+  run = JSON.parse(storage.getItem(RUN_KEY));
+  assert.equal(company.clicks, 2, 'Continue opened the tabs');
+  assert.equal(run.contactTabsBlocked, false);
 });
