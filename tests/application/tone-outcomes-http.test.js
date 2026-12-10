@@ -63,6 +63,16 @@ test('it refuses unknown categories, unready or unknown applications and cross-s
   assert.deepEqual(store.categories(), []);
 });
 
+test('outside development the browser posts the form with Origin null: accepted only when it marks the request same-origin', async t => {
+  const {base, store} = await start(t);
+  assert.equal((await post(base, {reviewId: 'old1', category: 'silence'}, {origin: 'null'})).status, 403, 'null origin without the browser marker');
+  assert.equal((await post(base, {reviewId: 'old1', category: 'silence'}, {origin: 'null', 'sec-fetch-site': 'cross-site'})).status, 403);
+  assert.equal((await post(base, {reviewId: 'old1', category: 'silence'}, {origin: base, 'sec-fetch-site': 'same-site'})).status, 403);
+  assert.deepEqual(store.categories(), []);
+  assert.equal((await post(base, {reviewId: 'old1', category: 'silence'}, {origin: 'null', 'sec-fetch-site': 'same-origin'})).status, 303);
+  assert.equal(store.categories()[0].category, 'silence');
+});
+
 test('the page is in the Insights menu and the new table is in the storage contract', () => {
   assert.ok(NAV_GROUPS.find(g => g.label === 'Insights').items.some(i => i.href === '/insights/tone'));
   const contract = JSON.parse(readFileSync(new URL('../../tools/deploy/storage-contract.json', import.meta.url), 'utf8'));

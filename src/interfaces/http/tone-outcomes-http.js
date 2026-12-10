@@ -62,6 +62,16 @@ ${report.tones.length ? `<p>${report.tones.map(t => `${esc(t.tone)}: ${t.n}`).jo
 </main></body></html>`;
 }
 
+// Same-origin check. Outside development, pages send no referrer, so the browser posts these forms with "Origin: null";
+// that is accepted only when the browser itself marks the request same-origin (Sec-Fetch-Site, which a page cannot set).
+export function sameOrigin(req) {
+  const origin = req.headers.origin, site = req.headers['sec-fetch-site'], host = req.headers.host;
+  if (site && site !== 'same-origin' && site !== 'none') return false;
+  if (!origin) return true;
+  if (origin === 'null') return site === 'same-origin';
+  return origin === `http://${host}` || origin === `https://${host}`;
+}
+
 async function formBody(req) {
   const chunks = []; let size = 0;
   for await (const chunk of req) { size += chunk.length; if (size > 4096) throw Object.assign(new Error('Request too large.'), {statusCode: 413}); chunks.push(Buffer.from(chunk)); }
@@ -127,8 +137,7 @@ export function createToneOutcomesHandler({snapshot, store, sendJson, sendHtml, 
   return async (req, res, url) => {
     const method = req.method || 'GET', route = url.pathname;
     if (!((method === 'GET' && ['/insights/tone', '/api/insights/tone', '/insights/tone/tuning', '/api/insights/tone/tuning'].includes(route)) || (method === 'POST' && (route === '/insights/tone/confirm' || TUNING_ROUTES.includes(route))))) return false;
-    const origin = req.headers.origin;
-    if ((origin && origin !== `http://${req.headers.host}` && origin !== `https://${req.headers.host}`) || req.headers['sec-fetch-site'] === 'cross-site') { sendJson(res, 403, {ok: false, error: 'Cross-origin access is not allowed.'}); return true; }
+    if (!sameOrigin(req)) { sendJson(res, 403, {ok: false, error: 'Cross-origin access is not allowed.'}); return true; }
     if (!snapshot || !store) { sendJson(res, 503, {ok: false, error: 'Tone outcomes are unavailable in this configuration.'}); return true; }
     try {
       if (route.includes('/tuning')) return tuningRoute(req, res, url, method, route);
