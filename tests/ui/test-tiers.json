@@ -1,0 +1,96 @@
+{
+  "about": "Browser test tiers. smoke: the main pages. changed: smoke plus the specs at risk from the changed files. full: every spec. Node unit tests always run in full (about 7 seconds).",
+  "smoke": [
+    "next-steps.spec.js",
+    "dashboard.spec.js",
+    "review-workspace.spec.js",
+    "outreach-simple-workflow.spec.js",
+    "application-outcome.spec.js",
+    "job-scout.spec.js",
+    "cv-library.spec.js",
+    "assignment-evidence-library.spec.js"
+  ],
+  "fullTriggers": [
+    "package.json",
+    "package-lock.json",
+    "playwright.config.js",
+    "playwright.contacts.config.js",
+    "src/interfaces/http/responses.js",
+    "src/interfaces/http/local-write-guard.js",
+    "src/infrastructure/sqlite-open.js",
+    "tests/ui/test-tiers",
+    "src/config/deployment-runtime.js",
+    "src/interfaces/http/app-shell.css",
+    "tools/deploy/playwright.release.config.mjs",
+    "tools/deploy/local_delivery.py",
+    "tools/deploy/requirements.lock.txt"
+  ],
+  "hubs": {
+    "src/interfaces/http/create-local-server.js": [
+      "review-workspace-v2.spec.js",
+      "contact-regression.spec.js"
+    ],
+    "src/interfaces/http/rendering.js": [
+      "review-workspace-v2.spec.js",
+      "review-advert-complete.spec.js",
+      "workflow-presentation-tidy.spec.js",
+      "contact-regression.spec.js",
+      "scenario-polishing.spec.js"
+    ],
+    "src/interfaces/http/review-page.js": [
+      "review-workspace-v2.spec.js",
+      "contact-regression.spec.js",
+      "contact-auto-import.spec.js",
+      "application-automation.spec.js"
+    ],
+    "src/interfaces/http/review-workspace.js": [
+      "review-workspace-v2.spec.js",
+      "contact-regression.spec.js"
+    ],
+    "src/interfaces/http/workspace-review-v2.js": [
+      "review-workspace-v2.spec.js",
+      "application-automation.spec.js"
+    ],
+    "src/interfaces/http/review-workspace.css": [
+      "review-workspace-v2.spec.js"
+    ],
+    "src/interfaces/http/review-flow-view.js": [
+      "review-workspace-v2.spec.js",
+      "workflow-automation.spec.js"
+    ],
+    "src/interfaces/http/review-store.js": [
+      "review-workspace-v2.spec.js"
+    ],
+    "src/interfaces/http/form-body.js": [
+      "review-workspace-v2.spec.js",
+      "contact-regression.spec.js"
+    ],
+    "src/interfaces/http/diagnostics.js": [
+      "application-automation.spec.js"
+    ],
+    "src/interfaces/http/app-shell.js": [
+      "next-steps.spec.js",
+      "dashboard.spec.js"
+    ],
+    "src/interfaces/http/app-shell-client.js": [
+      "next-steps.spec.js",
+      "dashboard.spec.js"
+    ],
+    "src/interfaces/http/run-local-server.js": [
+      "application-preparation.spec.js"
+    ],
+    "src/interfaces/http/automation-sound.js": [
+      "application-automation.spec.js"
+    ],
+    "src/config/feature-toggles.js": [
+      "next-steps.spec.js"
+    ]
+  },
+  "ignoreRoutes": [
+    "/",
+    "/api",
+    "/healthz",
+    "/applications",
+    "/api/reviews"
+  ]
+}

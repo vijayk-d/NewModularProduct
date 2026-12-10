@@ -15,7 +15,10 @@
     "test:ui": "playwright test",
     "test:ui:headed": "playwright test --headed",
     "test:ui:report": "playwright show-report",
-    "test:all": "npm test && npm run test:ui"
+    "test:all": "npm test && npm run test:ui",
+    "test:smoke": "node tests/ui/run-tier.mjs smoke",
+    "test:changed": "node tests/ui/run-tier.mjs changed",
+    "test:full": "node tests/ui/run-tier.mjs full"
   },
   "dependencies": {
     "pdf-parse": "^2.4.5"

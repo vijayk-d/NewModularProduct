@@ -136,6 +136,17 @@ class Tests(unittest.TestCase):
   with patch.object(d,'verify_candidate',side_effect=RuntimeError('synthetic')),patch.object(d,'pause') as pause:
    with self.assertRaises(RuntimeError):d.deliver(self.args(ref='HEAD'))
   pause.assert_not_called();self.assertEqual(d.read(self.prod/'active.json')['commit'],'old');self.assertFalse((self.prod/'delivery.lock').exists())
+ def test_browser_tests_are_risk_based_against_the_running_release_unless_full(self):
+  with patch.object(d,'git',return_value='src/a.js\0tests/ui/b.spec.js\0'):
+   self.assertEqual(d.browser_scope('a'*40,'b'*40),(['src/a.js','tests/ui/b.spec.js'],'risk-based (changes since '+'a'*12+')'))
+   self.assertEqual(d.browser_scope('a'*40,'b'*40,full=True),(None,'full regression (asked for)'))
+  self.assertEqual(d.browser_scope(None,'b'*40),(None,'full regression (no earlier release)'))
+  with patch.object(d,'git',side_effect=RuntimeError('unknown commit')):self.assertEqual(d.browser_scope('a'*40,'b'*40)[0],None)
+ def test_deliver_passes_the_browser_scope_to_verification(self):
+  self.prodsetup();d.atomic(self.prod/'active.json',{'commit':'old'})
+  with patch.object(d,'verify_candidate',side_effect=RuntimeError('synthetic')) as verify,patch.object(d,'pause'):
+   with self.assertRaises(RuntimeError):d.deliver(self.args(ref='HEAD',full=False))
+  self.assertEqual(verify.call_args.args[2:],(None,'full regression (earlier release commit not found)'))
  def test_read_waits_out_a_brief_windows_permission_error_on_a_status_file(self):
   f=Path(self.tmp.name)/'supervisor-status.json';d.atomic(f,{'mode':'running'});real=Path.read_text;calls=[]
   def flaky(path,*a,**k):

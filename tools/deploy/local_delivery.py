@@ -270,7 +270,16 @@ def verify_env(candidate,state,port):
  p=candidate/'var/verification';(p/'cv').mkdir(parents=True,exist_ok=True);inv=p/'inventory.json';inv.write_text(json.dumps({'cv_inventory':{'cvs':[{'role_code':'RTE','role_name':'Release Train Engineer','local_path':'RTE/cv.pdf','tags':['safe','scrum'],'use_cases':['Synthetic delivery evidence.'],'priority':'high'},{'role_code':'PM','role_name':'Project Manager','local_path':'PM/cv.pdf','tags':['delivery'],'use_cases':['Synthetic project evidence.'],'priority':'medium'}]}}))
  env.update(CV_FOLDER=str(p/'cv'),CV_INVENTORY_PATH=str(inv),TEMPLATE_DIRECTORY=str(candidate/'tools/deploy/assets'),PYTHON=str(python_at(candidate)))
  write_env(candidate/'.env',{k:v for k,v in env.items() if k not in base_env()});return env
-def verify_candidate(candidate,log):
+# Browser tests for a delivery are risk-based: the specs at risk from the changes since the release production runs
+# (tests/ui/test-tiers.mjs), plus the smoke set. Full regression when asked (ship -Full), on a first delivery, or when the
+# earlier commit is unknown. CI runs the full regression on every push to master. Node and Python tests always run in full.
+def browser_scope(active_commit,commit,full=False):
+ if full:return None,'full regression (asked for)'
+ if not active_commit:return None,'full regression (no earlier release)'
+ try:changed=split(git('diff','--no-renames','--name-only','-z',active_commit,commit))
+ except Exception:return None,'full regression (earlier release commit not found)'
+ return changed,'risk-based (changes since '+active_commit[:12]+')'
+def verify_candidate(candidate,log,changed=None,scope='full regression'):
  preflight();memory_check('to start release verification')
  if busy(3000):fail('Stop development during release verification; legacy UI tests may reference port 3000. Production stays separate.')
  n=node();env=verify_env(candidate,candidate/'var/verification/state',3200)
@@ -291,7 +300,14 @@ def verify_candidate(candidate,log):
  run([py,'-B','tools/deploy/test_local_delivery.py'],candidate,env,log)
  run([n,candidate/'node_modules/playwright/cli.js','install','chromium'],candidate,env,log)
  memory_check('before the browser tests')
- run([n,candidate/'node_modules/playwright/cli.js','test','--config=tools/deploy/playwright.release.config.mjs'],candidate,env,log)
+ specs=[]
+ if changed is not None:
+  listing=candidate/'var/verification/changed-files.txt';listing.parent.mkdir(parents=True,exist_ok=True);listing.write_text('\n'.join(changed)+'\n',encoding='utf-8')
+  chosen=run([n,'tests/ui/test-tiers.mjs','--tier','changed','--changed-file',listing],candidate,env,log)
+  specs=[] if chosen.strip()=='ALL' else chosen.split()
+  if not specs:scope+=': every spec is at risk'
+ print('Browser tests: '+scope+(' - '+str(len(specs))+' spec file(s)' if specs else ' - all spec files'),flush=True)
+ run([n,candidate/'node_modules/playwright/cli.js','test','--config=tools/deploy/playwright.release.config.mjs',*specs],candidate,env,log)
  if template.read_bytes()!=asset.read_bytes():fail('Verification altered the template.')
  return {'node':n,'nodeHash':hashed(Path(n)),'nodeVersion':run([n,'--version']),'pythonVersion':run([py,'--version']),'contract':read(candidate/'tools/deploy/storage-contract.json')['version']}
 def plan():
@@ -439,7 +455,7 @@ def deliver(args):
   release.mkdir(parents=True);log=prod/'shared/logs'/('release-'+commit[:12]+'-'+stamp()+'.log');log.parent.mkdir(parents=True,exist_ok=True)
   atomic(release/'candidate.json',{'commit':commit,'createdAt':stamp()});session=None;promoted=False
   try:
-   extract(commit,release);sourceHashes={p.relative_to(release).as_posix():hashed(p) for p in release.rglob('*') if p.is_file() and safe_source(p.relative_to(release).as_posix())};runtime=verify_candidate(release,log)
+   extract(commit,release);sourceHashes={p.relative_to(release).as_posix():hashed(p) for p in release.rglob('*') if p.is_file() and safe_source(p.relative_to(release).as_posix())};changed,scope=browser_scope((active or {}).get('commit'),commit,getattr(args,'full',False));runtime=verify_candidate(release,log,changed,scope)
    if any(not (release/n).is_file() or hashed(release/n)!=h for n,h in sourceHashes.items()):fail('Verification changed committed source; no promotion.')
    if active and checked_release(prod/'releases'/active['commit'])['runtime']['contract']!=runtime['contract']:fail('Storage contract differs; reviewed migration required.')
    smoke(release,release/'var/verification/empty-state',commit,log);session=pause(prod)
@@ -554,7 +570,7 @@ def rollback(args):
    if copy:shutil.rmtree(copy,ignore_errors=True)
 def main():
  p=argparse.ArgumentParser(description=__doc__);p.add_argument('--production-root',default='D:/NewModularProduct-Production');sub=p.add_subparsers(dest='command',required=True)
- sub.add_parser('prepare');sub.add_parser('plan');c=sub.add_parser('checkpoint');c.add_argument('--plan',required=True);i=sub.add_parser('init');i.add_argument('--seed',action='store_true');d=sub.add_parser('deliver');d.add_argument('--ref',default='HEAD');sub.add_parser('serve');sub.add_parser('rollback');sub.add_parser('status');sub.add_parser('health');sub.add_parser('preflight');a=p.parse_args()
+ sub.add_parser('prepare');sub.add_parser('plan');c=sub.add_parser('checkpoint');c.add_argument('--plan',required=True);i=sub.add_parser('init');i.add_argument('--seed',action='store_true');d=sub.add_parser('deliver');d.add_argument('--ref',default='HEAD');d.add_argument('--full',action='store_true');sub.add_parser('serve');sub.add_parser('rollback');sub.add_parser('status');sub.add_parser('health');sub.add_parser('preflight');a=p.parse_args()
  if a.command=='preflight':preflight()
  elif a.command=='prepare':prepare()
  elif a.command=='plan':plan()

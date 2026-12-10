@@ -4,6 +4,10 @@
     powershell -ExecutionPolicy Bypass -File tools\deploy\ship.ps1            # test, commit, push, deliver
     powershell -ExecutionPolicy Bypass -File tools\deploy\ship.ps1 -NoPush    # same, but don't push to GitHub
     powershell -ExecutionPolicy Bypass -File tools\deploy\ship.ps1 -TestOnly  # only run the full test suite (CI locally)
+    powershell -ExecutionPolicy Bypass -File tools\deploy\ship.ps1 -Full      # deliver with the full browser regression
+
+  Delivery runs every Node and Python test, and the browser tests at risk from the changes since the release production
+  runs (plus the smoke set). CI runs the full regression on every push to master: wait for it to pass before shipping.
 
   Steps (stops at the first failure, nothing half-done):
     1. Checks: on master, development on port 3000 stopped, not behind origin/master.
@@ -13,7 +17,7 @@
   New features reach production switched OFF unless already on; switch them at http://127.0.0.1:3100/settings/features.
   Never sends email, never retries operations, never copies a database.
 #>
-param([switch]$NoPush, [switch]$TestOnly)
+param([switch]$NoPush, [switch]$TestOnly, [switch]$Full)
 # Native tools write progress to stderr; failures are checked explicitly through exit codes.
 $ErrorActionPreference = 'Continue'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -93,7 +97,8 @@ $active = $null; try { $active = ($statusJson | ConvertFrom-Json).active.commit 
 if ($active -eq $head) {
     Write-Host "Production already runs $head - nothing to deliver."
 } else {
-    $r = Invoke-Py @($tool, 'deliver', '--ref', 'HEAD')
+    $deliverArgs = @($tool, 'deliver', '--ref', 'HEAD'); if ($Full) { $deliverArgs += '--full' }
+    $r = Invoke-Py $deliverArgs
     if ($r.Code -ne 0) { Stop-Ship 'Delivery failed; production keeps running the previous release. See the report path above.' }
 }
 

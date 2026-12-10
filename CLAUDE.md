@@ -38,6 +38,7 @@ Repository: vijayk-d/NewModularProduct (private, default branch master). Earlier
 - python-worker, apps-script, tampermonkey, tools/deploy as in the architecture document.
 - Tests use fake adapters and make no network calls.
 - Commands: npm start, npm test, npm run test:concise, npm run test:ui, npm run test:all. Playwright needs Node 24.
+- Test tiers (all run every Node test, about 7 s): npm run test:smoke (main pages), npm run test:changed (risk-based: specs at risk from changes since origin/master), npm run test:full (every spec). Browser specs run with NMP_ENV=verification, like the ship. Use test:changed while developing; ship delivers with risk-based browser tests against the running release (ship -Full for everything); CI runs the full regression on master. Tier rules: tests/ui/test-tiers.json.
 
 ## Delivering a change
 1. Make the smallest complete change on a branch (feat/... or fix/...).
