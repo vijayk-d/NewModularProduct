@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {Readable} from 'node:stream';
-import {interpretRecruiterEmail, splitSender, domainOrganisation, gmailAfterDate, createGmailAdvertPicker} from '../../src/application/recruiter-email-advert.js';
+import {interpretRecruiterEmail, splitSender, domainOrganisation, gmailAfterDate, createGmailAdvertPicker, pickerDays} from '../../src/application/recruiter-email-advert.js';
 import {readRecentEmailThreads, readEmailThread} from '../../src/application/gmail-reply-reader.js';
 import {normalizeWebImport, createMemoryWebAdvertRepository} from '../../src/application/web-advert-import.js';
 import {createJobImportService, createMemoryJobImportRepository} from '../../src/application/linkedin-job-import.js';
@@ -123,7 +123,7 @@ function fakeReader({threads = {ok: true, mailbox: ME, threads: [{threadId: 't1'
 
 test('the picker searches your Gmail only for the one sender address you give, the last two weeks, one call per click', async () => {
   const reader = fakeReader(), picker = createGmailAdvertPicker({...reader, now: () => new Date('2026-12-09T10:00:00Z')});
-  assert.deepEqual(picker.status(), {enabled: true, mailbox: ME, days: 14});
+  assert.deepEqual(picker.status(), {enabled: true, mailbox: ME, days: 14, minDays: 1, maxDays: 90});
   for (const bad of ['', 'sam', '@agency.test', 'sam@agency.test OR in:sent', 'x" OR (', ME, ' ME@Example.test '])
     await assert.rejects(picker.list({fromAddress: bad}), e => e.code === 'GMAIL_INVALID_REQUEST' && e.statusCode === 400, bad);
   assert.equal(reader.calls.length, 0, 'nothing read without one full recruiter address');
@@ -197,4 +197,18 @@ test('the Node side asks the read-only worker for recent threads and one thread,
   assert.deepEqual(seen[1], {action: 'read_thread', threadId: 't1', fromAddress: SAM, expectedAddress: ME});
   const wrong = await readEmailThread({threadId: 't1', expectedAddress: ME, env: {}, spawnImpl: fakeSpawn(JSON.stringify({ok: true, mailbox: 'other@x.test', messages: []}), seen)});
   assert.deepEqual([wrong.ok, wrong.code], [false, 'READ_FAILED']);
+});
+
+test('you choose how far back the picker searches: 14 days by default, a whole number from 1 to 90', async () => {
+  assert.equal(pickerDays(undefined), 14);
+  assert.equal(pickerDays(''), 14);
+  assert.equal(pickerDays(30), 30);
+  assert.equal(pickerDays('90'), 90);
+  for (const bad of [0, 91, 2.5, 'x', -1]) assert.throws(() => pickerDays(bad), e => e.code === 'GMAIL_INVALID_REQUEST' && e.statusCode === 400, String(bad));
+  const reader = fakeReader(), picker = createGmailAdvertPicker({...reader, now: () => new Date('2026-12-09T10:00:00Z')});
+  const listed = await picker.list({fromAddress: SAM, days: 30});
+  assert.equal(reader.calls[0][1].after, '2026/11/09');
+  assert.equal(listed.days, 30);
+  await assert.rejects(picker.list({fromAddress: SAM, days: 365}), e => e.statusCode === 400);
+  assert.equal(reader.calls.length, 1, 'nothing read for an out-of-range number of days');
 });

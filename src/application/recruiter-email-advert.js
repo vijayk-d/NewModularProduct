@@ -151,8 +151,17 @@ export function interpretRecruiterEmail({subject = '', fromName = '', fromAddres
   };
 }
 
-// Fourteen days before now, as Gmail's after: date (YYYY/MM/DD).
-export function gmailAfterDate(now = new Date(), days = 14) {
+// How far back the picker searches: 14 days unless you choose otherwise, at most 90.
+export const GMAIL_PICKER_DAYS = Object.freeze({default: 14, min: 1, max: 90});
+export function pickerDays(value) {
+  if (value === undefined || value === null || value === '') return GMAIL_PICKER_DAYS.default;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < GMAIL_PICKER_DAYS.min || n > GMAIL_PICKER_DAYS.max) throw failure('Choose how many days back to search: a whole number from ' + GMAIL_PICKER_DAYS.min + ' to ' + GMAIL_PICKER_DAYS.max + '.', 'GMAIL_INVALID_REQUEST', 400);
+  return n;
+}
+
+// That many days before now, as Gmail's after: date (YYYY/MM/DD).
+export function gmailAfterDate(now = new Date(), days = GMAIL_PICKER_DAYS.default) {
   const d = new Date(now.getTime() - days * 86400000);
   return d.getUTCFullYear() + '/' + String(d.getUTCMonth() + 1).padStart(2, '0') + '/' + String(d.getUTCDate()).padStart(2, '0');
 }
@@ -176,7 +185,7 @@ function replyThreadFrom(threadId, m) {
 // One full email address, nothing else: it becomes the Gmail search from:<address>, so no other search can be smuggled in.
 const SENDER = /^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,63}$/;
 
-// The picker: searches your Gmail (the account JobApp is signed in to) for the last two weeks' threads from ONE sender
+// The picker: searches your Gmail (the account JobApp is signed in to) for the last N days' threads (14 unless you choose) from ONE sender
 // address you give, and reads one of them. Read-only; one Gmail call per click; nothing is retried.
 export function createGmailAdvertPicker({mailbox = '', listThreads = null, readThread = null, now = () => new Date()} = {}) {
   const configured = String(mailbox || '').trim().toLowerCase();
@@ -189,13 +198,14 @@ export function createGmailAdvertPicker({mailbox = '', listThreads = null, readT
     return sender;
   };
   return {
-    status: () => ({enabled, mailbox: configured, days: 14}),
-    async list({fromAddress} = {}) {
+    status: () => ({enabled, mailbox: configured, days: GMAIL_PICKER_DAYS.default, minDays: GMAIL_PICKER_DAYS.min, maxDays: GMAIL_PICKER_DAYS.max}),
+    async list({fromAddress, days} = {}) {
       const sender = check(fromAddress);
-      const after = gmailAfterDate(now());
+      const back = pickerDays(days);
+      const after = gmailAfterDate(now(), back);
       const r = await listThreads({after, fromAddress: sender, expectedAddress: configured});
       if (r?.ok !== true || !Array.isArray(r.threads)) throw readFailure(r);
-      return {mailbox: configured, fromAddress: sender, after, threads: r.threads.map(t => ({threadId: String(t.threadId || ''), subject: String(t.subject || ''), fromName: String(t.fromName || ''),
+      return {mailbox: configured, fromAddress: sender, days: back, after, threads: r.threads.map(t => ({threadId: String(t.threadId || ''), subject: String(t.subject || ''), fromName: String(t.fromName || ''),
         fromAddress: String(t.fromAddress || ''), date: String(t.date || ''), latestDate: Number(t.latestDate || t.internalDate || 0), messageCount: Number(t.messageCount || 1),
         snippet: String(t.snippet || '')})).filter(t => /^[A-Za-z0-9]{1,40}$/.test(t.threadId))};
     },

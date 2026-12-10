@@ -43,22 +43,23 @@ const test = base.extend({calls: async ({}, use) => use([]), app: async ({calls}
   try { await use(app); } finally { await app.close(); }
 }});
 
-test('pick a recruiter email from Gmail (last 2 weeks), check the filled fields, save and apply it', async ({page, app, calls}) => {
+test('pick a recruiter email from Gmail (last 14 days by default), check the filled fields, save and apply it', async ({page, app, calls}) => {
   page.on('dialog', dialog => { throw new Error('No confirmation should be needed on an empty form: ' + dialog.message()); });
   await page.goto(app.url + '/');
   await page.getByText('Add an advert from any job site').click();
   const picker = page.locator('[data-gmail-picker]');
   await expect(picker).toBeHidden();
   await page.getByLabel('A recruiter emailed me').check();
-  await expect(picker.getByRole('heading', {name: 'Fill in from Gmail (last 2 weeks)'})).toBeVisible();
+  await expect(picker.getByRole('heading', {name: 'Fill in from Gmail'})).toBeVisible();
   await expect(picker.locator('[data-gmail-status]')).toContainText('Searches your Gmail (' + ME + ')');
   await expect(picker.getByLabel('Recruiter\'s email address to search for')).toHaveValue('');
+  await expect(picker.getByLabel('Days back to search')).toHaveValue('14');
 
   await picker.getByLabel('Recruiter\'s email address to search for').fill(' Sam@Example-Talent.co.uk ');
   await picker.getByRole('button', {name: 'Find their emails'}).click();
   const list = picker.getByRole('list', {name: 'Emails from this address'});
   await expect(list.getByRole('button')).toHaveCount(2);
-  await expect(picker.locator('[data-gmail-status]')).toContainText(/2 email thread\(s\) from sam@example-talent\.co\.uk since \d{4}\/\d{2}\/\d{2}/);
+  await expect(picker.locator('[data-gmail-status]')).toContainText(/2 email thread\(s\) from sam@example-talent\.co\.uk in the last 14 day\(s\), since \d{4}\/\d{2}\/\d{2}/);
   await expect(list).not.toContainText('newsletter');
   expect(calls[0][1].fromAddress).toBe(SAM);
 
@@ -102,7 +103,7 @@ test('the picker needs one full recruiter address, says when nothing came from i
 
   await sender.fill('nobody@example.test');
   await picker.getByRole('button', {name: 'Find their emails'}).click();
-  await expect(picker.locator('[data-gmail-status]')).toContainText('No emails from nobody@example.test since');
+  await expect(picker.locator('[data-gmail-status]')).toContainText('No emails from nobody@example.test in the last 14 day(s), since');
 
   await sender.fill(SAM);
   await picker.getByRole('button', {name: 'Find their emails'}).click();
@@ -147,4 +148,28 @@ test('without Gmail reading the picker says so and pasting still works', async (
     await expect(picker.getByRole('button', {name: 'Find their emails'})).toBeDisabled();
     await expect(page.locator('[data-web-advert="jobDescriptionText"]')).toBeEditable();
   } finally { await app.close(); }
+});
+
+test('you choose how many days back to search; the choice is checked and remembered', async ({page, app, calls}) => {
+  await page.goto(app.url + '/');
+  await page.getByText('Add an advert from any job site').click();
+  await page.getByLabel('A recruiter emailed me').check();
+  const picker = page.locator('[data-gmail-picker]'), days = picker.getByLabel('Days back to search');
+  await picker.getByLabel('Recruiter\'s email address to search for').fill(SAM);
+  for (const bad of ['0', '91', '2.5']) {
+    await days.fill(bad);
+    await picker.getByRole('button', {name: 'Find their emails'}).click();
+    await expect(picker.locator('[data-gmail-status]')).toContainText('a whole number from 1 to 90');
+  }
+  expect(calls).toEqual([]);
+  await days.fill('30');
+  await days.dispatchEvent('change');
+  await picker.getByRole('button', {name: 'Find their emails'}).click();
+  await expect(picker.locator('[data-gmail-status]')).toContainText('in the last 30 day(s), since');
+  const after = new Date(Date.now() - 30 * 86400000), expected = after.getUTCFullYear() + '/' + String(after.getUTCMonth() + 1).padStart(2, '0') + '/' + String(after.getUTCDate()).padStart(2, '0');
+  expect(calls[0][1].after).toBe(expected);
+  await page.reload();
+  await page.getByText('Add an advert from any job site').click();
+  await page.getByLabel('A recruiter emailed me').check();
+  await expect(page.locator('[data-gmail-picker]').getByLabel('Days back to search')).toHaveValue('30');
 });
