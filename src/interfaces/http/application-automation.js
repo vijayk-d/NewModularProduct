@@ -54,7 +54,40 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
   const changed = el => el.dispatchEvent(new (doc.defaultView.Event)('change', {bubbles: true}));
 
   // ---- Progress panel: every step with its state, the reason for a stop, and Stop / Continue automation.
-  let panel, soundLabel, stepBusy = false;
+  let panel, soundLabel, stepBusy = false, lastStatus = '';
+  // The panel's own layout, remembered in this browser: minimised, see-through, and where you dragged it.
+  const PANEL_KEY = 'jobapp.automation.panel';
+  const panelPrefs = () => { try { const v = JSON.parse(store.getItem(PANEL_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
+  const savePanelPrefs = change => { try { store.setItem(PANEL_KEY, JSON.stringify({...panelPrefs(), ...change})); } catch {} };
+  const win = doc.defaultView;
+  // Keeps at least part of the panel on screen, so it can always be dragged back.
+  function placePanel(x, y) {
+    const w = panel.offsetWidth || 380, h = panel.offsetHeight || 60, vw = win.innerWidth || 1280, vh = win.innerHeight || 800;
+    const left = Math.max(0, Math.min(Number(x) || 0, vw - Math.min(w, 120))), top = Math.max(0, Math.min(Number(y) || 0, vh - 40));
+    Object.assign(panel.style, {left: left + 'px', top: top + 'px', right: 'auto', bottom: 'auto'});
+    return {x: left, y: top};
+  }
+  function dockPanel() { Object.assign(panel.style, {left: 'auto', top: 'auto', right: '16px', bottom: '16px'}); }
+  // See-through: faded until you point at it or tab into it; always solid when the run needs you.
+  function applyOpacity() {
+    if (!panel) return;
+    const run = read(), needsYou = run?.status === 'stopped' && !run.pausedByYou;
+    const active = panel.matches?.(':hover') || panel.contains?.(doc.activeElement);
+    panel.style.opacity = panelPrefs().seeThrough && !needsYou && !active ? '0.35' : '1';
+  }
+  function attachDrag(bar) {
+    bar.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || event.target.closest?.('button')) return;
+      const rect = panel.getBoundingClientRect(), dx = event.clientX - rect.left, dy = event.clientY - rect.top;
+      let moved = null;
+      const move = e => { moved = placePanel(e.clientX - dx, e.clientY - dy); };
+      const up = () => { doc.removeEventListener('pointermove', move); doc.removeEventListener('pointerup', up); if (moved) savePanelPrefs({x: moved.x, y: moved.y}); };
+      doc.addEventListener('pointermove', move); doc.addEventListener('pointerup', up);
+      event.preventDefault();
+    });
+    // Double-click the title bar: back to the bottom-right corner.
+    bar.addEventListener('dblclick', event => { if (event.target.closest?.('button')) return; dockPanel(); savePanelPrefs({x: null, y: null}); });
+  }
   function render() {
     const run = read();
     if (!isLive(run, now()) && run?.status !== 'finished') { panel?.remove(); panel = null; return; }
@@ -63,7 +96,15 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       Object.assign(panel.style, {position: 'fixed', right: '16px', bottom: '16px', zIndex: '2147483000', width: 'min(380px,92vw)', maxHeight: '70vh', overflowY: 'auto',
         background: '#fff', border: '2px solid #1e40af', borderRadius: '10px', padding: '10px 12px', boxShadow: '0 6px 20px rgba(0,0,0,.2)', font: '13px/1.4 system-ui,sans-serif'});
       doc.body.append(panel);
+      const saved = panelPrefs();
+      if (Number.isFinite(saved.x) && Number.isFinite(saved.y)) placePanel(saved.x, saved.y);
+      for (const ev of ['mouseenter', 'mouseleave', 'focusin', 'focusout']) panel.addEventListener(ev, () => setTimeout(applyOpacity, 0));
+      win.addEventListener?.('resize', () => { const p = panelPrefs(); if (panel && Number.isFinite(p.x) && Number.isFinite(p.y)) placePanel(p.x, p.y); });
     }
+    // A stop that needs you, or the end of the run, opens a minimised panel again.
+    if (run.status !== lastStatus && (run.status === 'finished' || (run.status === 'stopped' && !run.pausedByYou)) && lastStatus) savePanelPrefs({minimised: false});
+    lastStatus = run.status;
+    const prefs = panelPrefs();
     const index = AUTOMATION_STEPS.findIndex(s => s.id === run.step);
     const list = doc.createElement('ol'); list.style.margin = '6px 0'; list.style.paddingLeft = '20px';
     AUTOMATION_STEPS.forEach((s, i) => {
@@ -80,7 +121,32 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     const message = doc.createElement('p'); message.dataset.automationMessage = ''; message.setAttribute('role', 'status'); message.style.margin = '4px 0';
     message.textContent = run.message || (run.status === 'running' ? 'Working on: ' + stepLabel(run.step) + '. Pause any time: this step finishes first.' : '');
     const cost = doc.createElement('p'); cost.style.margin = '4px 0'; cost.textContent = `Approved for paid steps: $${run.maxUsd.toFixed(2)} · estimated so far: $${run.spentUsd.toFixed(4)} · last update ${new Date(run.updatedAt || now()).toLocaleTimeString('en-GB')}`;
-    const children = [head, message, list, cost];
+    // Title bar: drag to move; minimise and see-through buttons.
+    const bar = doc.createElement('div'); bar.dataset.automationBar = '';
+    Object.assign(bar.style, {display: 'flex', alignItems: 'center', gap: '6px', cursor: 'move', userSelect: 'none', touchAction: 'none'});
+    bar.title = 'Drag to move. Double-click to put it back in the corner.';
+    head.style.flex = '1';
+    const barButton = (text, label, pressed, fn) => { const b = doc.createElement('button'); b.type = 'button'; b.textContent = text; b.setAttribute('aria-label', label); b.title = label;
+      if (pressed !== null) b.setAttribute('aria-pressed', String(pressed)); b.style.cssText = 'padding:0 6px;min-width:26px;line-height:20px;cursor:pointer'; b.addEventListener('click', fn); return b; };
+    const see = barButton('◐', 'See-through: fade the panel until you point at it', Boolean(prefs.seeThrough), () => { savePanelPrefs({seeThrough: !panelPrefs().seeThrough}); render(); });
+    const min = barButton(prefs.minimised ? '▢' : '–', prefs.minimised ? 'Expand the automation panel' : 'Minimise the automation panel', null, () => { savePanelPrefs({minimised: !panelPrefs().minimised}); render(); });
+    min.dataset.automationMinimise = '';
+    // Minimised: one line with the state and the current step, so it hides almost nothing.
+    let line = null;
+    if (prefs.minimised && run.status !== 'finished') {
+      line = doc.createElement('span'); line.dataset.automationSummary = ''; line.style.cssText = 'font-size:12px;color:#334155';
+      line.textContent = 'Step ' + (index + 1) + ' of ' + AUTOMATION_STEPS.length + ': ' + stepLabel(run.step);
+    }
+    bar.append(...[head, line, see, min].filter(Boolean));
+    attachDrag(bar);
+    panel.style.width = prefs.minimised ? 'auto' : 'min(380px,92vw)';
+    panel.style.maxWidth = '92vw';
+    if (prefs.minimised) {
+      panel.replaceChildren(bar);
+      applyOpacity();
+      return;
+    }
+    const children = [bar, message, list, cost];
     if (run.warnings.length) { const w = doc.createElement('ul'); w.dataset.automationWarnings = ''; for (const t of run.warnings) { const li = doc.createElement('li'); li.textContent = t; w.append(li); } children.push(doc.createTextNode('To review:'), w); }
     const actions = doc.createElement('div'); actions.style.display = 'flex'; actions.style.gap = '6px'; actions.style.flexWrap = 'wrap';
     const button = (text, fn) => { const b = doc.createElement('button'); b.type = 'button'; b.textContent = text; b.addEventListener('click', fn); actions.append(b); return b; };
@@ -117,6 +183,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       what.append(sum, ul); children.push(what);
     }
     panel.replaceChildren(...children);
+    applyOpacity();
   }
 
   // ---- The Automate button on the application form.

@@ -346,3 +346,42 @@ test('Pause during a step lets that step finish, then the run waits until you Co
   await panel.getByRole('button', {name: 'Continue automation'}).click();
   await expect(panel.locator('[data-automation-message]')).toHaveText(/No contact with an email address to queue/, {timeout: 30000});
 });
+
+test('the panel minimises to one line, fades when see-through, moves by dragging, and remembers all three', async ({page, app}) => {
+  await seed(page, run('keywords', {status: 'stopped', pausedByYou: true, message: 'Paused by you.', done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply']}));
+  await page.goto(app.url + '/applications/r1');
+  const panel = page.locator('#automation-panel');
+  await expect(panel.locator('[data-automation-step]')).toHaveCount(12);
+
+  await panel.getByRole('button', {name: 'Minimise the automation panel'}).click();
+  await expect(panel.locator('[data-automation-step]')).toHaveCount(0);
+  await expect(panel.locator('[data-automation-summary]')).toHaveText('Step 8 of 12: Keywords check');
+  const small = await panel.boundingBox();
+  expect(small.height).toBeLessThan(80);
+
+  await panel.getByRole('button', {name: /See-through/}).click();
+  await page.mouse.move(5, 5);
+  await expect(panel).toHaveCSS('opacity', '0.35');
+  await panel.hover();
+  await expect(panel).toHaveCSS('opacity', '1');
+
+  const bar = panel.locator('[data-automation-bar]');
+  const box = await bar.boundingBox(), before = await panel.boundingBox(), target = 120 - (box.x + 10 - before.x);
+  await page.mouse.move(box.x + 10, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(120, 140, {steps: 5});
+  await page.mouse.up();
+  const moved = await panel.boundingBox();
+  expect(Math.abs(moved.x - target)).toBeLessThan(4);
+
+  await page.reload();
+  await expect(panel.locator('[data-automation-summary]')).toBeVisible();
+  expect(Math.abs((await panel.boundingBox()).x - target)).toBeLessThan(4);
+  expect(JSON.parse(await page.evaluate(() => localStorage.getItem('jobapp.automation.panel')))).toMatchObject({minimised: true, seeThrough: true});
+
+  await panel.getByRole('button', {name: 'Expand the automation panel'}).click();
+  await expect(panel.locator('[data-automation-step]')).toHaveCount(12);
+  await panel.locator('[data-automation-bar] strong').dblclick();
+  const docked = await panel.boundingBox(), size = page.viewportSize();
+  expect(Math.abs(docked.x + docked.width - (size.width - 16))).toBeLessThan(4);
+});
