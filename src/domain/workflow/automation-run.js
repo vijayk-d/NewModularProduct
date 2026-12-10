@@ -14,7 +14,7 @@ export const AUTOMATION_STEPS = Object.freeze([
   {id: 'save', label: 'Save the letter'},
   {id: 'queue', label: 'Queue job poster and organisation contacts'},
   {id: 'draft', label: 'Create Gmail drafts (nothing is sent)'},
-  {id: 'review', label: 'Ready for you: review the drafts, then click Send emails'}
+  {id: 'review', label: 'Complete: every email is a Gmail draft (nothing is sent)'}
 ]);
 const IDS = AUTOMATION_STEPS.map(s => s.id);
 
@@ -33,7 +33,7 @@ export function isLive(run, now = Date.now()) {
   return Boolean(run && run.version === 1 && ['running', 'stopped'].includes(run.status) && now - Number(run.startedAt || 0) < RUN_MAX_AGE_MS);
 }
 
-// The step after this one is done; 'review' ends the run, waiting for you.
+// The step after this one is done; 'review' means the run is complete: every email is a Gmail draft, nothing sent.
 export function completeStep(run, id, {now = Date.now(), warning = '', spentUsd = 0} = {}) {
   if (run.step !== id) return run;
   const next = IDS[IDS.indexOf(id) + 1] || 'review';

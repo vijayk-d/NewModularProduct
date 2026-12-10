@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, pauseRun, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, RUN_MAX_AGE_MS} from '../../src/domain/workflow/automation-run.js';
 
-test('a run walks the agreed steps in order and ends waiting for you, never sending', () => {
+test('a run walks the agreed steps in order and is complete once every email is a Gmail draft, never sending', () => {
   assert.deepEqual(AUTOMATION_STEPS.map(s => s.id), ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply', 'keywords', 'save', 'queue', 'draft', 'review']);
   assert.ok(!AUTOMATION_STEPS.some(s => /tailor/i.test(s.label)), 'no tailored CV step');
-  assert.match(AUTOMATION_STEPS.at(-1).label, /click Send emails/);
+  assert.match(AUTOMATION_STEPS.at(-1).label, /^Complete: every email is a Gmail draft \(nothing is sent\)$/);
   let run = startRun({jobImportId: 'j1', maxUsd: '0.10', now: 0});
   for (const s of AUTOMATION_STEPS.slice(0, -1)) run = completeStep(run, s.id, {now: 1});
   assert.equal(run.step, 'review'); assert.equal(run.status, 'finished');

@@ -84,7 +84,7 @@ test('a long queue keeps waiting while drafts progress, however long it takes in
     draft.disabled = true; const start = clock.t;
     Object.defineProperty(p.statusLine, 'textContent', {get: () => {
       const n = Math.floor((clock.t - start) / 30000) + 1;
-      if (n > 22) { draft.disabled = false; return '22 draft(s) created; 0 error(s). Nothing sent.'; }
+      if (n > 22) { draft.disabled = false; for (const i of items) i.status = 'drafted'; return '22 draft(s) created; 0 error(s). Nothing sent.'; }
       return `Creating draft ${n} of 22. Do not repeat the action.`;
     }});
   }});
@@ -92,6 +92,19 @@ test('a long queue keeps waiting while drafts progress, however long it takes in
   assert.equal(await page.automation.steps.draft(run), 'next');
   assert.equal(page.clicks, 1);
   assert.ok(clock.t > 22 * 30000, 'waited for every draft');
+});
+
+test('the automation is complete only once every row has its Gmail draft; it never sends', async () => {
+  const clock = {t: 10};
+  const items = [{status: 'new'}, {status: 'new'}];
+  const page = queuePage({items, clock, onDraft: (p, draft) => { items[0].status = 'drafted'; p.statusLine.textContent = '2 draft(s) created; 0 error(s). Nothing sent.'; }});
+  assert.equal(await page.automation.steps.draft(page.automation.read()), 'stopped');
+  assert.match(page.run().message, /^1 queue row\(s\) of this application still have no Gmail draft\..*Nothing was sent\.$/);
+  items[1].status = 'drafted';
+  const done = queuePage({items, clock, onDraft: () => { throw new Error('nothing left to draft'); }});
+  assert.equal(await done.automation.steps.draft(done.automation.read()), 'next');
+  assert.equal(done.run().status, 'finished');
+  assert.equal(done.run().step, 'review');
 });
 
 test('drafting with no progress for three minutes stops and says nothing was sent', async () => {
