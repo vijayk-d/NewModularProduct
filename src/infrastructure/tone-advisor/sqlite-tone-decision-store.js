@@ -2,6 +2,7 @@
 // chose, each time you polish. No existing database or schema is touched. It holds no letter or advert text: only
 // tone names, confidence, the advisor version and the short signal list (matched advert words).
 import {mkdirSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {openSqlite} from '../sqlite-open.js';
 
@@ -14,7 +15,9 @@ export function createSqliteToneDecisionStore({filePath}) {
   db.exec(`CREATE TABLE IF NOT EXISTS tone_decisions(id INTEGER PRIMARY KEY AUTOINCREMENT,review_id TEXT NOT NULL,decided_at INTEGER NOT NULL,
 advisor_version TEXT NOT NULL,suggested_primary TEXT NOT NULL,suggested_secondary TEXT,confidence TEXT NOT NULL,chosen_tone TEXT NOT NULL,
 followed INTEGER NOT NULL,action TEXT NOT NULL,signals TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS tone_decisions_review ON tone_decisions(review_id);`);
+CREATE INDEX IF NOT EXISTS tone_decisions_review ON tone_decisions(review_id);
+CREATE TABLE IF NOT EXISTS tone_ai_tiebreaks(advert_key TEXT PRIMARY KEY,review_id TEXT NOT NULL,created_at INTEGER NOT NULL,advisor_version TEXT NOT NULL,
+model TEXT NOT NULL,candidates TEXT NOT NULL,answer TEXT NOT NULL);`);
   const row = r => ({id: r.id, reviewId: r.review_id, decidedAt: r.decided_at, advisorVersion: r.advisor_version, suggestedPrimary: r.suggested_primary,
     suggestedSecondary: r.suggested_secondary || null, confidence: r.confidence, chosenTone: r.chosen_tone, followed: r.followed === 1, action: r.action, signals: JSON.parse(r.signals)});
   return {
@@ -25,8 +28,20 @@ CREATE INDEX IF NOT EXISTS tone_decisions_review ON tone_decisions(review_id);`)
     },
     forReview(reviewId) { return db.prepare('SELECT * FROM tone_decisions WHERE review_id=? ORDER BY id').all(String(reviewId)).map(row); },
     recent(n = 200) { return db.prepare('SELECT * FROM tone_decisions ORDER BY id DESC LIMIT ?').all(n).map(row); },
+    // Phase 2: the AI tie-break answer for one advert (its tone, short quotes from the advert and a rationale).
+    tiebreak(key) { const r = db.prepare('SELECT * FROM tone_ai_tiebreaks WHERE advert_key=?').get(String(key)); return r ? {reviewId: r.review_id, createdAt: r.created_at, model: r.model, candidates: JSON.parse(r.candidates), answer: JSON.parse(r.answer)} : null; },
+    saveTiebreak(t) {
+      db.prepare('INSERT INTO tone_ai_tiebreaks VALUES(?,?,?,?,?,?,?) ON CONFLICT(advert_key) DO NOTHING').run(String(t.key), String(t.reviewId), Number(t.createdAt) || Date.now(), String(t.advisorVersion),
+        String(t.model || ''), JSON.stringify(t.candidates || []), JSON.stringify({tone: t.answer.tone, evidence: (t.answer.evidence || []).slice(0, 4), rationale: String(t.answer.rationale || '').slice(0, 400)}));
+    },
     close() { db.close(); }
   };
+}
+
+// One saved tie-break per advert, rules version and offered tones: a changed advert or new rules ask afresh.
+export function toneTiebreakKey({advice, jobTitle = '', advertText = ''}) {
+  const scores = advice?.scores || {}, offered = Object.keys(scores).sort((a, b) => scores[b] - scores[a]).slice(0, 3).sort();
+  return createHash('sha256').update(JSON.stringify([advice?.version, offered, String(jobTitle).trim(), String(advertText).trim()])).digest('hex');
 }
 
 // The decision row for one polish: what was suggested and what you chose. Signals are tone, points and matched words only.

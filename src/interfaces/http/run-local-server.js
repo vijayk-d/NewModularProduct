@@ -26,6 +26,7 @@ import {createQuestionAnswerWriter} from '../../infrastructure/refinement/perple
 import {createRecruiterReplyWriter} from '../../infrastructure/refinement/perplexity-recruiter-reply-adapter.js';
 import {createEvidenceDraftWriter} from '../../infrastructure/refinement/perplexity-evidence-draft-adapter.js';
 import {createAdvertRequirementsReader} from '../../infrastructure/refinement/perplexity-advert-requirements-adapter.js';
+import {createToneTiebreakReader} from '../../infrastructure/refinement/perplexity-tone-tiebreak-adapter.js';
 import {createAdvertRequirementsFileStore} from '../../infrastructure/advert-requirements-file.js';
 import {createEmailOpenSignalsFileStore} from '../../infrastructure/email-open-signals-file.js';
 import {createLinkTrackingFileStore} from '../../infrastructure/link-tracking-file.js';
@@ -235,6 +236,7 @@ cvInventoryRepository.load().then(inv=>{jobScoutRoles=(inv?.cv_inventory?.cvs||i
 const server = createLocalServer({
   jobScoutStore,
   toneDecisionStore,
+  toneTiebreakReader:createToneTiebreakReader({apiKey:config.integrations.perplexity.apiKey,enabled:config.features.enableCoverLetterRefinement&&featureEnabled('tone-advisor-ai')}),
   jobScoutSources,
   jobScoutReviewer,
   jobScoutDailyTime:process.env.JOB_SCOUT_DAILY_TIME,

@@ -750,7 +750,21 @@ export function toneChoiceText(advice, selectedTone) {
   return advice.primary === selectedTone || advice.secondary === selectedTone ? 'Your Letter tone matches the suggestion.'
     : 'Your Letter tone is ' + escapeHtml(toneLabel(selectedTone)) + '. The suggestion is advice only: it does not change your choice.';
 }
-export function renderToneAdvice(advice, selectedTone = 'professional') {
+// Phase 2: the AI tie-break, for a close call only. A button (when the feature is on) or the saved answer.
+export function renderToneTiebreak(advice, toneAi) {
+  if (!toneAi || advice.confidence === 'high') return '';
+  const saved = toneAi.saved;
+  if (saved) return `<div data-tone-ai-result>${toneTiebreakResultHtml(saved)}</div>`;
+  if (!toneAi.available) return '';
+  const cost = Number(toneAi.estimateUsd) || 0;
+  return `<p><button type="button" data-tone-ai>Ask AI to break the tie (up to $${cost.toFixed(4)})</button> <span data-tone-ai-status role="status" aria-live="polite">Sends the job title and advert text only. One paid request, saved for this advert, never retried. Advice only.</span></p><div data-tone-ai-result hidden></div>`;
+}
+export function toneTiebreakResultHtml(r) {
+  const quotes = (r.quotes || []).map(q => `<li>“${escapeHtml(q.quote)}”${q.why ? ' — ' + escapeHtml(q.why) : ''}</li>`).join('');
+  return `<p><strong>AI tie-break: ${escapeHtml(toneLabel(r.tone))}</strong> · ${escapeHtml({high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence'}[r.confidence] || '')}${r.cached ? ' · saved answer, no new cost' : ''}</p>`
+    + `<p>${escapeHtml(r.note || '')}</p>${quotes ? `<ul>${quotes}</ul>` : ''}${r.rationale ? `<p>${escapeHtml(r.rationale)}</p>` : ''}${r.dropped ? `<p>${r.dropped} quote(s) not found in the advert were ignored.</p>` : ''}`;
+}
+export function renderToneAdvice(advice, selectedTone = 'professional', toneAi = null) {
   if (!advice?.primary) return '';
   const confidence = {high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence'}[advice.confidence] || '';
   const matches = advice.primary === selectedTone || advice.secondary === selectedTone;
@@ -759,6 +773,7 @@ export function renderToneAdvice(advice, selectedTone = 'professional') {
           <p><strong>Suggested tone: ${escapeHtml(toneLabel(advice.primary))}</strong>${advice.secondary ? ` (or ${escapeHtml(toneLabel(advice.secondary))})` : ''} · ${escapeHtml(confidence)}</p>
           <p data-tone-advice-choice>${toneChoiceText(advice, selectedTone)}</p>
           ${advice.note ? `<p>${escapeHtml(advice.note)}</p>` : ''}
+          ${renderToneTiebreak(advice, toneAi)}
           <details><summary>Why this tone</summary><ul>${reasons}</ul><p>Worked out from the advert by fixed rules (${escapeHtml(advice.version)}); no provider call and no cost. Your choice is recorded when you polish, to tune the rules later.</p></details>
         </div>`;
 }
@@ -779,7 +794,7 @@ export function renderRefinementPanel({
   relationshipSource = 'default',
   relationshipSuggestion = null,
   allowWithoutOrganisationResearch = false,
-  letterLengthMode='standard',qualityMaximumWords=500,rejectedRefinementProposal=null,allowOverLength=false,toneAdvice=null
+  letterLengthMode='standard',qualityMaximumWords=500,rejectedRefinementProposal=null,allowOverLength=false,toneAdvice=null,toneAi=null
 }) {
   const values = getSelectableCompanyValues(research);
   const selectedTone = normalizeLetterTone(letterTone);
@@ -831,7 +846,7 @@ export function renderRefinementPanel({
         <select id="cover-letter-tone" name="letterTone">
           ${LETTER_TONES.map(tone => `<option value="${tone.value}"${tone.value === selectedTone ? ' selected' : ''}>${escapeHtml(tone.label)}</option>`).join('')}
         </select>
-        ${renderToneAdvice(toneAdvice, selectedTone)}
+        ${renderToneAdvice(toneAdvice, selectedTone, toneAi)}
         <input type="hidden" name="webSearchEnabled" value="false">
         <label>
           <input type="checkbox" name="webSearchEnabled" value="true"${refinementLastAttempt?.webSearchEnabled===false?'':' checked'}>
@@ -902,6 +917,9 @@ export function renderRefinementPanel({
             ? `<h3>Warnings</h3><ul>${refinementProposal.warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join('')}</ul>`
             : ''
         }
+        ${Array.isArray(refinementProposal.toneFlags) && refinementProposal.toneFlags.length
+          ? `<div class="rich-editor-notice" data-tone-flags><p><strong>Tone check</strong> (advice only; it does not block using this proposal)</p><ul>${refinementProposal.toneFlags.map(f => `<li>${escapeHtml(f)}</li>`).join('')}</ul></div>`
+          : ''}
         <form id="apply-refinement-form" method="post" action="/cover-letter-refinement/apply"${proposalAutoApplyEligible(refinementProposal,rejectedRefinementProposal,qualityMaximumWords)?' data-auto-apply-eligible="true"':''}>
           <input type="hidden" name="reviewId" value="${escapeHtml(reviewId)}"><input type="hidden" name="proposalBodyVersion" value="${crypto.createHash('sha256').update(String(refinementProposal.proposedDraft||'')).digest('hex')}">
           ${rejectedRefinementProposal?.lengthCheckFailed ? (() => { const q = rejectedRefinementProposal.quality || {}; return `<label class="length-override" data-length-override><input type="checkbox" name="acceptOverLength" value="true"> Use it anyway: I have checked the length${Number.isFinite(q.wordCount) && Number.isFinite(q.maximumWords) ? ` (${q.wordCount} words; the ${escapeHtml(q.mode || 'selected')} limit is ${q.maximumWords})` : ''}.</label>`; })() : ''}
@@ -1060,7 +1078,8 @@ export function renderApplicationReview({
   contactLinking = null
 ,
   relationshipSuggestion = null,
-  subjectLockedReason = ''}) {
+  subjectLockedReason = '',
+  toneAi = null}) {
   const relationshipChoice = effectiveRelationship(formData || {}, relationshipSuggestion);
   const bestCv = prepared.recommendation?.bestCv || {};
   const alternativeCv = prepared.recommendation?.alternativeCv || null;
@@ -1095,6 +1114,7 @@ export function renderApplicationReview({
     applicationRoleVersion:roleState?.version||'',
     letterLengthMode,qualityMaximumWords,rejectedRefinementProposal,allowOverLength,
     advertiserRelationship:relationshipChoice.relationship,
+    toneAi,
     toneAdvice:adviseLetterTone({jobTitle:formData.jobTitle,advertText:formData.jobDescriptionText,organisationName:formData.organisationName,advertiserRelationship:relationshipChoice.relationship,emailAdvert:/^https:\/\/recruiter-email\.invalid\//.test(String(formData.jobAdvertLink||''))}),
     relationshipSource:relationshipChoice.source,
     relationshipSuggestion,
