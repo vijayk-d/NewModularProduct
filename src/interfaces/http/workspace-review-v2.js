@@ -14,7 +14,7 @@ export function mountChoiceCards(select,{title,kind,reviewId='',doc=select.owner
   const old=doc.querySelector('label[for="'+select.id+'"]');if(old){old.hidden=true;old.dataset.workspaceOldLabel='true';}
   select.hidden=true;select.dataset.workspaceChoiceCarrier='true';
   state={box,options,signature:'',base:select.value,key:'workspace-choice-v2:'+reviewId+':'+kind};select.__workspaceChoice=state;
-  const saved=storage(doc,state.key);if(saved?.base===state.base&&[...select.options].some(o=>o.value===saved.value)){select.value=saved.value;if(kind==='model')select.dataset.selectionExplicit='true';}
+  const saved=storage(doc,state.key);if(saved?.base===state.base&&[...select.options].some(o=>o.value===saved.value)){select.value=saved.value;if(kind==='model'||kind==='tone')select.dataset.selectionExplicit='true';}
   const remember=()=>storage(doc,state.key,{base:state.base,value:select.value});
   select.addEventListener('change',()=>{remember();mountChoiceCards(select,{title,kind,reviewId,doc});});
   select.addEventListener('polishing-options-updated',()=>{if(state.rememberNext){remember();state.rememberNext=false;}mountChoiceCards(select,{title,kind,reviewId,doc});});
@@ -25,7 +25,7 @@ export function mountChoiceCards(select,{title,kind,reviewId='',doc=select.owner
   const focusedValue=state.options.contains?.(doc.activeElement)?doc.activeElement.value:null;
   state.signature=signature;state.options.replaceChildren();
   for(const option of select.options){const label=node(doc,'label');label.className='workspace-choice-card';const radio=node(doc,'input');radio.type='radio';radio.name='workspace-'+kind+'-choice';radio.value=option.value;radio.disabled=option.disabled;const parts=String(option.textContent||option.label||option.value).split(' — ');const text=node(doc,'span');text.appendChild(node(doc,'strong',parts.shift()));if(parts.length)text.appendChild(node(doc,'small',parts.join(' — ')));label.append(radio,text);
-   radio.addEventListener('change',()=>{if(!radio.checked)return;select.value=radio.value;if(kind==='model')select.dataset.selectionExplicit='true';select.dispatchEvent(eventFor(doc,'change'));});state.options.appendChild(label);
+   radio.addEventListener('change',()=>{if(!radio.checked)return;select.value=radio.value;if(kind==='model'||kind==='tone')select.dataset.selectionExplicit='true';select.dispatchEvent(eventFor(doc,'change'));});state.options.appendChild(label);
   }
   if(focusedValue!==null)for(const radio of state.options.querySelectorAll('input[type="radio"]'))if(radio.value===focusedValue)radio.focus?.({preventScroll:true});
  }

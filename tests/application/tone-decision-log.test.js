@@ -66,4 +66,8 @@ test('polishing records the suggested and the chosen tone; the tone sent to poli
   assert.equal(row.suggestedPrimary, 'technical');
   assert.equal(row.chosenTone, 'warm');
   assert.equal(row.followed, false);
+  assert.equal(row.action, 'polish');
+  const auto = await fetch(url + '/cover-letter-refinement', {method: 'POST', headers: {origin: url}, body: new URLSearchParams({reviewId: 'r', applicationRoleVersion: version, letterTone: 'technical', toneSetBy: 'automation'})});
+  assert.equal(auto.status, 200);
+  assert.deepEqual(decisions.forReview('r').map(d => [d.chosenTone, d.action]), [['warm', 'polish'], ['technical', 'polish-auto']], 'a tone set by automation is marked');
 });
