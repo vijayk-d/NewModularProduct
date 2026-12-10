@@ -54,3 +54,11 @@ test('toss a coin between two tones on the review page; the draw is shown and th
   await expect(page.locator('[data-tone-toss-result]')).toHaveAttribute('data-tone-toss-drawn', 'concise');
   await expect(page.locator('[data-tone-toss-button]')).toHaveCount(0);
 });
+
+test('Tone tuning shows whether "adverts like this one" is on and how much data it has', async ({page, app}) => {
+  await page.goto(app.url + '/insights/tone/tuning');
+  const section = page.getByRole('region', {name: 'Adverts like this one'});
+  await expect(section.locator('[data-similarity-state]')).toHaveAttribute('data-similarity-state', 'off');
+  await expect(section).toContainText('Needs at least 21 earlier applications');
+  await expect(section).toContainText('no download, no provider call');
+});

@@ -38,7 +38,10 @@ const round = n => Math.round(n * 100) / 100;
 // tuning (phase 4): adjustments you approved on the Tone tuning page, each {id, contextTone, stratum, toTone, points}. One
 // applies when the untuned suggestion is its contextTone for an advert of its kind (agency, employer or all); it adds its
 // points to the tone you usually chose instead. Never used on a short advert, where the default stands.
-export function adviseLetterTone({jobTitle = '', advertText = '', organisationName = '', advertiserRelationship = '', emailAdvert = false, tuning = []} = {}) {
+// similar (phase 5, optional): the tone you chose for the adverts most like this one (see tone-similarity.js); adds up to
+// SIMILAR_POINTS to that tone as one more signal. Not used on a short advert.
+export const SIMILAR_POINTS = 1.5;
+export function adviseLetterTone({jobTitle = '', advertText = '', organisationName = '', advertiserRelationship = '', emailAdvert = false, tuning = [], similar = null} = {}) {
   const title = String(jobTitle || ''), text = String(advertText || ''), all = title + '\n' + text + '\n' + String(organisationName || '');
   const words = text.split(/\s+/).filter(Boolean).length;
   const scores = Object.fromEntries(TONE_IDS.map(t => [t, 0]));
@@ -70,6 +73,12 @@ export function adviseLetterTone({jobTitle = '', advertText = '', organisationNa
   if (contractions + exclaims >= 3) add('warm', 0.5, 'Informal advert wording (contractions or exclamation marks)', [...new Set((text.match(CONTRACTION) || []).map(s => s.toLowerCase()))]);
   if (FORMAL.test(text)) add('professional', 0.5, 'Formal advert wording', [quote(text, FORMAL)]);
 
+  const usedSimilar = Boolean(similar && words >= 80 && TONE_IDS.includes(similar.tone) && similar.share > 0);
+  if (usedSimilar) {
+    const n = similar.neighbours?.length || 0, examples = (similar.neighbours || []).filter(x => x.tone === similar.tone).slice(0, 2).map(x => x.label).filter(Boolean);
+    add(similar.tone, SIMILAR_POINTS * Math.min(1, similar.share), 'Adverts like this one: you chose this tone for ' + (similar.count ?? '') + ' of the ' + n + ' most similar earlier applications' + (examples.length ? ' (' + examples.join('; ') + ')' : ''));
+    reasons[reasons.length - 1].similar = true;
+  }
   for (const t of TONE_IDS) scores[t] = round(scores[t]);
   const rankTones = () => [...TONE_IDS].sort((a, b) => scores[b] - scores[a] || (a === 'professional' ? -1 : b === 'professional' ? 1 : 0));
   const untuned = rankTones()[0], stratum = stratumOf(advertiserRelationship), applied = [];
@@ -92,6 +101,6 @@ export function adviseLetterTone({jobTitle = '', advertText = '', organisationNa
   }
   const secondary = confidence === 'high' || second === primary || scores[second] <= 0 ? null : second;
   const keep = new Set([primary, secondary].filter(Boolean));
-  return {version: TONE_ADVISOR_VERSION + (applied.length ? '+t' + applied.map(a => a.id).join('.') : ''), untunedPrimary: untuned, primary, secondary, confidence, scores, advertWords: words, note,
+  return {version: TONE_ADVISOR_VERSION + (usedSimilar ? '+s' : '') + (applied.length ? '+t' + applied.map(a => a.id).join('.') : ''), untunedPrimary: untuned, primary, secondary, confidence, scores, advertWords: words, note,
     reasons: reasons.filter(r => keep.has(r.tone)).sort((a, b) => b.points - a.points)};
 }

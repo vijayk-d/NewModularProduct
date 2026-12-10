@@ -84,6 +84,8 @@ import { adviseLetterTone } from "../../domain/cover-letter/tone-advisor.js";
 import { toneDecision } from "../../infrastructure/tone-advisor/sqlite-tone-decision-store.js";
 import { createToneAdviceHandler, savedTiebreak, adviceForReview } from "./tone-advice-http.js";
 import { createToneOutcomesHandler } from "./tone-outcomes-http.js";
+import { latestChoices } from "../../domain/cover-letter/tone-tuning.js";
+import { buildSimilarityIndex, similarAdvertsTone, similarityCheck } from "../../domain/cover-letter/tone-similarity.js";
 import { estimateToneTiebreakUsd } from "../../infrastructure/refinement/perplexity-tone-tiebreak-adapter.js";
 import { toneCandidates } from "../../domain/cover-letter/tone-tiebreak.js";
 import { toneStyleCheck } from "../../domain/cover-letter/tone-style-check.js";
@@ -303,6 +305,7 @@ export function createLocalServer({
   toneDecisionStore = null,
   toneTiebreakReader = null,
   toneCoinTossEnabled = () => featureEnabled("tone-coin-toss"),
+  toneSimilarityEnabled = () => featureEnabled("tone-similarity"),
   toneRandom = Math.random,
   jobScoutSources = [],
   jobScoutReviewer = null,
@@ -419,13 +422,37 @@ export function createLocalServer({
   // Tone advisor phase 2: whether the AI tie-break button can show, its upper cost estimate, and any saved answer.
   // Tone advisor phase 4: the adjustments you approved on the Tone tuning page (none until you approve one).
   function activeToneTuning() { try { return (toneDecisionStore?.tuning?.() || []).filter(t => !t.retiredAt); } catch { return []; } }
+  // Tone advisor phase 5: your earlier applications with the tone you chose (last polish), for "adverts like this one".
+  // Rebuilt at most once a minute, or when a new tone choice is recorded. Local only.
+  let toneExampleCache = {at: 0, count: -1, examples: [], index: null};
+  function toneExamples() {
+    try {
+      const decisions = toneDecisionStore?.decisions?.() || [];
+      if (toneExampleCache.count === decisions.length && Date.now() - toneExampleCache.at < 60000) return toneExampleCache;
+      const examples = [];
+      for (const c of latestChoices(decisions, [], toneDecisionStore?.tuning?.() || [])) {
+        const f = reviewStore.get(c.reviewId)?.formData;
+        if (!f?.jobDescriptionText) continue;
+        examples.push({reviewId: c.reviewId, tone: c.chosen, suggested: c.suggested, text: String(f.jobTitle || '') + '\n' + String(f.jobDescriptionText), label: [f.organisationName, f.jobTitle].filter(Boolean).join(', ').slice(0, 80)});
+      }
+      toneExampleCache = {at: Date.now(), count: decisions.length, examples, index: buildSimilarityIndex(examples)};
+    } catch { toneExampleCache = {at: Date.now(), count: -1, examples: [], index: null}; }
+    return toneExampleCache;
+  }
+  function toneSimilarFor(review, reviewId = '') {
+    try {
+      if (!toneSimilarityEnabled()) return null;
+      const f = review?.formData || {};
+      return similarAdvertsTone(toneExamples().index, String(f.jobTitle || '') + '\n' + String(f.jobDescriptionText || ''), {excludeReviewId: reviewId || null});
+    } catch { return null; }
+  }
   function toneAiState(review, reviewId = '') {
     try {
-      const tuning = activeToneTuning(), f = review?.formData || {}, advice = adviceForReview(review, relationshipSuggestionFor(review), tuning);
+      const tuning = activeToneTuning(), similar = toneSimilarFor(review, reviewId), f = review?.formData || {}, advice = adviceForReview(review, relationshipSuggestionFor(review), tuning, similar);
       let coinToss = null;
       try { coinToss = {enabled: Boolean(toneCoinTossEnabled()) && Boolean(toneDecisionStore), saved: reviewId ? toneDecisionStore?.coinToss?.(reviewId) || null : null}; } catch { coinToss = null; }
       return {available: Boolean(toneTiebreakReader?.available), estimateUsd: estimateToneTiebreakUsd({jobTitle: f.jobTitle, advertText: f.jobDescriptionText, candidates: toneCandidates(advice)}),
-        saved: savedTiebreak(review, toneDecisionStore, relationshipSuggestionFor(review), tuning), tuning, coinToss};
+        saved: savedTiebreak(review, toneDecisionStore, relationshipSuggestionFor(review), tuning, similar), tuning, similar, coinToss};
     } catch { return null; }
   }
   function relationshipSuggestionFor(review) {
@@ -549,7 +576,7 @@ export function createLocalServer({
   // Read-only Gmail picker for "Add an advert from any job site": a test passes {mailbox,listThreads,readThread}; null switches it off.
   const advertReader=gmailAdvertReader!==undefined?gmailAdvertReader:(gmailReplyReadingEnabled()?{mailbox:String(process.env.GMAIL_FROM_ADDRESS||'').trim(),listThreads:args=>readRecentEmailThreads(args),readThread:args=>readEmailThread(args)}:null);
   const gmailAdvertPicker=advertReader?createGmailAdvertPicker(advertReader):null;
-  const handleToneAdvice=createToneAdviceHandler({getReview:id=>reviewStore.get(id),relationshipSuggestionFor,store:toneDecisionStore,reader:toneTiebreakReader,sendJson,log:event=>writeDiagnostic(event,{}),tuning:activeToneTuning,coinTossEnabled:()=>Boolean(toneCoinTossEnabled()),random:toneRandom});
+  const handleToneAdvice=createToneAdviceHandler({getReview:id=>reviewStore.get(id),relationshipSuggestionFor,store:toneDecisionStore,reader:toneTiebreakReader,sendJson,log:event=>writeDiagnostic(event,{}),tuning:activeToneTuning,similarFor:toneSimilarFor,coinTossEnabled:()=>Boolean(toneCoinTossEnabled()),random:toneRandom});
   const handleJobs=createJobImportHandler({service:jobImportService,getReview:id=>reviewStore.get(id),contactStore:recruiterContactStore,sendJson,sendText,reviews:reviewStore,outreach:outreachRepository,portalExports,gmailPicker:gmailAdvertPicker});
   const handleSavedDelete=createSavedApplicationDeleteHandler({store:reviewStore,contactStore:recruiterContactStore,outreachRepository,sendJson,sendText});
   const handleOrganisationContacts=createOrganisationContactHandler({contactStore:recruiterContactStore,outreachRepository,getReview:id=>reviewStore.get(id),sendJson});
@@ -581,7 +608,7 @@ export function createLocalServer({
   const handleLetterGate=createLetterGateHandler({reviewStore,sendJson,sendText});
   const handleInsights=createInsightsHandler({snapshot:insightsSnapshot,learning:evidenceLearning,sendJson,sendHtml});
   // Tone advisor phase 3: reply categories you confirm and read-only results per tone family (/insights/tone).
-  const handleToneOutcomes=createToneOutcomesHandler({snapshot:insightsSnapshot,store:toneDecisionStore,sendJson,sendHtml});
+  const handleToneOutcomes=createToneOutcomesHandler({snapshot:insightsSnapshot,store:toneDecisionStore,sendJson,sendHtml,similarity:()=>({enabled:Boolean(toneSimilarityEnabled()),check:similarityCheck(toneExamples().examples)})});
   // Email opens from your tracker's alert emails (read-only, free); counts saved in their own file.
   const emailOpenService=createEmailOpenService({store:emailOpenSignalsStore||createMemoryEmailOpenSignalsStore(),sentEmails:()=>outreachRepository?.listSentEmails?.()||[],queueItems:()=>outreachRepository?.list?.()||[],mailbox:String(process.env.GMAIL_FROM_ADDRESS||'').trim(),
     readAlerts:gmailTrackingReader!==undefined?gmailTrackingReader:(gmailReplyReadingEnabled()?args=>readTrackingAlerts(args):null)});
@@ -1466,7 +1493,7 @@ export function createLocalServer({
       review.letterTone = letterTone;
       // Tone advisor phase 1: record what it suggested and what you chose. Advisory only; a failure never blocks polishing.
       try{toneDecisionStore?.record(toneDecision({reviewId,chosenTone:letterTone,advice:adviseLetterTone({jobTitle:review.formData.jobTitle,advertText:review.formData.jobDescriptionText,organisationName:review.formData.organisationName,
-        advertiserRelationship:effectiveRelationship(review.formData,relationshipSuggestionFor(review)).relationship,emailAdvert:/^https:\/\/recruiter-email\.invalid\//.test(String(review.formData.jobAdvertLink||'')),tuning:activeToneTuning()})}));}catch{writeDiagnostic('tone_decision_not_recorded',{reviewId});}
+        advertiserRelationship:effectiveRelationship(review.formData,relationshipSuggestionFor(review)).relationship,emailAdvert:/^https:\/\/recruiter-email\.invalid\//.test(String(review.formData.jobAdvertLink||'')),tuning:activeToneTuning(),similar:toneSimilarFor(review,reviewId)})}));}catch{writeDiagnostic('tone_decision_not_recorded',{reviewId});}
       polishingModel = normalizePolishingModel(formBody.values.get('polishingModel') || polishingModel);
       review.polishingModel = polishingModel;
       const cvEvidence = cvEvidenceLoader ? await cvEvidenceLoader(review) : {};
