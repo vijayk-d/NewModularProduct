@@ -17,7 +17,8 @@ advisor_version TEXT NOT NULL,suggested_primary TEXT NOT NULL,suggested_secondar
 followed INTEGER NOT NULL,action TEXT NOT NULL,signals TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS tone_decisions_review ON tone_decisions(review_id);
 CREATE TABLE IF NOT EXISTS tone_ai_tiebreaks(advert_key TEXT PRIMARY KEY,review_id TEXT NOT NULL,created_at INTEGER NOT NULL,advisor_version TEXT NOT NULL,
-model TEXT NOT NULL,candidates TEXT NOT NULL,answer TEXT NOT NULL);`);
+model TEXT NOT NULL,candidates TEXT NOT NULL,answer TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tone_reply_categories(review_id TEXT PRIMARY KEY,category TEXT NOT NULL,based_on_outcome TEXT NOT NULL,confirmed_at INTEGER NOT NULL,rules_version TEXT NOT NULL);`);
   const row = r => ({id: r.id, reviewId: r.review_id, decidedAt: r.decided_at, advisorVersion: r.advisor_version, suggestedPrimary: r.suggested_primary,
     suggestedSecondary: r.suggested_secondary || null, confidence: r.confidence, chosenTone: r.chosen_tone, followed: r.followed === 1, action: r.action, signals: JSON.parse(r.signals)});
   return {
@@ -34,6 +35,12 @@ model TEXT NOT NULL,candidates TEXT NOT NULL,answer TEXT NOT NULL);`);
       db.prepare('INSERT INTO tone_ai_tiebreaks VALUES(?,?,?,?,?,?,?) ON CONFLICT(advert_key) DO NOTHING').run(String(t.key), String(t.reviewId), Number(t.createdAt) || Date.now(), String(t.advisorVersion),
         String(t.model || ''), JSON.stringify(t.candidates || []), JSON.stringify({tone: t.answer.tone, evidence: (t.answer.evidence || []).slice(0, 4), rationale: String(t.answer.rationale || '').slice(0, 400)}));
     },
+    // Phase 3: the reply category you confirmed for one application, and the outcome it was based on. One row per application.
+    confirmCategory(c) {
+      db.prepare('INSERT INTO tone_reply_categories VALUES(?,?,?,?,?) ON CONFLICT(review_id) DO UPDATE SET category=excluded.category,based_on_outcome=excluded.based_on_outcome,confirmed_at=excluded.confirmed_at,rules_version=excluded.rules_version')
+        .run(String(c.reviewId), String(c.category), String(c.basedOn || ''), Number(c.confirmedAt) || Date.now(), String(c.rulesVersion));
+    },
+    categories() { return db.prepare('SELECT * FROM tone_reply_categories').all().map(r => ({reviewId: r.review_id, category: r.category, basedOn: r.based_on_outcome, confirmedAt: r.confirmed_at, rulesVersion: r.rules_version})); },
     close() { db.close(); }
   };
 }

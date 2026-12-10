@@ -20,7 +20,7 @@ test('the tie-break is a separate paid-API feature that needs polishing switched
   assert.deepEqual(f.requires, ['cover-letter-refinement']);
   assert.equal(f.risk, 'paid-api');
   const contract = JSON.parse(readFileSync(new URL('../../tools/deploy/storage-contract.json', import.meta.url), 'utf8'));
-  assert.deepEqual(contract.additiveStores.find(s => s.file === 'tone-decisions-v1.db').tables, ['tone_decisions', 'tone_ai_tiebreaks']);
+  assert.deepEqual(contract.additiveStores.find(s => s.file === 'tone-decisions-v1.db').tables, ['tone_decisions', 'tone_ai_tiebreaks', 'tone_reply_categories']);
 });
 
 test('the request carries the job title, the advert and the three offered tones only, restricted to those tones', () => {
