@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
-// Post/Redirect/Get for an application's actions. A browser form submit (Polish, Apply) is answered with a redirect to
+// Post/Redirect/Get for an application's actions. A browser form submit for any application action (Polish, Apply, research, CV choice, contacts, role title) is answered with a redirect to
 // the application's own address, /applications/<id>, so the address bar always names the application and refreshing
 // never resubmits the form. The page the action produced (with its one-off warnings and focus) is held here in memory
 // and served once on that redirect; after that the address shows the saved application from the database.
 // Scripts and tests that post with fetch get the page directly, exactly as before.
 
-export const AFTER_ACTION_ROUTES = new Set(['/cover-letter-refinement', '/cover-letter-refinement/apply']);
+export const AFTER_ACTION_ROUTES = new Set([
+  '/cover-letter-refinement', '/cover-letter-refinement/apply', '/cover-letter-refinement/reassess-length',
+  '/organisation-research', '/review-cv-selection', '/review-role-title', '/recruiter-contacts/link'
+]);
 const REVIEW_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 export function isBrowserNavigation(request) {

@@ -42,7 +42,7 @@ test('one-off pages are served once, only for their own application, and expire'
   const b = pages.keep('app-1', '/cover-letter-refinement/apply', 'B'); t = 1000;
   assert.equal(pages.take('app-1', b), null, 'expired');
   assert.equal(pages.keep('../x', '/cover-letter-refinement', 'C'), '', 'unsafe ids are refused');
-  assert.equal(pages.keep('app-1', '/review-cv-selection', 'C'), '', 'only Polish and Apply');
+  assert.equal(pages.keep('app-1', '/review-subject-save', 'C'), '', 'only application page actions');
   pages.keep('app-1', '/cover-letter-refinement', '1'); pages.keep('app-1', '/cover-letter-refinement', '2'); pages.keep('app-1', '/cover-letter-refinement', '3');
   assert.equal(pages.size, 2, 'bounded');
 });
@@ -103,5 +103,24 @@ test('posts from scripts and tests still get the page directly, and unknown appl
     assert.equal(missing.status, 410);
     const stale = await fetch(app.url + '/applications/app-1?view=not-a-token');
     assert.equal(stale.status, 200, 'an old link shows the saved application');
+  } finally { await app.close(); }
+});
+
+test('research, CV choice and contact linking from the browser also return to /applications/<id>', async () => {
+  const app = await start();
+  try {
+    for (const [route, form] of [
+      ['/organisation-research', { reviewId: 'app-1' }],
+      ['/review-cv-selection', { reviewId: 'app-1', selectedCvRoleCode: 'PM' }],
+      ['/recruiter-contacts/link', { reviewId: 'app-1' }]
+    ]) {
+      const posted = await browserPost(app.url + route, new URLSearchParams(form));
+      assert.equal(posted.status, 303, route);
+      assert.match(posted.location, /^\/applications\/app-1\?view=/, route);
+      const html = await (await fetch(app.url + posted.location)).text();
+      assert.match(html, new RegExp('<html[^>]*data-after-action="' + route.replaceAll('/', '\\/') + '"'), route);
+    }
+    const subject = await browserPost(app.url + '/review-subject-save', new URLSearchParams({ reviewId: 'app-1' }));
+    assert.notEqual(subject.status, 303, 'the subject editor saves with fetch and is left alone');
   } finally { await app.close(); }
 });
