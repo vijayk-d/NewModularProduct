@@ -43,6 +43,27 @@ test('the Job Scout page runs, ranks, dismisses and notes imports through the lo
   } finally { await close(); }
 });
 
+test('the status filter shows New, Import opened or Already imported adverts, with counts', async () => {
+  const {base, post, close} = await server({jobScoutSources: [createFixedAdvertSource([ad('301'), ad('303', 'Senior Delivery Manager'), ad('302', 'Chef')])]});
+  try {
+    await post('/api/job-scout/run', {});
+    await post('/api/job-scout/import-opened', {key: 'linkedin:303'});
+    const keys = page => [...page.matchAll(/data-candidate="([^"]+)"/g)].map(m => m[1]).sort();
+    const all = await (await fetch(base + '/job-scout')).text();
+    assert.deepEqual(keys(all), ['linkedin:301', 'linkedin:302', 'linkedin:303']);
+    assert.match(all, /data-filter="all" aria-current="true">All \(3\)/);
+    assert.match(all, /data-filter="new"[^>]*>New \(2\)/);
+    assert.match(all, /data-filter="opened"[^>]*>Import opened \(1\)/);
+    assert.match(all, /data-filter="imported"[^>]*>Already imported or applied \(0\)/);
+    assert.deepEqual(keys(await (await fetch(base + '/job-scout?status=new')).text()), ['linkedin:301', 'linkedin:302']);
+    assert.deepEqual(keys(await (await fetch(base + '/job-scout?status=opened')).text()), ['linkedin:303']);
+    const none = await (await fetch(base + '/job-scout?status=imported')).text();
+    assert.deepEqual(keys(none), []);
+    assert.match(none, /No shortlisted adverts match this filter\. Showing only: Already imported or applied\./);
+    assert.match(await (await fetch(base + '/job-scout?status=<x>')).text(), /data-filter="all" aria-current="true"/, 'an unknown filter shows everything');
+  } finally { await close(); }
+});
+
 test('reading alerts needs the toggle; rescoring works without it; cross-site calls are refused', async () => {
   const {base, post, close} = await server({jobScoutEnabled: () => ({scout: false, daily: false})});
   try {

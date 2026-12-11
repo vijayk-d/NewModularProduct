@@ -52,6 +52,20 @@ test('Job Scout: run, see a ranked shortlist with reasons, dismiss and restore, 
   await expect(page.locator('#scout-status')).toContainText('use your advert reader there to import it');
   await page.reload();
   await expect(page.locator('[data-candidate="linkedin:401"] [data-status]')).toHaveText('Import opened');
+
+  // Status filter: only the advert whose import was opened, then only the new ones; the filter survives a reload.
+  await page.locator('[data-filter="opened"]').click();
+  await expect(page).toHaveURL(/\/job-scout\?status=opened$/);
+  await expect(page.locator('[data-candidate]')).toHaveCount(1);
+  await expect(page.locator('[data-candidate="linkedin:401"]')).toBeVisible();
+  await page.locator('[data-filter="new"]').click();
+  await expect(page.locator('[data-filter="new"]')).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('[data-candidate="linkedin:401"]')).toHaveCount(0);
+  await expect(page.locator('section[aria-labelledby="scout-shortlist"] [data-candidate="linkedin:402"]')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('[data-candidate="linkedin:401"]')).toHaveCount(0);
+  await page.locator('[data-filter="all"]').click();
+  await expect(page.locator('[data-candidate="linkedin:401"]')).toBeVisible();
 });
 
 test('Job Scout fits a phone-width screen without sideways scrolling', async ({page, app}) => {
