@@ -90,6 +90,7 @@ test('"Allow over the word limit" shows next to Polish, remembers the choice, an
   const f = await fixture(t);
   const page = await (await fetch(f.url + '/applications/r')).text();
   assert.match(page, /<input type="checkbox" name="allowOverLength" value="true"> Allow over the word limit/);
+  assert.match(page, /<button type="submit">Polish cover letter<\/button><label class="length-override" data-allow-over-length>/);
   f.store.set('r', {...f.store.get('r'), allowOverLength: true, refinementProposal: {...f.store.get('r').refinementProposal, allowOverLength: true}});
   assert.match(await (await fetch(f.url + '/applications/r')).text(), /name="allowOverLength" value="true" checked>/);
   const response = await apply(f);
