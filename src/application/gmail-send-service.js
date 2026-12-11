@@ -6,7 +6,7 @@ import {randomUUID,createHash} from 'node:crypto';import {realpath,stat,readFile
 import {prepareDraftSnapshot} from './outreach-message-snapshot.js';import {messageEditVersion} from './queue-message-editor.js';import {extractOutreachExperienceBody} from './compose-outreach-letter.js';import {runGmailSendWorker} from './gmail-send-worker-runner.js';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 // A reply in the recruiter's Gmail thread is only ever sent into that thread; these say why it was stopped.
-const REPLY_REASONS={REPLY_THREAD_GONE:'the recruiter’s Gmail thread is no longer there (deleted or moved to Bin)',REPLY_THREAD_MISSING:'the reply is no longer linked to the recruiter’s Gmail thread',REPLY_SUBJECT_CHANGED:'the "Re:" subject of the reply was changed, so Gmail would not keep it in the thread'};
+const REPLY_REASONS={REPLY_THREAD_GONE:'the recruiter’s Gmail thread is no longer there (deleted or moved to Bin)',REPLY_THREAD_MISSING:'the reply is no longer linked to the recruiter’s Gmail thread',REPLY_SUBJECT_CHANGED:'the "Re:" subject of the reply was changed, so Gmail would not keep it in the thread',DRAFT_NOT_FOUND:'the Gmail draft is no longer there and no matching sent email was found in Gmail (it may have been deleted). Check Gmail Sent before drafting again'};
 function fail(m,code='SEND_BLOCKED',statusCode=409){const e=new Error(m);e.code=code;e.statusCode=statusCode;throw e;}
 // One-click send: development on 3000 or production (switched on via /settings/features). Never verification.
 export function oneClickEnvironment(env=process.env){const mode=env.NMP_ENV||'development';return (mode==='development'&&String(env.PORT||'3000')==='3000')||mode==='production';}
@@ -45,6 +45,14 @@ export function createGmailSendService({repository,mailboxPort,env=process.env,r
    const bytes=await readFile(file);if(bytes.length>20*1024*1024)fail('CV exceeds 20 MiB.','SEND_CV');if(tailored&&hash(bytes)!==draft.attachment.sha256)fail('The tailored CV PDF changed after it was queued. Remove and requeue.','SEND_CV');draft.attachment={...draft.attachment,sha256:hash(bytes),sizeBytes:bytes.length};return draft;
   }catch(e){if(e.statusCode)throw e;fail('Selected CV could not be verified.','SEND_CV');}
  }
+ // Hints for finding a draft that was sent from Gmail itself: its Gmail message id, subject and creation time.
+ function draftLookup(item){let created=0;try{const op=item.draftOperationId&&repository.getDraftOperationById?.(item.draftOperationId);const at=op?.createdAt||op?.updatedAt;created=typeof at==='number'?at:Date.parse(at||'')||0;}catch{created=0;}let subject='';try{subject=prepareDraftSnapshot({...item,status:'new'}).subject||'';}catch{subject=String(item.subject||'');}return {draftMessageId:String(item.messageId||''),draftSubject:subject,draftCreatedAt:created};}
+ // Gmail shows the draft as sent from Gmail: record that confirmed send (its real message id), never send again.
+ function sentFromGmail(item,account,r){
+  if(typeof r.messageId!=='string'||!/^[A-Za-z0-9]{1,64}$/.test(r.messageId)||String(r.sendingAccount||'').toLowerCase()!==account.toLowerCase())fail('Preparation failed; nothing sent: invalid Gmail sent receipt','SEND_PREFLIGHT');
+  try{repository.recordConfirmedSend({queueId:item.id,sendingAccount:account,messageId:r.messageId,threadId:r.threadId||''});}catch{fail('This draft was already sent from Gmail (message '+r.messageId+'), but recording it here failed. Nothing was sent again; do not resend.','SENT_IN_GMAIL');}
+  fail('Already sent from Gmail: recorded as sent (message '+r.messageId+'). Nothing was sent again.','SENT_IN_GMAIL');
+ }
  return {getStatus,eligibility,eligibilityContext,cancel({ticket}={}){return {cancelled:tickets.delete(ticket),sent:false};},
  async prepare({queueId,expectedVersion,expectedAccount,expectedRecipient,expectedMode,expectedDraftId}={}){
   const account=gate();if(typeof queueId!=='string'||!queueId)fail('Choose one explicit queue item.');const item=repository.getById(queueId);if(!item)fail('Queue item no longer exists.');
@@ -53,7 +61,8 @@ export function createGmailSendService({repository,mailboxPort,env=process.env,r
   if(bound&&!getStatus().oneClickSendingEnabled)fail('One-click sending is disabled.','SEND_ONE_CLICK_DISABLED',403);
   if(bound&&(!/^[a-f0-9]{64}$/.test(expectedVersion||'')||expectedVersion!==version||String(expectedAccount||'').toLowerCase()!==account.toLowerCase()||String(expectedRecipient||'').toLowerCase()!==item.email.toLowerCase()||expectedMode!==mode||String(expectedDraftId||'')!==String(item.draftId||'')))fail('Selected message/sender/action changed after the Send click. Refresh/review.','SEND_INTENT_CHANGED');
   const draft=mode==='draft'?null:await tracked(await applyGmailSignature(await withCV(item),{account,env,signatureReader}),item);
-  let r;try{r=await runner({payload:{action:'prepare',mode,expectedAddress:account,recipient:item.email,draftId:mode==='draft'?item.draftId:undefined,draft}});}catch{fail('Preparation failed; nothing sent. Check Python/OAuth setup.','SEND_PREFLIGHT',503);}
+  let r;try{r=await runner({payload:{action:'prepare',mode,expectedAddress:account,recipient:item.email,draftId:mode==='draft'?item.draftId:undefined,draft,...(mode==='draft'?draftLookup(item):{})}});}catch{fail('Preparation failed; nothing sent. Check Python/OAuth setup.','SEND_PREFLIGHT',503);}
+  if(mode==='draft'&&r.ok===false&&r.sentInGmail===true&&r.error==='DRAFT_SENT_IN_GMAIL')sentFromGmail(item,account,r);
   if(r.ok!==true||r.sent!==false||r.sendingAttempted!==false||String(r.sendingAccount||'').toLowerCase()!==account.toLowerCase())fail('Preparation failed; nothing sent: '+(REPLY_REASONS[r.error]||r.error||'invalid receipt'),'SEND_PREFLIGHT');
   const summary=r.summary;if(!summary||typeof r.raw!=='string'||summary.recipient?.toLowerCase()!==item.email.toLowerCase()||hash(Buffer.from(r.raw,'base64url'))!==summary.contentHash)fail('Invalid prepared message receipt.');
   if(mode==='draft')assertFrozenDraftPalette(item,summary.bodyHtml);

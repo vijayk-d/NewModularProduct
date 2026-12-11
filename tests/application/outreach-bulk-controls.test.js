@@ -7,6 +7,7 @@ function fixture({items=[item('a'),item('b')],confirm=true,prepareError,commitEr
   if(url.endsWith('send-cancel'))return {cancelled:true};
   if(url.endsWith('send-prepare')){
    if(prepareError===p.queueId)throw new Error('preparation failed');
+   if(p.queueId==='gmail-sent'){const e=new Error('Already sent from Gmail: recorded as sent (message m1). Nothing was sent again.');e.data={code:'SENT_IN_GMAIL'};throw e;}
    return {ticket:p.queueId,expiresAt:expires?now-1:now+300000,mode:repeatRace===p.queueId?'repeat':'new',recipient:p.queueId+'@business.test',subject:'Application',sendingAccount:'sender@business.test',attachments:[{name:'CV.pdf',sizeBytes:10}]};
   }
   if(url.endsWith('send-commit')){if(stopAfterFirst)stopped=true;if(commitError===p.ticket){const e=new Error('uncertain send');e.data={code:'SEND_UNKNOWN'};throw e;}return {sent:true,messageId:'sent-'+p.ticket};}
@@ -66,3 +67,4 @@ test('skip summary explains each distinct reason once with a row count',()=>{
  assert.equal(skipSummary(sel),'Already sent; use explicit row-level Send again. (2 rows) Not polished.');
  assert.equal(skipSummary({skipped:[]}),'');
 });
+test('a draft already sent from Gmail is reported as sent in Gmail, not as a preparation failure',async()=>{const f=fixture({items:[item('gmail-sent'),item('b')]});const r=await f.run();const row=r.results.find(x=>x.id==='gmail-sent');assert.equal(row.kind,'sent_in_gmail');assert.match(row.message,/Nothing was sent again/);assert.equal(r.results.find(x=>x.id==='b').kind,'sent');});

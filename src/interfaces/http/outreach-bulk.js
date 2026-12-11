@@ -41,7 +41,7 @@ async function executeSendBatch({items,ids,api,save,confirm,onProgress=()=>{},is
      results.push({id:item.id,email:item.email,kind:'skipped',message:'Action changed to repeat sending; use row-level Send again.'});continue;
     }
     prepared.push({item,prepared:p});
-   }catch(e){results.push({id:item.id,email:item.email,kind:'not_prepared',message:e.message});
+   }catch(e){results.push({id:item.id,email:item.email,kind:e?.data?.code==='SENT_IN_GMAIL'?'sent_in_gmail':'not_prepared',message:e.message});
     if(/rate.?limit|quota|too many pending|confirmation capacity/i.test(String(e.message||''))){halted=true;results.push(...selected.eligible.slice(index+1).map(i=>({id:i.id,email:i.email,kind:'stopped',message:'Preparation capacity or provider limit reached; run paused.'})));break;}
     if(/too many pending|confirmation capacity/i.test(String(e.message||''))){results.push(...selected.eligible.slice(index+1).map(i=>({id:i.id,email:i.email,kind:'not_prepared',message:'Confirmation capacity reached; use a smaller batch.'})));break;}
    }
