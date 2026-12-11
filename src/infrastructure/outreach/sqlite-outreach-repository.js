@@ -185,6 +185,18 @@ export function createOutreachRepository({ filePath }) {
       return new Set(db.prepare(`SELECT application_key AS a, recipient_key AS r FROM outreach_gmail_draft_operations
         UNION SELECT application_key, recipient_key FROM outreach_gmail_send_attempts`).all().map(row => row.a + '\n' + row.r));
     },
+    // Saved application id -> mail statuses of its queue rows plus 'sent' for confirmed sends; reads two JSON fields, not whole payloads.
+    reviewMailStatuses() {
+      const map = new Map();
+      for (const row of db.prepare(`SELECT json_extract(payload,'$.reviewId') AS id, json_extract(payload,'$.status') AS s FROM outreach_queue
+        UNION ALL SELECT json_extract(payload,'$.reviewId'), 'sent' FROM outreach_sent_emails`).all()) {
+        if (!row.id) continue;
+        const list = map.get(row.id) || [];
+        list.push(String(row.s || ''));
+        map.set(row.id, list);
+      }
+      return map;
+    },
     recordDraftDeletion: draftLedger.recordDeletion,
     recordConfirmedSend({ queueId, sendingAccount, messageId, threadId = '', sentAt }) {
       const item = get(required(queueId, 'Queue ID'));
