@@ -64,3 +64,53 @@ Browser downloads carry the Windows Mark of the Web, which makes Word block the 
 Date: 18 November 2026. Status: proposed.
 
 Deliver the robustness packs in [robustness-review-2026-11-18.md](robustness-review-2026-11-18.md) (time limits, safe storage, crash logging, then a System check page) before the insights engine. Each is a small, separately shipped change that follows the existing rules.
+
+## Status update — 11 December 2026
+- ADR-003 (scenario reuse): delivered as the evidence library, the advert-aware picker and the evidence bullets (late November and early December).
+- ADR-008 (robustness first): delivered. It covered time limits, backups of every store, crash logging, System check and the slow-step log.
+- From now on, the [design rules](design-rules.md) are binding for every change, and the [letter formatting rules](letter-formatting-rules.md) record the agreed letter wording.
+
+## ADR-009: new data only in new files or tables
+Date: 3 December 2026 (first applied to Gmail draft deletions). Status: in force.
+
+Existing production schemas are never changed. A feature that needs data gets its own SQLite file or new tables, created on first start and listed under `additiveStores` in `tools/deploy/storage-contract.json`. The contract version stays 1. Examples: `gmail-draft-deletions-v1.db` (kept apart from `outreach.db`), `tone-decisions-v1.db` and `job-scout-v1.db`.
+
+## ADR-010: Gmail is read-only except for explicit drafts and sends
+Date: 23 November 2026 onwards. Status: in force.
+
+Reading replies, recruiter emails and job alerts uses `gmail.readonly` with fixed searches and a check of the expected mailbox. Drafts need an explicit action, or the Automate draft step. Sending needs the confirmed Send emails action, or a confirmed schedule. Gmail is never sent automatically, and no external operation is retried automatically.
+
+## ADR-011: automation stops before Send emails
+Date: 3 December 2026 (Automate one advert). Status: in force.
+
+Automate takes one advert from the form to Gmail drafts. It is complete once every email is a Gmail draft. Sending stays a separate, explicit step. Pause holds the run after the current step. The run stops if the browser blocks LinkedIn tabs. One run at a time.
+
+## ADR-012: stay on Perplexity
+Date: 8 December 2026. Status: in force.
+
+JobApp already gets Claude Haiku 5.5 through Perplexity's Agent API at Anthropic's token price. Claude's web search costs about ten times Perplexity's, so a switch would cost about three times as much per 100 applications, for about a week of work. Revisit only if Perplexity drops Haiku, prices change, or Vijay wants an outage backup.
+
+## ADR-013: test tiers
+Date: 10 December 2026. Status: in force.
+
+`npm run test:smoke | test:changed | test:full` (rules in `tests/ui/test-tiers.json`). Every tier runs all Node tests. While developing, use `changed`. Ship runs the risk-based browser specs chosen from changes since the production commit, and `ship -Full` runs every spec. CI stays full.
+
+## ADR-014: the tone advisor advises; only Automate sets the tone
+Date: 10 December 2026. Status: in force.
+
+All five phases are built. In the manual flow the suggestion is advice only. Automate sets the tone (a coin-toss draw or the suggestion) unless Vijay picked one for that application, and those runs are kept out of tuning. Tuning changes apply only after Vijay approves them.
+
+## ADR-015: form POSTs accept Origin null only when the browser says same-origin
+Date: 10 December 2026. Status: in force.
+
+Outside development, pages send `referrer-policy: no-referrer`, so Chrome posts plain forms with `Origin: null`. Write routes accept `null` only together with `Sec-Fetch-Site: same-origin`. Form specs run with `NMP_ENV=verification`, so they catch this before ship.
+
+## ADR-016: Job Scout ranks; it never applies
+Date: 6 December 2026. Status: released.
+
+Job Scout reads LinkedIn job-alert emails (read-only) and ranks them with a pure domain score: CV and evidence fit, location and work pattern, past outcomes, freshness, and the repeat check. It keeps its own store. Import opens the advert for the advert reader. The daily run and the AI second opinion are separate toggles, off by default. The AI step runs only on runs Vijay starts himself, shows an estimate first, has a limit of $0 to $1 and makes one call. Design: [job-scout-design.md](job-scout-design.md).
+
+## ADR-017: modular structure is enforced
+Date: 11 December 2026. Status: in force.
+
+`create-local-server.js` and `rendering.js` grew past 2,000 lines each. New features follow the Job Scout layout (own folders, store, handler and client script), and files over 700 lines are frozen for new logic. The rules and the clean-up backlog are in [design-rules.md](design-rules.md).
