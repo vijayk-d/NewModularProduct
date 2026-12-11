@@ -37,6 +37,24 @@ test('record an outcome with a date and note, see it on the saved list, and remo
   await expect(page.locator('#application-outcome [data-outcome-current]')).toHaveText('No outcome recorded yet.');
 });
 
+test('saved list shows In progress, then Complete once an outcome is recorded, with no raw ISO Saved at', async ({page, app}) => {
+  await page.goto(app.url + '/applications');
+  await expect(page.getByRole('columnheader', {name: 'Status'})).toBeVisible();
+  const badge = page.locator('[data-completion-cell] .completion-badge').first();
+  await expect(badge).toContainText('In progress');
+  await expect(badge).toHaveAttribute('title', /Rule: Complete when an outcome is recorded/);
+  await expect(page.locator('tbody')).not.toContainText(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
+  await page.goto(app.url + '/applications/r1');
+  const section = page.locator('#application-outcome');
+  await section.getByRole('heading', {name: 'Outcome'}).click();
+  await section.getByLabel('Outcome', {exact: true}).selectOption('interview');
+  await section.getByLabel('Date').fill('2026-11-18');
+  await section.getByRole('button', {name: 'Record outcome'}).click();
+  await expect(section.locator('[data-outcome-current]')).toContainText('Interview');
+  await page.goto(app.url + '/applications');
+  await expect(page.locator('[data-completion-cell] .completion-badge').first()).toContainText('Complete — Complete: outcome recorded.');
+});
+
 test('email opens are read from tracker alerts in Gmail and shown per contact on the Outcome section', async ({page}) => {
   const sent = [{id: 's1', reviewId: 'r1', status: 'sent', email: 'sam@agency.test', fullName: 'Sam Recruiter', subject: 'Application: Delivery Manager', sentAt: '2026-11-20T10:00:00Z'}];
   const reads = [];
