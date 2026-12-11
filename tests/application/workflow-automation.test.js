@@ -102,6 +102,13 @@ test('advert status: portal export completes, idle work needs attention, recent 
   const review = (updatedAt) => [{id: 'r', updatedAt: new Date(updatedAt).toISOString(), value: {formData: {jobAdvertLink: 'https://www.linkedin.com/jobs/view/123/'}, createdAt: updatedAt}}];
   const exported = deriveAdvertStatus({jobId: '123', reviews: review(now - 20 * DAY), exports: [{reviewId: 'r', jobAdvertLink: 'https://www.linkedin.com/jobs/view/123/', exportedAt: now - DAY}], now});
   assert.deepEqual([exported.status, exported.label, exported.exported], ['complete', 'Complete — portal pack exported', true]);
+  // Incomplete history coverage does not turn an exported pack into Needs attention (seen as Complete rows under the Needs attention filter).
+  const partial = deriveAdvertStatus({jobId: '123', reviews: review(now - 20 * DAY), exports: [{reviewId: 'r', jobAdvertLink: 'https://www.linkedin.com/jobs/view/123/', exportedAt: now - DAY}], coverageComplete: false, now});
+  assert.deepEqual([partial.status, partial.label], ['complete', 'Complete — portal pack exported']);
+  // When an exported advert really needs attention (uncertain draft), its label says so, never Complete.
+  const uncertain = deriveAdvertStatus({jobId: '123', reviews: review(now - 20 * DAY), exports: [{reviewId: 'r', jobAdvertLink: 'https://www.linkedin.com/jobs/view/123/', exportedAt: now - DAY}], draftOperations: [{status: 'unknown', application: {jobAdvertLink: 'https://www.linkedin.com/jobs/view/123/'}}], now});
+  assert.equal(uncertain.status, 'needs_attention');
+  assert.doesNotMatch(uncertain.label, /Complete/);
   const idle = deriveAdvertStatus({jobId: '123', reviews: review(now - (IDLE_DAYS + 1) * DAY), now});
   assert.deepEqual([idle.status, idle.idle], ['needs_attention', true]);
   assert.match(idle.label, /no activity for 14 days/);
