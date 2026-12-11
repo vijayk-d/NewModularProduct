@@ -34,8 +34,10 @@ How often, feature toggles, hotfixes and rollback: [docs/cicd-guide.md](docs/cic
 
 ## Documentation map
 
-- [Architecture](NewModularProduct-Architecture.md) and [decisions](docs/architecture-decisions.md)
-- [Migration plan](NewModularProduct-Full-Migration-Plan.md), [plan status](NewModularProduct-Overall-Plan-Status.md), [implementation plan](IMPLEMENTATION_PLAN.md), [roadmap](docs/next-development-slices-roadmap.md)
+- [Plan and status](NewModularProduct-Overall-Plan-Status.md): what exists today and what is next
+- [Architecture](NewModularProduct-Architecture.md), [design rules](docs/design-rules.md) (binding for every change) and [decisions](docs/architecture-decisions.md)
+- [Letter formatting rules](docs/letter-formatting-rules.md): agreed letter, reply and email wording
+- History: [migration plan](NewModularProduct-Full-Migration-Plan.md), [implementation plan](IMPLEMENTATION_PLAN.md), [roadmap](docs/next-development-slices-roadmap.md)
 - [Release tool](tools/deploy/README.md), [CI workflow](.github/workflows/ci.yml)
 - [Settings template](examples/env.development.example.txt) — every setting the code reads
 

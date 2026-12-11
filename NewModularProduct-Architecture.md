@@ -1,948 +1,193 @@
-# NewModularProduct Architecture Document
+# JobApp (NewModularProduct): architecture
 
-**Status:** Implemented foundation (pure, in-memory core)  
-**Scope date:** 30 September 2026  
-**Test baseline:** 29 passing tests, 0 failures (`node --test`)  
-**Repository:** `NewModularProduct`
-
----
-
-## 1. Purpose and scope
-
-`NewModularProduct` is a clean modular replacement for the safe, deterministic part of a legacy job-application workflow. The first implementation deliberately covers only pure, in-memory transformations:
-
-1. Parse a job description into structured signals.
-2. Select an in-memory CV subset by selected path identifiers.
-3. Score, rank, and select CV candidates.
-4. Generate and validate a cover-letter draft from explicit inputs.
-
-The foundation does **not** read CV documents, load a default template from disk, access environment variables, call external APIs, use a database, start an HTTP server, send outreach, or depend on actual personal data.
-
-The architecture is intended to make later adapters (CLI, HTTP, UI, file inventory, document extraction, template storage, integrations) replaceable without changing the domain rules.
+**Status:** current architecture, rewritten on 11 December 2026 against master `90d84e9`.
+**Earlier versions:** the original design document (30 September 2026) and its dated additions up to 18 November 2026 are in Git history (`git show 38014ee:NewModularProduct-Architecture.md`).
+**Companion documents:**
+- [Design rules](docs/design-rules.md): how new code must be shaped, so the code does not turn into a monolith.
+- [Architecture decisions](docs/architecture-decisions.md).
+- [Letter formatting rules](docs/letter-formatting-rules.md).
+- [Plan and status](NewModularProduct-Overall-Plan-Status.md).
 
 ---
 
-## 2. Goals and non-goals
+## 1. Purpose
 
-### 2.1 Goals
+JobApp is Vijay's personal, local job-application system. It runs on his Windows PC as a small Node web server, with Python helpers and two browser user scripts. It:
 
-- Preserve verified legacy behavior where it is safe and useful.
-- Make business rules deterministic, synchronous where possible, and directly unit-testable.
-- Use explicit in-memory inputs and explicit outputs.
-- Prevent secrets, local paths, files, databases, network access, and UI concerns from leaking into the domain core.
-- Create a stable test-backed seam for later application orchestration.
-- Correct one intentional legacy defect: preferred CV role codes should win score ties over unlisted role codes.
+1. imports job adverts (from LinkedIn through the advert reader, pasted from any job site, picked from a recruiter's Gmail message, or found by Job Scout in LinkedIn job-alert emails);
+2. ranks his CVs against each advert and lets him pick evidence (approved scenarios) for it;
+3. writes an evidence-led cover letter and, when asked, polishes it with Perplexity;
+4. tailors a copy of his Word CV, and builds an export pack for career portals;
+5. finds organisation contacts (LinkedIn contact bridge) and prepares outreach emails as Gmail drafts;
+6. sends or schedules those emails only on an explicit, confirmed action;
+7. tracks outcomes (replies, opens, link clicks) and turns them into insights, follow-ups and tone advice.
 
-### 2.2 Non-goals in the current foundation
+Nothing is applied for, sent or deleted without Vijay's explicit action. Automation stops before **Send emails**.
 
-- CV/PDF/DOCX extraction or OCR.
-- Persistent CV indexes, fingerprints, cache management, or repositories.
-- Reading templates from disk.
-- Loading `.env`, credentials, or API keys.
-- Job-advert fetching, company research, recruiter finding, domain lookup, email generation, or dispatch.
-- Browser/web UI, HTTP handlers, authentication, or user accounts.
-- LLM refinement of cover letters.
-- Use of real CVs, real personal profile data, or generated application files.
+## 2. Environments
 
----
+| | Development | Production | Release verification |
+|---|---|---|---|
+| Folder | `D:\monorepo\NewModularProduct` (Git working copy) | `D:\NewModularProduct-Production` (`releases\<commit>` plus `shared\`) | temporary copy during ship |
+| Address | http://127.0.0.1:3000 | http://127.0.0.1:3100 | http://127.0.0.1:3200 |
+| `NMP_ENV` | development | production | verification |
+| State folder | `output\` or `NMP_STATE_DIRECTORY` | `shared\data` | copy of production data |
+| Marker | green border and badge | red border, "PRODUCTION ·" tab title | purple |
 
-## 3. Architectural principles
+Claude works only in development. The production folder is never opened or edited.
 
-1. **Functional core, imperative shell.** Domain logic is pure; effects enter through future adapters.
-2. **Explicit dependencies.** Templates, candidate claims, inventories, job text, and selected identifiers are input data, never implicit global state.
-3. **Domain first.** The core models job/CV/letter decisions before infrastructure such as files or databases.
-4. **Test contracts over inferred behavior.** Legacy source and tests informed parity; each migration slice gained focused tests.
-5. **No hidden personal content.** Candidate-specific claims are provided through `candidateProfile`, not hard-coded in generation logic.
-6. **Determinism.** Ranking ties, path behavior, and text transformations have defined outcomes.
-7. **One-directional dependencies.** Application orchestrates domain modules; domain modules never import application or infrastructure.
+Runtime: Node 24 (ES modules, built-in `node:sqlite`), Python 3.13 workers, Microsoft Word through PowerShell for PDFs, Chrome with Tampermonkey.
 
----
+## 3. Shape of the system
 
-## 4. High-level design
+```
+ Browser pages (server-rendered HTML + one small client script per page)
+        |                         ^
+        v                         |
+ src/interfaces/http   one handler module per feature, wired by create-local-server.js
+        |
+        v
+ src/application       use cases; depend on domain and on ports (plain objects passed in)
+        |
+        v
+ src/domain            pure rules: no I/O, no clock, no environment, imports only domain
+        ^
+        |
+ src/infrastructure    adapters behind the ports: SQLite stores, Perplexity, documents, files
+        |
+ python-worker         Gmail, Word/PDF, CV tailoring and Sheet workers (JSON over stdin/stdout)
 
-### 4.1 Layer diagram
-
-```mermaid
-flowchart TB
-    subgraph FutureInterfaces[Future interface adapters - not implemented]
-      CLI[CLI]
-      HTTP[HTTP API]
-      UI[Web UI]
-      Batch[Batch job]
-    end
-
-    subgraph Application[Application layer]
-      Recommend[recommendCvs]
-      FuturePrepare[prepareApplication - planned]
-    end
-
-    subgraph Domain[Pure domain layer]
-      Parser[parseJobDescription]
-      PathSelect[selectCvsByPath]
-      Score[scoreCvAgainstJd]
-      Rank[rankCvCandidates]
-      Select[selectCv]
-      Letter[generateCoverLetter]
-      Validate[validateCoverLetter]
-      Template[fillTemplate]
-      Text[text normalization]
-    end
-
-    subgraph FutureInfrastructure[Future infrastructure adapters - not implemented]
-      Templates[Template loader]
-      Files[CV file/document reader]
-      Index[CV index repository]
-      Integrations[External research / outreach]
-    end
-
-    CLI --> Recommend
-    HTTP --> FuturePrepare
-    UI --> FuturePrepare
-    Batch --> FuturePrepare
-
-    Recommend --> Parser
-    Recommend --> Score
-    FuturePrepare --> Parser
-    FuturePrepare --> PathSelect
-    FuturePrepare --> Rank
-    FuturePrepare --> Select
-    FuturePrepare --> Letter
-
-    Parser --> Text
-    Score --> Text
-    Letter --> Template
-    Letter --> Validate
-    Letter --> Text
-
-    Templates -. supplies explicit template .-> FuturePrepare
-    Files -. supplies in-memory candidate data .-> FuturePrepare
-    Index -. supplies inventory data .-> FuturePrepare
-    Integrations -. supplies optional inputs .-> FuturePrepare
+ Outside the server:
+ tampermonkey/         LinkedIn advert reader (v0.5.3) and contact bridge (v0.9.6), post to the local API
+ apps-script/          Gmail scheduler bound to a private Google Sheet (cloud scheduling)
+ tools/link-tracker/   Cloudflare Worker that redirects signed LinkedIn links and counts clicks
+ tools/deploy/         ship, release verification, backups, storage contract, CI verification
+ tools/maintenance/    bootstrap, audits, Gmail authorisation, evidence export and other owner tools
 ```
 
-### 4.2 Current end-to-end data flow
+### 3.1 Layer rules
 
-```mermaid
-sequenceDiagram
-    participant Caller as Caller / future adapter
-    participant App as Application
-    participant JD as JD parser
-    participant Paths as CV path selector
-    participant ATS as ATS scorer/selector
-    participant CL as Cover-letter generator
+- **Domain** (`src/domain`, 53 files): pure functions. Takes everything as arguments, including `now`. Never imports from another layer. Checked: no domain file imports outside the domain.
+- **Application** (`src/application`, 108 files): use cases. It receives stores, workers and adapters as arguments (ports) and never constructs them. One known exception to remove: `unsent-letter-update-service.js` imports `renderCoverLetterHtml` from `interfaces/http/cover-letter-html.js`.
+- **Infrastructure** (`src/infrastructure`, 53 files): implements ports. SQLite stores open their own database file through `sqlite-open.js`. Perplexity adapters build one request, apply a time limit and never retry.
+- **Interfaces** (`src/interfaces/http`, 106 files; `src/interfaces/cli`, 7 files): HTTP handlers, page rendering and browser scripts. `create-local-server.js` builds the use cases and passes them to the handlers. `run-local-server.js` reads configuration, opens the real stores and starts timers.
+- **Config** (`src/config`): runtime settings, feature toggles (`feature-toggles.js`) and deployment runtime.
 
-    Caller->>App: job text, inventory, CV paths, template, profile
-    App->>JD: parseJobDescription(job text, overrides)
-    JD-->>App: structured job description
-    App->>Paths: selectCvsByPath(inventory, selected paths)
-    Paths-->>App: selected in-memory inventory
-    App->>ATS: rank/select CVs
-    ATS-->>App: ranked candidates and recommendation
-    App->>CL: generateCoverLetter(template, JD, best CV, profile)
-    CL-->>App: validated draft
-    App-->>Caller: auditable in-memory result
-```
+The [design rules](docs/design-rules.md) say how to add code within these rules.
 
-`prepareApplication` in the diagram is planned, not yet implemented. `recommendCvs` is implemented today for parse-and-rank use cases.
+### 3.2 HTTP pattern
 
----
+Every feature since November follows the same pattern:
 
-## 5. Repository structure
+- `<feature>-http.js` exports `create<Feature>Handler({useCase, enabled, sendJson, sendHtml, sendText})`. The handler returns a function `(req, res, url) => boolean`, which returns `false` for routes that are not its own.
+- `<feature>-client.js` (or `-controls.js`) is the page's browser script, served by the same handler. Script tags carry `nonce="__SCRIPT_NONCE__"` to satisfy the content security policy.
+- Write routes check the origin. Pages outside development send `referrer-policy: no-referrer`, so a plain form POST arrives with `Origin: null`. That is accepted only with `Sec-Fetch-Site: same-origin` (see `sameOrigin` in `tone-outcomes-http.js`). JSON write routes also require a loopback connection and `content-type: application/json`.
+- `create-local-server.js` currently wires 32 handlers in this way, including Job Scout, the tone advisor, the Reply assistant, outreach, CV tailoring and maintenance.
 
-```text
-NewModularProduct/
-├─ package.json
-├─ .gitignore
-├─ .gitattributes
-├─ src/
-│  ├─ application/
-│  │  └─ recommend-cvs.js
-│  └─ domain/
-│     ├─ shared/
-│     │  └─ text-normalization.js
-│     ├─ job-description/
-│     │  └─ parse-job-description.js
-│     ├─ cv/
-│     │  ├─ score-cv-against-jd.js
-│     │  ├─ select-cv.js
-│     │  └─ select-cvs-by-path.js
-│     └─ cover-letter/
-│        ├─ fill-template.js
-│        ├─ validate-cover-letter.js
-│        └─ generate-cover-letter.js
-└─ tests/
-   ├─ application/
-   │  └─ recommend-cvs.test.js
-   └─ domain/
-      ├─ parse-job-description.test.js
-      ├─ score-cv-against-jd.test.js
-      ├─ select-cv.test.js
-      ├─ select-cvs-by-path.test.js
-      └─ cover-letter/
-         ├─ fill-template.test.js
-         ├─ validate-cover-letter.test.js
-         └─ generate-cover-letter.test.js
-```
+**Known monoliths.** These are the two largest files. They are frozen for new feature logic and must shrink over time (see the design rules):
 
----
-
-## 6. Domain model
-
-The current foundation intentionally accepts legacy-compatible snake_case CV fields at its boundary. This preserves compatibility with the known legacy data contract. A later adapter may map external records into an internal camelCase model, but that is not required for the current slice.
-
-### 6.1 Parsed job description
-
-```js
-{
-  rawText: string,
-  role: string,
-  seniority: string[],
-  domain: string[],
-  methodologies: string[],
-  keywords: string[],
-  location: string[],
-  scClearanceRequired: boolean
-}
-```
-
-### 6.2 Candidate CV input
-
-```js
-{
-  id?: string,
-  role_code?: string,
-  role_name?: string,
-  text?: string,
-  tags?: string[],
-  use_cases?: string[],
-  priority?: 'very-high' | 'high' | 'medium' | 'low' | string,
-  local_path?: string,
-  filename?: string,
-  folder?: string,
-  recency?: string
-}
-```
-
-### 6.3 ATS assessment
-
-```js
-{
-  score: number,
-  matchedKeywords: string[],
-  missingKeywords: string[],
-  suggestions: string[],
-  components: {
-    keywordMatch: number,
-    useCaseAlignment: number,
-    roleCategory: number,
-    priorityRecency: number
-  }
-}
-```
-
-### 6.4 Ranked candidate and recommendation
-
-```js
-{
-  cv: CandidateCv,
-  ats: AtsAssessment
-}
-```
-
-```js
-{
-  bestCv: CandidateCv,
-  alternativeCv: CandidateCv | null,
-  ats: AtsAssessment
-}
-```
-
-### 6.5 Cover-letter result
-
-```js
-{
-  subject: string,
-  richText: string,
-  plainText: string,
-  validation: {
-    valid: boolean,
-    errors: string[],
-    wordCount: number
-  },
-  variant: string,
-  variantLabel: string,
-  templateBody: string,
-  companyValues: string,
-  refinedCoverLetter: string,
-  highlightPhrases: string[]
-}
-```
-
----
-
-## 7. Low-level module design
-
-### 7.1 Shared text normalization
-
-**Module:** `src/domain/shared/text-normalization.js`
-
-Responsibilities:
-
-- Convert values to normalized lower-case text.
-- Tokenize text.
-- Remove duplicate values.
-- Find term overlap between JD terms and CV text.
-
-This module is reused by job parsing, ATS scoring, and cover-letter highlighting. It has no side effects.
-
-### 7.2 Job-description parser
-
-**Module:** `src/domain/job-description/parse-job-description.js`
-
-**Public API:**
-
-```js
-parseJobDescription(text = '', overrides = {})
-```
-
-Responsibilities:
-
-- Infer a role from the first non-empty input line.
-- Honor explicit `overrides.role` and `overrides.location`.
-- Detect configured seniority, domain, methodology, and location terms.
-- Derive keyword tokens while removing common filler words.
-- Detect SC/security-clearance wording.
-
-Key behavior:
-
-- Empty/blank input produces role `Unspecified role`.
-- Locations in `overrides.location` split on commas, semicolons, slashes, and vertical bars.
-- It does not validate whether claimed clearance is real; it only detects a job requirement signal.
-
-### 7.3 ATS scoring
-
-**Module:** `src/domain/cv/score-cv-against-jd.js`
-
-**Public API:**
-
-```js
-scoreCvAgainstJd(jobDescription, cv)
-```
-
-Scoring corpus is built from:
-
-```text
-cv.text + cv.role_name + cv.role_code + cv.tags + cv.use_cases
-```
-
-Scoring formula:
-
-\[
-score = \min(100, \operatorname{round}(K + U + R + P))
-\]
-
-Where:
-
-| Component | Rule | Maximum |
-|---|---|---:|
-| `K`: keyword match | Fraction of JD keywords present in CV corpus × 40 | 40 |
-| `U`: use-case alignment | JD keyword overlap with use cases, scaled × 30 and capped | 30 |
-| `R`: role category | Role containment match or seniority overlap | 20 or 10 |
-| `P`: priority/recency | `very-high`: 10, `high`: 7, `medium`: 5, `low`: 2 | 10 |
-
-The scorer returns missing terms and suggestions whenever score is below 85. Suggestions are advisory text, not a statement of candidate truth.
-
-### 7.4 CV ranking and selection
-
-**Module:** `src/domain/cv/select-cv.js`
-
-Public APIs:
-
-```js
-rankCvCandidates(jobDescription, inventory, preferredRoleCodes = [])
-selectCv(jobDescription, inventory, preferredRoleCodes = [])
-```
-
-Accepted inventory shapes:
-
-```js
-{ cvs: [...] }
-```
-
-or:
-
-```js
-{ cv_inventory: { cvs: [...] } }
-```
-
-Ranking policy:
-
-1. Higher ATS score ranks first.
-2. If scores tie, listed `preferredRoleCodes` rank first.
-3. Earlier entries in `preferredRoleCodes` rank earlier.
-4. If score and preference rank tie, original input order is retained.
-
-An empty inventory throws:
-
-```text
-CV inventory contains no CV entries.
-```
-
-#### Intentional compatibility improvement
-
-The legacy selector used `indexOf()` directly, which gives unlisted role codes rank `-1`; an unlisted CV could therefore outrank an explicitly preferred CV in an ATS-score tie. The new policy assigns unlisted codes a rank after all listed preferences.
-
-### 7.5 Path-based candidate subset
-
-**Module:** `src/domain/cv/select-cvs-by-path.js`
-
-**Public API:**
-
-```js
-selectCvsByPath(inventory, selectedCvPaths = [])
-```
-
-Responsibilities:
-
-- Return the original inventory reference when no paths are selected.
-- Support both legacy inventory shapes.
-- Preserve caller-specified selected-path order.
-- Reuse existing CV objects whose normalized `local_path` matches a selected path.
-- Create analyzable synthetic metadata for previously unknown path identifiers.
-
-Path policy:
-
-- Uses `node:path` `win32` behavior deliberately, because the verified legacy contract uses Windows-style paths.
-- Does not read a file, test a file’s existence, or open a directory.
-- Treats paths as data identifiers.
-- Does not deduplicate duplicate selections; duplicate selected paths remain duplicate records.
-
-Synthetic CV shape:
-
-```js
-{
-  role_code: 'CUSTOM-<n>',
-  role_name: string,
-  filename: string,
-  folder: string,
-  local_path: string,
-  tags: string[],
-  use_cases: [],
-  priority: 'medium',
-  recency: ''
-}
-```
-
-### 7.6 Cover-letter template fill
-
-**Module:** `src/domain/cover-letter/fill-template.js`
-
-**Public API:**
-
-```js
-fillTemplate(template, values)
-```
-
-Supported syntax is `{{token}}`, including whitespace inside braces. Missing values become `''`, preventing literal `undefined` or `null` interpolation.
-
-### 7.7 Cover-letter validation
-
-**Module:** `src/domain/cover-letter/validate-cover-letter.js`
-
-**Public API:**
-
-```js
-validateCoverLetter({ plainText, richText })
-```
-
-Returns:
-
-```js
-{ valid, errors, wordCount }
-```
-
-Validation currently performs intentionally simple string-level checks:
-
-- Unknown unresolved tokens are invalid.
-- Known template tokens remain valid when intentionally unresolved, notably `{{firstname}}`.
-- Generic filler strings (`about, job, role`, `undefined`, `null`) are invalid.
-- Rich text must include an `<a href=` fragment.
-
-It does not parse, sanitize, or validate full HTML. A future presentation/security layer should introduce robust HTML generation and sanitization if untrusted inputs are accepted.
-
-### 7.8 Cover-letter generation
-
-**Module:** `src/domain/cover-letter/generate-cover-letter.js`
-
-**Public API:**
-
-```js
-generateCoverLetter({
-  template,
-  jobDescription,
-  jd,
-  cv,
-  bestCv,
-  candidateProfile,
-  recruiter,
-  recruiterName,
-  companyValues,
-  refinedCoverLetter,
-  finalCoverLetter,
-  atsScore,
-  cvHighlights,
-  jdKeywords,
-  domainMapping,
-  variantProfiles,
-  variant,
-  jobAdvertLink,
-  jobReference,
-  highlightPhrases
-})
-```
-
-`jobDescription` is the preferred name; `jd` is supported for compatibility. `cv` is preferred; `bestCv` is supported for compatibility.
-
-Key rules:
-
-- Requires a non-empty template; no disk fallback exists.
-- Uses supplied recruiter name, or preserves `{{firstname}}` for downstream outreach personalization.
-- Uses CV highlights/use cases as evidence input.
-- Builds a subject from role, job-advert context, job reference, and supplied candidate display name.
-- Cleans numeric citation markers such as `[1][2]` from refined/final input.
-- Normalizes the greeting for refined text.
-- Ensures the ATS-redirection paragraph occurs before recognized closing/sign-off patterns.
-- Builds rich text from plain text and applies limited phrase highlights.
-- Keeps highlight markup out of plain text.
-- Validates the final plain/rich result.
-
-Candidate-specific claims are passed in explicitly:
-
-```js
-{
-  displayName?: string,
-  currentRoleEvidence?: string,
-  defaultDomainValues?: string,
-  uaeResidencyNote?: string,
-  clearanceNote?: string
-}
-```
-
-No personal name, employment claim, or residence/clearance claim is hard-coded in the modular core.
-
----
-
-## 8. Dependency graph
-
-```mermaid
-graph LR
-  R[recommend-cvs] --> P[parse-job-description]
-  R --> S[score-cv-against-jd]
-
-  P --> T[text-normalization]
-  S --> T
-
-  SC[select-cv] --> S
-  SP[select-cvs-by-path] --> WP[node:path win32]
-
-  G[generate-cover-letter] --> F[fill-template]
-  G --> V[validate-cover-letter]
-  G --> T
-
-  style R fill:#dbeafe,stroke:#1d4ed8
-  style P fill:#dcfce7,stroke:#15803d
-  style S fill:#dcfce7,stroke:#15803d
-  style SC fill:#dcfce7,stroke:#15803d
-  style SP fill:#dcfce7,stroke:#15803d
-  style G fill:#dcfce7,stroke:#15803d
-  style F fill:#dcfce7,stroke:#15803d
-  style V fill:#dcfce7,stroke:#15803d
-```
-
-Only `select-cvs-by-path.js` imports a Node built-in (`node:path`), and it uses it solely for deterministic path-string normalization. There are no imports of filesystem, network, environment, process configuration, database, or external SDK modules in the implemented domain core.
-
----
-
-## 9. Application layer
-
-### 9.1 Implemented: `recommendCvs`
-
-**Module:** `src/application/recommend-cvs.js`
-
-**Public API:**
-
-```js
-recommendCvs({
-  jobDescriptionText = '',
-  cvs = [],
-  overrides = {}
-} = {})
-```
-
-Behavior:
-
-1. Parses the supplied JD text.
-2. Scores every input CV.
-3. Ranks by descending ATS score.
-4. Preserves input order for equal scores.
-5. Returns the parsed JD and ranked records.
-
-Output:
-
-```js
-{
-  jobDescription,
-  rankedCvs: [
-    { cv, assessment }
-  ]
-}
-```
-
-### 9.2 Planned: `prepareApplication`
-
-The next application workflow should compose existing pure policies without copying legacy `runAgent()`:
-
-```js
-prepareApplication({
-  jobDescriptionText,
-  inventory,
-  selectedCvPaths = [],
-  preferredRoleCodes = [],
-  jobDescriptionOverrides = {},
-  coverLetterTemplate,
-  candidateProfile = {},
-  recruiterName = '',
-  companyValues = [],
-  jobAdvertLink = '',
-  jobReference = '',
-  variant = 'default',
-  variantProfiles = {},
-  domainMapping = {}
-})
-```
-
-Expected output:
-
-```js
-{
-  jobDescription,
-  selectedInventory,
-  rankedCvs,
-  recommendation,
-  coverLetter
-}
-```
-
-Planned sequence:
-
-```text
-parse JD
-  → select path subset
-  → rank CVs
-  → select best/alternative CV
-  → generate validated cover letter
-  → return all intermediate evidence
-```
-
-This use case will remain in-memory and side-effect free.
-
----
-
-## 10. Testing strategy
-
-### 10.1 Test runner
-
-```text
-Node.js built-in test runner: node --test
-```
-
-### 10.2 Baseline
-
-At document time:
-
-```text
-29 tests
-29 passing
-0 failing
-```
-
-### 10.3 Test layers
-
-| Layer | Test focus |
-|---|---|
-| Domain: JD | Role inference, method/location/clearance detection, stop-word behavior, overrides |
-| Domain: ATS | Keyword and priority alignment, CV text influence, clearance advice |
-| Domain: selection | Inventory shape, empty inventory error, preferred code tie-breaker, stable order, alternative selection |
-| Domain: path selection | Existing path matching, selection order, synthetic records, duplicate selections, no-path identity behavior |
-| Domain: cover letter | Token replacement, token validation, greeting behavior, evidence, citation cleanup, ATS paragraph, rich text highlighting, explicit template requirement |
-| Application | Full in-memory parse-and-rank workflow and tie stability |
-
-### 10.4 Test philosophy
-
-- Use synthetic job descriptions, CVs, path strings, and templates.
-- Do not use real candidate CV files or external resources.
-- Test behavior at public function boundaries.
-- Treat every intentional divergence from legacy behavior as a named test and documented decision.
-
----
-
-## 11. Security, privacy, and operational boundaries
-
-### 11.1 Current safety properties
-
-The implemented core:
-
-- Does not load `.env`.
-- Does not access `process.env`.
-- Does not make network requests.
-- Does not read/write user CV files.
-- Does not use a database or cache.
-- Does not send messages or create external records.
-- Does not contain API keys or integration credentials.
-- Does not hard-code an individual candidate’s name, employer, CV content, clearance status, or residence.
-
-### 11.2 Input trust considerations
-
-Current template and rich-text behavior assumes controlled template input. Future user-supplied HTML or untrusted text must introduce:
-
-- output encoding or safe HTML construction,
-- HTML sanitization,
-- URL validation,
-- stronger schema validation,
-- audit logging at an application/adaptor boundary.
-
-### 11.3 Future adapters
-
-Future effects must sit outside `src/domain`:
-
-| Future concern | Recommended location |
-|---|---|
-| Load templates from files/object storage | `src/infrastructure/templates/` |
-| Read CV documents and extract text | `src/infrastructure/documents/` |
-| Persistent CV inventory/index | `src/infrastructure/cv-index/` |
-| Environment/configuration | `src/config/` or composition root |
-| HTTP/CLI/UI | `src/interfaces/` |
-| Company research and LLM refinement | `src/integrations/` |
-| Outreach/email dispatch | `src/integrations/outreach/` |
-
-Adapters may map external data into the current domain input shapes, but must not cause domain modules to import those adapters.
-
----
-
-## 12. Legacy-to-modular mapping
-
-| Legacy capability | Modular replacement | Current status |
+| File | Lines | What it still does |
 |---|---|---|
-| `jd-parser.js` | `domain/job-description/parse-job-description.js` | Implemented |
-| `ats-engine.js` | `domain/cv/score-cv-against-jd.js` | Implemented |
-| `cv-selector.js` | `domain/cv/select-cv.js` | Implemented, with corrected tie policy |
-| `agent.js::inventoryForPaths` | `domain/cv/select-cvs-by-path.js` | Implemented; no file access |
-| `cover-letter-generator.js` | `domain/cover-letter/generate-cover-letter.js` | Implemented; explicit template/profile inputs |
-| `content-validator.js` | `domain/cover-letter/validate-cover-letter.js` | Implemented |
-| `utils.js::fillTemplate` | `domain/cover-letter/fill-template.js` | Implemented |
-| `runAgent()` | `application/prepare-application.js` | Planned, intentionally not copied |
-| CV indexing/enrichment | Infrastructure adapter | Deferred |
-| HTTP/UI/outreach/research | Interfaces/integrations | Deferred |
+| `src/interfaces/http/create-local-server.js` | 2,364 | wiring for every feature, plus older inline routes and helpers from before the handler pattern |
+| `src/interfaces/http/rendering.js` | 2,246 | shared page rendering for the older application, review and outreach pages |
 
----
+Other large files are `review-page.js` (962), `application-automation.js` (669) and `outreach-queue-browser.js` (518).
 
-## 13. Known limitations and intentional deferrals
+## 4. Features and where they live
 
-1. **No end-to-end composed application workflow yet.** `recommendCvs` exists; `prepareApplication` is the next composition step.
-2. **Legacy-compatible CV field names remain.** A boundary mapper can later introduce a normalized internal candidate schema.
-3. **Windows path policy is explicit.** This supports current legacy path identifiers but is not yet a general cross-platform document identity model.
-4. **Cover-letter validation is deliberately lightweight.** It uses string checks; it is not HTML sanitization or semantic truth verification.
-5. **ATS logic is keyword based.** It is explainable and deterministic, but it does not understand semantics, evidence quality, dates, or verified clearance status.
-6. **Synthetic path-derived metadata is provisional.** It is useful for candidate selection but does not extract actual document content.
-7. **No persistence.** All inputs and outputs are in-memory.
+| Area | Domain | Application | Infrastructure / worker | Interface |
+|---|---|---|---|---|
+| Advert import | `job-description/`, `keywords/advert-requirements.js` | `linkedin-job-import.js`, `web-advert-import.js`, `recruiter-email-advert.js`, `vacancy-identity.js` | `applications/` job-import store | `job-import-http.js`; advert reader user script |
+| Repeat-application check | `workflow/repeat-application.js` (`findRepeatApplications`) | called from review, automation and Job Scout | review and job-import stores | `repeat-application-http.js` |
+| CV ranking and choice | `ats/ats-engine.js`, `cv/` | `recommend-cvs.js`, `cv-text-index.js`, `application-intelligence.js` | `cv-inventory/`, `cv_docx.py` | `cv-documents.js`, `cv-library-v1.*` |
+| Evidence library and picker | `evidence/` | `assignment-evidence-library.js`, `achievement-evidence.js`, `evidence-learning.js`, `selected-cv-evidence-loader.js` | `assignment-evidence-library-v1.db` | `assignment-evidence-http.js`, `achievement-preparation-*` |
+| Cover letter | `cover-letter/` (generation, validation, quality policy, portal letter, outreach closing) | `prepare-application.js`, `refine-cover-letter.js`, `structured-letter-policy.js`, `role-focused-letter-policy.js`, `senior-cover-letter-instructions.js`, `letter-keywords.js` | `refinement/perplexity-cover-letter-refinement-adapter.js` | `application-review-http.js`, `review-page.js`, `letter-*-controls.js` |
+| Tone advisor | `cover-letter/tone-*.js` | inside the review and automation flows | `tone-advisor/sqlite-tone-decision-store.js`, `tone-decisions-v1.db` | `tone-advice-http.js`, `tone-outcomes-http.js` |
+| Tailored CV | `cv/cv-tailoring-policy.js`, `cv/tailored-cv-ats.js` | `cv-tailoring.js` | `cv_tailor.py`, `documents/word-pdf-converter.js`, `cv-tailoring-v1.db` | `cv-tailoring-http.js`, `tailored-cv-controls.js` |
+| Export pack and Save to folder | `cover-letter/portal-letter.js` | `export-application-pack.js` | `cover_letter_template_worker.py`, `applications/application-output-folder.js` | `application-export-controls.js` |
+| Organisation research | — | `organisation-research-cache.js`, `research-organization.js` | `research/perplexity-company-research-adapter.js`, `workflow-automation-v1.db` | review page |
+| Contacts | `outreach/` | `recruiter-contact-store.js`, `import-recruiter-contacts.js`, `email-domain-*.js`, `organisation-contact-actions.js` | stores, JSON files | `organisation-contact-http.js`; contact bridge user script |
+| Outreach queue, drafts, sending | `outreach/` | `outreach-queue-service.js`, `gmail-*.js`, `send-run.js`, `compose-outreach-letter.js` | Gmail workers, `outreach.db`, `gmail-draft-deletions-v1.db` | `outreach-queue-http.js`, `outreach-*.js` |
+| Cloud scheduling | — | `gmail-scheduling.js`, `scheduler-readiness.js`, `cloud-scheduler-runner.js` | `scheduler_sheet_worker.py`, Apps Script | `gmail-scheduling-*.js` |
+| Automate one advert | — | uses the use cases above | — | `application-automation-http.js`, `application-automation.js`, `automation-sound.js` |
+| Reply assistant | `replies/` | `recruiter-reply.js`, `gmail-reply-reader.js`, `gmail-reply-draft.js` | `gmail_reply_reader.py`, `gmail_reply_draft_worker.py`, `recruiter-replies-v1.db` | `recruiter-reply-http.js` |
+| Outcomes and insights | `insights/` | `insights-snapshot.js`, `history-dashboard.js`, `dashboard-view.js`, `email-open-tracking.js`, `link-click-tracking.js`, `next-steps.js` | `application-insights-v1.db`, JSON signal files, link tracker | `insights-http.js`, `history-dashboard-http.js`, `next-steps-http.js` |
+| Job Scout | `scout/` | `job-scout/` | `job-scout/sqlite-job-scout-store.js`, `perplexity-job-scout-adapter.js`, `gmail_reply_reader.py` (`find_job_alerts`) | `job-scout-http.js`, `job-scout-client.js` |
+| Maintenance and system check | — | `maintenance-commands.js`, `maintenance-library.js`, `system-check.js` | `system_probe.py` | `maintenance-http.js`, `system-check-http.js` |
 
----
+The newest features (Job Scout, the tone advisor) show the target shape: their own folders in domain, application and infrastructure, their own store file, and their own handler and client script.
 
-## 14. Next-stage plan
+## 5. Local data
 
-### Stage 1: Compose the pure workflow
+Each environment has its own state folder. The release tool backs up the whole folder before every ship. `tools/deploy/storage-contract.json` (version 1, which must not change) states that schemas are never migrated automatically, and lists the additive stores.
 
-Implement and test `prepareApplication` as a pure application service.
-
-Acceptance criteria:
-
-- Accepts all inputs explicitly.
-- Uses selected path policy before ranking.
-- Returns parsed JD, selected inventory, ranking, recommendation, and cover-letter draft.
-- Has one or more fully synthetic end-to-end tests.
-- Performs no I/O or external calls.
-
-### Stage 2: Define ports for infrastructure
-
-Define interfaces such as:
-
-```js
-TemplateRepository.load(templateId)
-CvInventoryRepository.list()
-DocumentTextExtractor.extract(path)
-```
-
-Do not implement external integrations until their contracts, error behavior, and privacy constraints are specified.
-
-### Stage 3: Add adapters one at a time
-
-Suggested order:
-
-1. Template loader adapter.
-2. File/inventory loader adapter with synthetic integration tests.
-3. CV text-extraction adapter.
-4. CLI or HTTP interface.
-5. Optional company research/refinement behind explicit ports.
-6. Outreach only after separate safety, confirmation, and audit design.
-
----
-
-## 15. Change-management rules
-
-- Keep domain changes accompanied by tests.
-- Use explicit staging rather than `git add .`.
-- Never commit `.env`, local CV files, databases, generated output, cache files, or secrets.
-- Preserve green tests before beginning a new slice.
-- Document deliberate departures from legacy behavior.
-- Do not migrate large orchestration modules wholesale; extract one pure, verified policy at a time.
-
----
-
-## 16. Current checkpoint summary
-
-The repository has a tested, secret-free foundation for application preparation decisions. It can parse a JD, select and assess in-memory candidates, choose a best/alternative CV, and create a validated cover-letter draft from explicit input data. This is the appropriate stopping point before composing the first full pure application workflow.
-
-<!-- feature-checkpoint-reconciliation-20261015 -->
-## Current reconciliation — 15 October 2026
-
-This dated section supersedes earlier current-status, test-baseline and next-action
-statements, including the 10 October reconciliation. Historical sections remain
-as the record of earlier milestones; this does not renumber the original plans.
-
-### Evidence boundary
-
-- Source snapshot: codebase-checkpoint-audit-20261014T231729786588Z.txt.
-- Captured branch/HEAD: feat/review-provider-output / 2e12757. This is the audit
-  reference, not a claim that a new checkpoint commit has been created.
-- Existing focused tests and user-reported small live flows are distinct evidence.
-  The user reported working draft/send flows and two-email batches; larger-volume
-  behaviour and automatic uncertain-outcome reconciliation are not established.
-- No fresh full-project test baseline is asserted here. Earlier 29/31/239 Node and
-  14-browser counts are historical, not a current full-suite execution report.
-- Legacy advert normalization is present in the source. A source audit alone does
-  not confirm repair of existing database rows or the resulting Gmail draft.
-
-### Delivered implementation
-
-The application is no longer only an in-memory core. It includes the deterministic
-JD/ATS/CV/letter core, JSON CLI, controlled template/inventory adapters, local PDF
-extraction, HTTP review UI, organisation research, accepted refinement proposals,
-contact import/linking/domain handling, persistent outreach, OAuth mailbox checking,
-reviewed draft creation, explicit sending, recorded history and small bulk workflows.
-Durable application-review storage and Save/resume controls are wired in startup;
-live restart/resume validation remains separate from source presence. Inferred
-contact email candidates are not verified mailboxes.
-
-### Architecture at this checkpoint
-
-Interfaces (CLI/HTTP/browser) call application services; the deterministic domain
-remains separate from file/database/provider adapters. Durable application reviews,
-contact/domain persistence, outreach queue and draft/send ledgers are distinct stores.
-The Python Gmail workers form an external-effect boundary. Keep credentials and
-private runtime data outside source control. Preserve exact-content confirmation,
-CV-byte checks, version checks and uncertain-operation locks. Editing local source,
-restoring it from Git, or saving an application must not reset a mail ledger or replay
-an external operation. This reconciliation is not a complete architecture/security
-sign-off or confirmation that every original requirement is finished.
-
-### Remaining formal migration scope
-
-Numbers here refer to NewModularProduct-Full-Migration-Plan.md, not the shorter
-Overall Activity Plan, whose activity numbering is different.
-
-- Area 11: PDF extraction exists; full fingerprinted indexing/cache remains open.
-- Area 12: CV rebuilding remains a separate outstanding workflow.
-- Areas 18–19: imported contacts/domain candidates do not establish automated
-  recruiter discovery or ranking as delivered.
-- Area 21: TSV export is optional/unverified; it does not block the working queue.
-- Areas 22–25: Gmail/outreach implementation and limited live validation exist;
-  large batches and automatic uncertain-outcome recovery are not signed off.
-- Area 26: current persistence is not a complete freshness/TTL/retention policy.
-- Area 27: durable reviews exist; application-file export/user-selected output
-  handling and live restart/resume evidence remain distinct outstanding work.
-- Areas 28–30: configuration/events exist; privacy, retention, security and recovery
-  requirements still need explicit review rather than blanket completion claims.
-
-### Checkpoint and next delivery
-
-Create a reviewed WIP source/test checkpoint with its actual validation limitations.
-Keep the 55 captured tracked utility deletions outside the feature checkpoint unless
-separately approved. Keep both Playwright configs and the repair utility imported by
-the normalization tests. Preserve local rollback packages. Do not broadly stage,
-clean or delete untracked files; new runtime modules are among them.
-
-The default Playwright config can reuse the normal server on port 3000. Full browser
-regression must use a dedicated fixture server, temporary data and fake/disabled live
-integrations. A different port alone does not isolate hard-coded runtime paths.
-
-Next useful delivery is the unfinished export part of area 27: explicitly download
-the reviewed letter as TXT/HTML, optionally with the selected existing CV, using safe
-filenames. No CV rewriting, paid request or Gmail action is part of that export.
-Interview/follow-up tracking is optional enhancement, not a new mandatory migration
-prerequisite. Do not reopen broad cleanup or speculative refactoring to block usage.
-
-## Current architecture — 18 November 2026
-
-This dated section supersedes the architecture summaries above where they differ. Evidence: source on master at `99d33e6`. Earlier sections remain as the record of the original design.
-
-### Layers (unchanged rule)
-- `src/domain`: pure rules. Domain modules added since October:
-  - `domain/ats/ats-engine.js` (shared ATS engine);
-  - `domain/cv/cv-tailoring-policy.js` (tailored-CV draft and evidence checks);
-  - `domain/cv/word-cv-match.js` (which Word file belongs to a library CV);
-  - `domain/cv/tailored-cv-ats.js`;
-  - `domain/cover-letter/letter-quality-policy.js` (letter length modes, including custom);
-  - `domain/cover-letter/portal-letter.js`.
-- `src/application`: use cases. Added:
-  - `cv-tailoring.js` (inspect, draft, build, polish and check every CV);
-  - `organisation-research-cache.js` (research once per organisation);
-  - `advert-workflow-status.js` and `history-dashboard.js` (status housekeeping, follow-ups due);
-  - `email-domain-policy.js`;
-  - `export-application-pack.js`.
-- `src/infrastructure`: adapters. Added:
-  - SQLite stores `sqlite-cv-tailoring-store.js` and `sqlite-workflow-automation-store.js`;
-  - `documents/word-cv-locator.js` and `documents/word-pdf-converter.js` (Word via PowerShell, with a time limit);
-  - `applications/application-output-folder.js` and `applications/tailored-cv-pdf-files.js`;
-  - `refinement/perplexity-cv-polishing-adapter.js`.
-- `src/interfaces/http`: one handler per feature where possible (`cv-tailoring-http.js`, `application-review-http.js`, `job-import-http.js`, …). `create-local-server.js` wires them together.
-- `python-worker`:
-  - `cv_tailor.py` copies a Word CV and replaces only the Summary, employer bullets and an optional Key achievements section. Unchanged paragraphs are reused, and the result is re-read and verified before it is returned.
-  - `cv_docx.py` reads Word and PDF files safely, by hash.
-
-### Local data (each port has its own state folder; production: `shared\data`)
-| File | Holds | Since |
+| File | Holds | Owner |
 |---|---|---|
-| `application-reviews-v1.db` | Applications, letters, versions | Oct |
-| `job-imports-v1.db` | Imported adverts | Oct |
-| `outreach.db` and Gmail ledgers | Queue, drafts, sends | Oct |
-| `application-intelligence-v1.db` | CV assessments (development only) | Nov |
-| `workflow-automation-v1.db` | Organisation research cache, automatic-call count, portal exports | 16 Nov |
-| `cv-tailoring-v1.db` | Tailored CV versions; `cv_preferences` per CV (Word file, headings) | 17 Nov |
-| `tailored-cv-pdfs\` | Word-made PDFs of tailored CVs | 17 Nov |
-| `cover-letter-export\` | Private Word letter template | 16 Nov |
+| `application-reviews-v1.db` | applications, letters, versions | review |
+| `job-imports-v1.db` | imported adverts | advert import |
+| `outreach.db`, Gmail ledgers | outreach queue, drafts, sends | outreach |
+| `gmail-draft-deletions-v1.db` | Gmail draft deletions (kept separate so the `outreach.db` schema did not change) | outreach |
+| `application-intelligence-v1.db` | CV assessments | CV ranking |
+| `application-insights-v1.db` | insights snapshots and outcomes | insights |
+| `application-answers-v1.db` | answers to application questions | application questions |
+| `assignment-evidence-library-v1.db` | assignments and approved scenarios | evidence library |
+| `workflow-automation-v1.db` | organisation research cache, automatic-call count, portal exports | automation |
+| `cv-tailoring-v1.db` | tailored CV versions; `cv_preferences` per CV | tailored CV |
+| `recruiter-replies-v1.db` | Reply assistant threads | Reply assistant |
+| `tone-decisions-v1.db` | tone suggestions, choices, AI tie-breaks, reply categories, tuning, coin tosses | tone advisor (additive) |
+| `job-scout-v1.db` | Job Scout runs, candidates, preferences | Job Scout (additive) |
+| JSON files | email-domain resolutions, imported contacts, link tracking and clicks, email-open signals, owner certifications, advert requirements, `features.json` | various |
+| `tailored-cv-pdfs\`, `cover-letter-export\` | Word-made PDFs; the private letter template | documents |
 
-The shared CV catalogue (`D:\NewModularProduct-Shared\cv-library\catalogue.json`) is used by both ports. Original CV files stay in `CV_FOLDER` and are never written. Files you ask to keep go to `APPLICATION_OUTPUT_FOLDER`.
+The shared CV catalogue (`D:\NewModularProduct-Shared\cv-library\catalogue.json`) is used by both environments. Original CV files stay in `CV_FOLDER` and are never written. Files Vijay chooses to keep go to `APPLICATION_OUTPUT_FOLDER` (production `D:\JobApplications`, development `D:\JobApplications-Dev`). The app never overwrites them; a changed file gets `_copy2`.
 
-### External effects and their guards
-- **Perplexity:** organisation research (automatic once per organisation, capped per day), letter polish and CV polish. Each call follows an explicit request or a documented automatic rule, with no automatic retry. Time limits are missing (robustness item R1).
-- **Gmail:** drafts and sends only on explicit, confirmed actions, with exact-content and version checks.
-- **Word:** PDF creation on request, with a 120 s limit.
-- **Files:** writes only to the state folder and `APPLICATION_OUTPUT_FOLDER`. They are never overwritten: an identical file is reported as already saved, and a changed file gets `_copy2`.
+## 6. External effects and their guards
 
-### Release
-`tools\deploy\ship.cmd` → `local_delivery.py`:
-- copies source to `releases\<commit>` and verifies it (memory guard; Node, Python and Playwright);
-- backs up `shared\data`, then smoke-tests against a copy;
-- promotes the release.
+| Effect | Guard |
+|---|---|
+| **Gmail read** (replies, recruiter emails, job alerts, mailbox check) | `gmail.readonly`; fixed searches; read-only calls (`messages.list`, `messages.get`); expected mailbox address checked. |
+| **Gmail drafts** | `gmail.compose`; only on an explicit action or the Automate draft step; exact-content and version checks. |
+| **Gmail send** | Only on the confirmed **Send emails** action, or a confirmed schedule. Approved send batches run on the server. Never automatic and never retried. |
+| **Gmail delete drafts** | Only drafts the app created, per row or in bulk, on request. |
+| **Perplexity** (Claude Haiku 5.5 via the Agent API) | Organisation research (automatic once per organisation, capped per day), letter polish, CV polish, tone tie-break, Job Scout second opinion. Cost is estimated first where the call is optional. Time limit applies. Never retried. |
+| **Word** | PDF creation on request, with a 120-second limit. |
+| **Cloudflare link tracker** | Signs LinkedIn links in outgoing emails; counts clicks. Recipients can opt out. |
+| **Apps Script scheduler** | Private Sheet, its own pairing and signing keys; sends at the scheduled time. |
+| **Files** | Writes only to the state folder and `APPLICATION_OUTPUT_FOLDER`. Never overwrites. |
 
-A failed, unpromoted release folder is moved aside on the next ship.
+Feature toggles (`src/config/feature-toggles.js`) gate every external effect. In production, `features.json` is the source of truth and a missing entry means off. Toggles that depend on others (for example Send emails needs Gmail and Mailbox check) are switched off when what they depend on is off.
+
+## 7. Browser user scripts
+
+- **LinkedIn advert reader v0.5.3** (`tampermonkey/LinkedIn-Job-Advert-Reader-v0.5.3-dual-port.user.js`): reads a LinkedIn job page and posts it to port 3000 or 3100. It never takes the job title for the company.
+- **Contact bridge v0.9.6** (`tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.6-dual-port.user.js`): loads a company's People results (at most 15 people a tab), imports them under the application's email domain, tells the JobApp page about each import, and keeps LinkedIn tabs open until Gmail drafting starts.
+
+Older versions remain in the folder as a record. Only the newest version is installed.
+
+## 8. Testing
+
+- **Node tests** (`node --test "tests/**/*.test.js"`, about 2,260 tests, around 7 seconds of test time). They use fake adapters, an in-memory SQLite database and no network.
+- **Python worker tests**: `python -m unittest` with fake Gmail services.
+- **Playwright browser specs** (`tests/ui`). Each spec builds its own `createLocalServer` with fakes, and stubs LinkedIn pages with `context.route`.
+- **Test tiers** (`npm run test:smoke | test:changed | test:full`, rules in `tests/ui/test-tiers.json`). Every tier runs all Node tests. `changed` adds the specs at risk from the changed files, and is the tier to use while developing. Browser specs run with `NMP_ENV=verification`.
+- **CI** (`.github/workflows/ci.yml`, Windows runner) runs `python tools/deploy/ci_verify.py`, the full suite, on pull requests and on master.
+
+## 9. Release
+
+`tools\deploy\ship.cmd` runs `local_delivery.py`, which:
+
+1. copies master to `releases\<commit>`;
+2. verifies it with a memory guard, Node, Python and the risk-based browser specs (`ship -Full` runs every spec);
+3. backs up `shared\data`, then smoke-tests against a copy;
+4. promotes the release.
+
+A failed release folder, or a lock left by an interrupted ship, is moved aside on the next ship. Production server output goes to `shared\logs\production-*.log`.
+
+## 10. Known gaps
+
+- The two monoliths in section 3.2.
+- The application-to-interfaces import in `unsent-letter-update-service.js`.
+- `src/application` is mostly a flat folder of 108 files. Only `job-scout/` has its own folder.
+- `src/interfaces/http` is one flat folder of 106 files, including a stray `responses.js.current-backup`.
+- `tampermonkey/` keeps superseded user-script versions.
+- Several old documents in `docs/` describe completed patch kits. They are records, not current guidance; the [plan and status](NewModularProduct-Overall-Plan-Status.md) says which documents are current.
