@@ -15,6 +15,60 @@ from email.utils import getaddresses
 sys.dont_write_bytecode = True
 from gmail_draft_worker import _build_message, _gmail_service, reply_details, thread_not_found, THREAD_ID
 LIMIT = 64 * 1024 * 1024
+MESSAGE_ID = re.compile(r'[A-Za-z0-9]{1,64}')
+
+def _http_status(error):
+    try:
+        return int(getattr(getattr(error, 'resp', None), 'status', 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+def _bare_subject(value):
+    return re.sub(r'(?i)^\s*(re:\s*)+', '', str(value or '')).strip().lower()
+
+def _sent_copy(service, message_id, recipient, account, subject='', not_before_ms=0):
+    # One metadata read of a Sent message: it must be sent (not a draft), from this mailbox, to this one recipient.
+    meta = service.users().messages().get(userId='me', id=message_id, format='metadata', metadataHeaders=['To', 'From', 'Subject']).execute(num_retries=0)
+    labels = meta.get('labelIds') or []
+    headers = {}
+    for h in (meta.get('payload') or {}).get('headers') or []:
+        headers.setdefault(str(h.get('name', '')).lower(), []).append(str(h.get('value', '')))
+    to = [a.lower() for _, a in getaddresses(headers.get('to', []))]
+    sender = [a.lower() for _, a in getaddresses(headers.get('from', []))]
+    if 'SENT' not in labels or 'DRAFT' in labels or to != [recipient.lower()] or sender != [account.lower()]:
+        return None
+    if subject and _bare_subject((headers.get('subject') or [''])[0]) != _bare_subject(subject):
+        return None
+    if not_before_ms and int(meta.get('internalDate') or 0) < not_before_ms:
+        return None
+    return {'messageId': str(meta.get('id') or message_id), 'threadId': str(meta.get('threadId') or '')}
+
+def sent_in_gmail(service, request, recipient, account):
+    # The draft is gone from Gmail: was it sent from Gmail itself? Read-only, no retries.
+    # 1. The draft's own message, which Gmail keeps (labelled SENT) when the draft is sent there.
+    draft_message = str(request.get('draftMessageId') or '')
+    if MESSAGE_ID.fullmatch(draft_message):
+        try:
+            found = _sent_copy(service, draft_message, recipient, account)
+            if found:
+                return found
+        except Exception as error:
+            if _http_status(error) != 404:
+                raise
+    # 2. A Sent email to the same recipient with the same subject, sent after the draft was created.
+    subject = str(request.get('draftSubject') or '').strip()
+    created = request.get('draftCreatedAt')
+    if not subject or type(created) not in (int, float) or created <= 0:
+        return None
+    query = 'in:sent to:' + recipient + ' after:' + str(int(created // 1000) - 60)
+    listed = service.users().messages().list(userId='me', q=query, maxResults=5).execute(num_retries=0)
+    for row in (listed.get('messages') or [])[:5]:
+        key = str(row.get('id') or '')
+        if MESSAGE_ID.fullmatch(key):
+            found = _sent_copy(service, key, recipient, account, subject, int(created))
+            if found:
+                return found
+    return None
 
 def process_send(request, service_factory=None, env=None):
     env = os.environ if env is None else env
@@ -42,7 +96,15 @@ def process_send(request, service_factory=None, env=None):
             if mode == 'draft':
                 if not isinstance(request.get('draftId'), str) or not request['draftId']:
                     return failed('DRAFT_ID_MISSING')
-                result = service.users().drafts().get(userId='me', id=request['draftId'], format='raw').execute(num_retries=0)
+                try:
+                    result = service.users().drafts().get(userId='me', id=request['draftId'], format='raw').execute(num_retries=0)
+                except Exception as error:
+                    if _http_status(error) != 404:
+                        raise
+                    found = sent_in_gmail(service, request, recipient, account)
+                    if found:
+                        return {'ok': False, 'sent': False, 'sendingAttempted': False, 'error': 'DRAFT_SENT_IN_GMAIL', 'sentInGmail': True, 'sendingAccount': mailbox, **found}
+                    return failed('DRAFT_NOT_FOUND')
                 raw = result.get('message', {}).get('raw', '')
                 draft_thread = str(result.get('message', {}).get('threadId', ''))
             else:
