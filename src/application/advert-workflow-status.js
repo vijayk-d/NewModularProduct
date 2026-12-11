@@ -21,18 +21,19 @@ export function deriveAdvertStatus({jobId,reviews=[],queue=[],sent=[],sendAttemp
  const uncertain=[...q,...attempts,...drafts].some(r=>['unknown','send_unknown','draft_unknown'].includes(r.status));
  const malformedReceipt=matchingSent.some(r=>!confirmed(r))||attempts.some(r=>r.status==='sent'&&!confirmed(r));
  const orphanSent=q.some(r=>r.status==='sent')&&!hasApplied;
- const needsAttention=!historyAvailable||uncertain||malformedReceipt||orphanSent||(!coverageComplete&&!hasApplied);
+ const exported=!hasApplied&&exports.length>0;
+ // Incomplete historical coverage cannot outweigh a confirmed send or a recorded portal pack export.
+ const needsAttention=!historyAvailable||uncertain||malformedReceipt||orphanSent||(!coverageComplete&&!hasApplied&&!exported);
  const progressed=prepared.length>0||q.length>0||attempts.length>0||drafts.length>0;
  // Housekeeping: a portal pack export counts as applied through a portal; work idle for IDLE_DAYS needs attention.
- const exported=!hasApplied&&exports.length>0;
  const latest=Math.max(0,...prepared.map(r=>when(r.updatedAt||r.value.updatedAt||r.value.createdAt)),...[...q,...attempts,...drafts].map(r=>when(r.updatedAt||r.createdAt)),...exports.map(r=>when(r.exportedAt)));
  const idle=!needsAttention&&!hasApplied&&!exported&&progressed&&latest>0&&now-latest>=IDLE_DAYS*864e5;
  const status=needsAttention||idle?'needs_attention':hasApplied||exported?'complete':progressed?'in_progress':'new';
  const dates=sends.map(r=>r.sentAt||r.updatedAt).filter(v=>v&&Number.isFinite(Date.parse(v))).sort((a,b)=>Date.parse(b)-Date.parse(a));
  const addresses=new Set(sends.map(r=>String(r.email||r.recipientKey||r.snapshot?.email||'').toLowerCase()).filter(Boolean));
  const pendingRecipientCount=new Set(q.filter(r=>r.status!=='sent'&&!addresses.has(String(r.email||'').toLowerCase())).map(r=>String(r.email||r.id).toLowerCase())).size;
- return {status,label:exported?'Complete — portal pack exported':idle?'Needs attention — no activity for '+IDLE_DAYS+' days':labels[status],colour:colours[status],hasApplied,exported,idle,confirmedSendCount:sends.length,pendingRecipientCount,lastSentAt:dates[0]||null,needsAttention,historyAvailable,coverageComplete,
-  reason:idle?'Saved work has had no activity for '+IDLE_DAYS+' days. Continue it or remove the advert.':exported?'Portal application pack exported; no confirmed email send.':!historyAvailable?'History unavailable; status cannot be verified.':uncertain?'A related operation has an uncertain outcome.':malformedReceipt||orphanSent?'A sent marker lacks a valid confirmed send receipt.':hasApplied?'Confirmed email send for this exact advert.':!coverageComplete?'Historical coverage incomplete; no-send status cannot be established.':progressed?'Saved application work exists; no confirmed email send.':'No prior work or confirmed send found in checked local records.'};
+ return {status,label:status==='complete'&&exported?'Complete — portal pack exported':idle?'Needs attention — no activity for '+IDLE_DAYS+' days':labels[status],colour:colours[status],hasApplied,exported,idle,confirmedSendCount:sends.length,pendingRecipientCount,lastSentAt:dates[0]||null,needsAttention,historyAvailable,coverageComplete,
+  reason:idle?'Saved work has had no activity for '+IDLE_DAYS+' days. Continue it or remove the advert.':status==='complete'&&exported?'Portal application pack exported; no confirmed email send.':!historyAvailable?'History unavailable; status cannot be verified.':uncertain?'A related operation has an uncertain outcome.':malformedReceipt||orphanSent?'A sent marker lacks a valid confirmed send receipt.':hasApplied?'Confirmed email send for this exact advert.':!coverageComplete?'Historical coverage incomplete; no-send status cannot be established.':progressed?'Saved application work exists; no confirmed email send.':'No prior work or confirmed send found in checked local records.'};
 }
 function reviewRows(store){
  if(!store)throw Error('Review history unavailable.');
