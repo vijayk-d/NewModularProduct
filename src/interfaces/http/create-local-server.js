@@ -92,7 +92,26 @@ import { toneStyleCheck } from "../../domain/cover-letter/tone-style-check.js";
 import { LETTER_TONES as TONE_LIST } from "../../application/cover-letter-controls.js";
 import { renderApplicationReview, renderRefinementPanel, renderOrganisationResearch, renderField, renderAdvertLink, getSelectableCompanyValues, renderResearchSource, renderOptionalDetail , renderApplicationForm, escapeHtml} from './rendering.js';
 import { readFormBody } from './form-body.js';
-import { sendText, sendHtml, sendJson } from './responses.js';
+import { sendText, sendHtml as sendHtmlNow, sendJson } from './responses.js';
+import { AFTER_ACTION_ROUTES, applicationAddress, createAfterActionPages, isBrowserNavigation } from './after-action-pages.js';
+
+// A browser's Polish or Apply submit is answered with a redirect to /applications/<id>; the page it produced is served
+// once there (see after-action-pages.js). Everything else, and any page sent before the application is known, is sent as is.
+const afterActionTargets = new WeakMap();
+function sendHtml(response, statusCode, html, headers = {}) {
+  const target = afterActionTargets.get(response);
+  if (target?.reviewId && !response.headersSent) {
+    afterActionTargets.delete(response);
+    const token = target.pages.keep(target.reviewId, target.route, html);
+    if (token) {
+      response.writeHead(303, { location: applicationAddress(target.reviewId, token), 'cache-control': 'no-store' });
+      response.end();
+      return;
+    }
+  }
+  return sendHtmlNow(response, statusCode, html, headers);
+}
+function afterActionFor(response, reviewId) { const target = afterActionTargets.get(response); if (target) target.reviewId = reviewId; }
 import { createServer } from 'node:http';
 import { readFileSync as readShellFile } from 'node:fs';
 import { attachShell } from './app-shell.js';
@@ -316,6 +335,7 @@ export function createLocalServer({
   diagnosticsWriter = process.stdout,
 } = {}) {
   const reviewStore=applicationReviewStore||new Map();
+  const afterActionPages=createAfterActionPages();
   const handleCoverReferences=createCoverReferenceHandler({getReview:id=>reviewStore.get(id)});
   let writingLibraryCache=writingReferenceLibrary;
   const getWritingReferenceLibrary=()=>{if(writingLibraryCache)return writingLibraryCache;if(process.env.NMP_ENV==='verification')return null;writingLibraryCache=createCoverReferenceLibrary();return writingLibraryCache;};
@@ -583,7 +603,7 @@ export function createLocalServer({
   const letterUpdates=outreachRepository?createUnsentLetterUpdateService({getReview:id=>reviewStore.get(id),repository:outreachRepository,draftUpdates:gmailDraftUpdatePort||createGmailDraftUpdatePort({linkTracker})}):null;
   // Inputs for the Complete / In progress column: one read of pack exports and mail statuses per page.
   const applicationProgressSignals=()=>{const exported=new Set();try{for(const e of (typeof portalExports==='function'?portalExports():[])||[])if(e?.reviewId)exported.add(String(e.reviewId));}catch{}let mail=new Map();try{if(typeof outreachRepository?.reviewMailStatuses==='function')mail=outreachRepository.reviewMailStatuses();else if(outreachRepository){const add=(id,st)=>{if(!id)return;const l=mail.get(id)||[];l.push(String(st||''));mail.set(id,l);};for(const q of outreachRepository.list?.()||[])add(q.reviewId,q.status);for(const e of outreachRepository.listSentEmails?.()||[])add(e.reviewId,'sent');}}catch{mail=new Map();}return {exported,mail};};
-  const handleApplications=createApplicationReviewHandler({progressSignals:applicationProgressSignals,onThemeSaved:emailThemeDefault?id=>emailThemeDefault.record(id):null,outcomeFor:insightsStore?id=>{const o=currentOutcome(insightsStore.history(id));return o?{label:outcomeLabel(o.outcome),occurredOn:o.occurredOn}:null;}:null,store:reviewStore,renderReview:renderCompleteReview,sendJson,sendHtml,sendText,applicationPackExporter,letterUpdates,outputFolder:applicationOutputFolder,folderOpener});
+  const handleApplications=createApplicationReviewHandler({progressSignals:applicationProgressSignals,onThemeSaved:emailThemeDefault?id=>emailThemeDefault.record(id):null,outcomeFor:insightsStore?id=>{const o=currentOutcome(insightsStore.history(id));return o?{label:outcomeLabel(o.outcome),occurredOn:o.occurredOn}:null;}:null,store:reviewStore,renderReview:renderCompleteReview,afterActionPages,sendJson,sendHtml,sendText,applicationPackExporter,letterUpdates,outputFolder:applicationOutputFolder,folderOpener});
   const handleSystemCheck=createSystemCheckHandler({runCheck:systemCheck,sendJson,sendHtml});
   // The owner's saved certifications (maintenance command), used by polishing and application answers.
   const savedCertifications=()=>{try{return normaliseCertifications(typeof ownerCertifications==='function'?ownerCertifications():[]);}catch{return [];}};
@@ -706,6 +726,7 @@ export function createLocalServer({
     if(await handleAssignmentEvidence(request,response,url))return;
     if(await handleScenarioPolishing(request,response,url))return;
     if (await handleOutreach(request, response, url)) return;
+    if (method === 'POST' && AFTER_ACTION_ROUTES.has(url.pathname) && isBrowserNavigation(request)) afterActionTargets.set(response, { pages: afterActionPages, route: url.pathname });
     const requestId = randomUUID();
     const scriptNonce = randomBytes(16).toString("base64");
     const requestStartedAt = Date.now();
@@ -1395,6 +1416,7 @@ export function createLocalServer({
         return;
       }
 
+      afterActionFor(response, reviewId);
       try {review=polishingReviewWithRelationship(review,formBody.values);}catch(error){sendText(response,400,error.message);return;}
 
       const refinementReviewContacts =
@@ -1666,6 +1688,7 @@ export function createLocalServer({
         return;
       }
 
+      afterActionFor(response, reviewId);
       try{requireConfirmedApplicationRole(review.formData);}catch(error){sendHtml(response,409,await renderCompleteReview({reviewId,applicationRoleMessage:error.message}));return;}
 
       if(review.refinementProposal?.scenarioEvidenceSnapshot?.references?.length){try{const state=review.refinementProposal.scenarioEvidenceSnapshot;resolveScenarioSelection(assignmentEvidenceStore,state.references);if(JSON.stringify(review.polishingScenarios?.references||[])!==JSON.stringify(state.references))throw Object.assign(new Error('Scenario selection changed after this proposal. Request a fresh reviewed polish.'),{statusCode:409});}catch(error){sendHtml(response,error.statusCode||409,await renderCompleteReview({reviewId,refinementProposal:{...review.refinementProposal,warnings:[...(review.refinementProposal.warnings||[]),error.message]}}));return;}}

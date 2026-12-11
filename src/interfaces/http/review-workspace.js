@@ -1,7 +1,9 @@
 function caretToStart(doc,editor){if(typeof editor.setSelectionRange==='function')editor.setSelectionRange(0,0);
  else if(doc.createRange&&doc.defaultView?.getSelection){const range=doc.createRange();range.selectNodeContents(editor);range.collapse(true);const selection=doc.defaultView.getSelection();selection.removeAllRanges();selection.addRange(range);}}
 export function restoreReviewActionSection(doc=document){
- const route=doc.defaultView?.location?.pathname;
+ // After a Polish or Apply redirect the address is /applications/<id>; the page names the action that just finished.
+ const route=(doc.documentElement?.getAttribute?.('data-after-action')||doc.defaultView?.location?.pathname);
+ const win=doc.defaultView;if(win?.location?.search?.includes('view=')&&win.history?.replaceState){try{win.history.replaceState(win.history.state,'',win.location.pathname);}catch{}}
  if(route==='/cover-letter-refinement/apply'){
   const editor=doc.getElementById?.('cover-letter-draft');
   if(editor&&editor.getAttribute('data-focus-after-accept')==='true'){
