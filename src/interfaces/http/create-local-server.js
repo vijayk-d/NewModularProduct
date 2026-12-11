@@ -95,7 +95,7 @@ import { readFormBody } from './form-body.js';
 import { sendText, sendHtml as sendHtmlNow, sendJson } from './responses.js';
 import { AFTER_ACTION_ROUTES, applicationAddress, createAfterActionPages, isBrowserNavigation } from './after-action-pages.js';
 
-// A browser's Polish or Apply submit is answered with a redirect to /applications/<id>; the page it produced is served
+// A browser's form submit for an application action (Polish, Apply, research, CV choice, contacts, role title) is answered with a redirect to /applications/<id>; the page it produced is served
 // once there (see after-action-pages.js). Everything else, and any page sent before the application is known, is sent as is.
 const afterActionTargets = new WeakMap();
 function sendHtml(response, statusCode, html, headers = {}) {
@@ -936,6 +936,7 @@ export function createLocalServer({
         );
         return;
       }
+      afterActionFor(response, reviewId);
 
       const selectedCvRoleCode = String(
         formBody.values.get('selectedCvRoleCode') || ''
@@ -1087,6 +1088,7 @@ export function createLocalServer({
         }));
         return;
       }
+      afterActionFor(response, reviewId);
 
       if (!recruiterContactStore) {
         sendHtml(response, 503, await renderCompleteReview({ reviewId }));
@@ -1188,6 +1190,7 @@ export function createLocalServer({
         );
         return;
       }
+      afterActionFor(response, reviewId);
 
       const companyName = String(
         review.formData.organisationName || ''
@@ -1314,6 +1317,7 @@ export function createLocalServer({
       const body=await readFormBody(request);if(body.error){sendText(response,body.error.statusCode,body.error.message);return;}
       const id=String(body.values.get('reviewId')||'').trim(),r=reviewStore.get(id);
       if(!r){sendText(response,410,'Application review expired.');return;}
+      afterActionFor(response,id);
       const candidate=r.rejectedRefinementProposal;
       if(!candidate?.proposedDraft||candidate.lengthCheckFailed!==true||body.values.get('letterLengthMode')!=='extended'){sendText(response,400,'Choose Extended explicitly for a retained length-rejected proposal.');return;}
       try{
@@ -1328,7 +1332,7 @@ export function createLocalServer({
     if(method==='POST'&&url.pathname==='/review-role-title'){
       if((request.headers.origin&&request.headers.origin!=='null'&&![`http://${request.headers.host}`,`https://${request.headers.host}`].includes(request.headers.origin))||request.headers['sec-fetch-site']==='cross-site'||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(request.socket?.remoteAddress)){sendText(response,403,'Local same-origin role confirmation required.');return;}
       const body=await readFormBody(request);if(body.error){sendText(response,body.error.statusCode,body.error.message);return;}
-      const id=String(body.values.get('reviewId')||'').trim(),current=reviewStore.get(id);if(!current){sendText(response,410,'Saved review expired.');return;}
+      const id=String(body.values.get('reviewId')||'').trim(),current=reviewStore.get(id);if(!current){sendText(response,410,'Saved review expired.');return;}afterActionFor(response,id);
       const csrf=body.values.get('roleCsrfToken'),ticket=roleReviewTickets.get(csrf);// An expired or missing token (forms last 20 minutes; a restart clears them) shows the page again with a fresh form. Nothing is saved.
       if(!ticket||ticket.reviewId!==id||ticket.expiresAt<=Date.now()){sendHtml(response,403,await renderCompleteReview({reviewId:id,applicationRoleMessage:'This role confirmation form had expired (it lasts 20 minutes, and restarting JobApp clears it). Nothing was changed. Choose the title again below and click Confirm application role.'}));return;}
       if(ticket.version!==inspectApplicationRole(current.formData).version){sendHtml(response,409,await renderCompleteReview({reviewId:id,applicationRoleMessage:'The role choice changed since this form was shown. Nothing was changed. Choose the title again below and click Confirm application role.'}));return;}
