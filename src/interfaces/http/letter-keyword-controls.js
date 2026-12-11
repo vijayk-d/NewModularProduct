@@ -336,7 +336,7 @@ export function attachLetterKeywordControls(doc = document, fetchImpl = fetch, c
 
   // Straight after polishing, the proposal is checked automatically (free); it highlights only when you click Keywords.
   const proposal = doc.getElementById('proposed-cover-letter');
-  if (proposal && panels.has(proposal) && doc.defaultView?.location?.pathname === '/cover-letter-refinement') check(proposal, panels.get(proposal), {mark: false});
+  if (proposal && panels.has(proposal) && (doc.documentElement?.getAttribute?.('data-after-action')||doc.defaultView?.location?.pathname) === '/cover-letter-refinement') check(proposal, panels.get(proposal), {mark: false});
 }
 
 if (typeof document !== 'undefined') {

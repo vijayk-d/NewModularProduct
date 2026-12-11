@@ -1,4 +1,5 @@
 import {emailThemeInfo,saveEmailTheme} from '../../application/email-theme.js';
+import {markAfterAction} from './after-action-pages.js';
 import {readFile} from 'node:fs/promises';
 import {saveApplicationReview,reviewEditorState} from '../../application/save-application-review.js';
 import {isLocalSameOrigin} from './local-write-guard.js';
@@ -15,7 +16,7 @@ function dashboard(data,q,outcomeFor=()=>null,signals={exported:new Set(),mail:n
 // Pack exports and mail statuses are read once per page; if unavailable the column still renders from outcomes.
 function readSignals(source){const empty={exported:new Set(),mail:new Map()};if(typeof source!=='function')return empty;try{const v=source()||{};return {exported:v.exported instanceof Set?v.exported:new Set(),mail:v.mail instanceof Map?v.mail:new Map()};}catch{return empty;}}
 async function body(req){if(!String(req.headers['content-type']||'').startsWith('application/json'))throw Object.assign(new Error('JSON required.'),{statusCode:415});const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>1024*1024)throw Object.assign(new Error('Review save exceeds 1 MiB.'),{statusCode:413});chunks.push(Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk));}try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw Object.assign(new Error('Valid JSON required.'),{statusCode:400});}}
-export function createApplicationReviewHandler({store,renderReview,sendJson,sendHtml,sendText,applicationPackExporter=null,letterUpdates=null,outputFolder=null,folderOpener=null,outcomeFor=null,progressSignals=null,onThemeSaved=null}){
+export function createApplicationReviewHandler({store,renderReview,sendJson,sendHtml,sendText,applicationPackExporter=null,letterUpdates=null,outputFolder=null,folderOpener=null,outcomeFor=null,progressSignals=null,onThemeSaved=null,afterActionPages=null}){
  return async(req,res,url)=>{
   const method=req.method||'GET',route=url.pathname,api=/^\/api\/application-reviews(?:\/([A-Za-z0-9_-]{1,100}))?$/.exec(route),resume=/^\/applications\/([A-Za-z0-9_-]{1,100})$/.exec(route);
   const asset=['/workspace-review-v2.js','/review-flow-view.js','/contact-workflow-policy.js','/contact-history-display.js','/review-workspace.css','/review-workspace.js','/application-review-controls.js','/application-review-controls.css','/application-export-controls.js','/unsent-letter-update-controls.js','/rich-highlight-controls.js','/palette-preview.js'].includes(route);
@@ -49,7 +50,7 @@ export function createApplicationReviewHandler({store,renderReview,sendJson,send
    }
    if(method==='POST'&&route==='/api/application-reviews/theme'){const saved=saveEmailTheme(store,await body(req));try{onThemeSaved?.(saved.emailTheme.id);}catch{}sendJson(res,200,saved);return true;}
    if(method==='POST'){sendJson(res,200,{ok:true,...saveApplicationReview(store,await body(req))});return true;}
-   if(resume){const id=resume[1];if(!store.has(id)){sendJson(res,404,{ok:false,error:'Saved application not found. Old in-memory reviews cannot be reconstructed automatically.'});return true;}sendHtml(res,200,await renderReview({reviewId:id}));return true;}
+   if(resume){const id=resume[1];if(!store.has(id)){sendJson(res,404,{ok:false,error:'Saved application not found. Old in-memory reviews cannot be reconstructed automatically.'});return true;}const shown=url.searchParams.get('view')?afterActionPages?.take(id,url.searchParams.get('view')):null;if(shown){sendHtml(res,200,markAfterAction(shown.html,shown.route),{'cache-control':'no-store'});return true;}sendHtml(res,200,await renderReview({reviewId:id}));return true;}
    if(api?.[1]){const review=store.get(api[1]);if(!review){sendJson(res,404,{ok:false,error:'Saved application not found.'});return true;}sendJson(res,200,{ok:true,reviewId:api[1],...reviewEditorState(review),...emailThemeInfo(review),durable:store.durable===true});return true;}
    const q=String(url.searchParams.get('q')||'').slice(0,200),page=Math.max(1,parseInt(url.searchParams.get('page')||'1',10)||1);
    let data;if(typeof store.summaries==='function')data=store.summaries({query:q,page,size:20});else{const items=[...store].map(([id,r])=>({id,jobTitle:r.formData?.jobTitle||'',organisation:r.formData?.organisationName||'',subject:r.currentDraftSubject||r.prepared?.coverLetter?.subject||'',cvCode:r.selectedCvRoleCode||'',advertUrl:r.formData?.jobAdvertLink||''})).filter(r=>!q||[r.jobTitle,r.organisation,r.subject].some(v=>v.toLowerCase().includes(q.toLowerCase())));const pages=Math.max(1,Math.ceil(items.length/20)),p=Math.min(page,pages);data={items:items.slice((p-1)*20,p*20),total:items.length,page:p,pages};}

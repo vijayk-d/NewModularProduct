@@ -945,7 +945,7 @@ export function attachAutoApplyProposal(doc = document, storage = globalThis.loc
   const form = doc.getElementById('apply-refinement-form');
   let on = false; try { on = storage?.getItem(AUTO_APPLY_PROPOSAL_KEY) === 'true'; } catch {}
   if (!on || !form || form.dataset.autoApplyEligible !== 'true') return false;
-  if (doc.defaultView?.location?.pathname !== '/cover-letter-refinement') return false; // only straight after polishing
+  if ((doc.documentElement?.getAttribute?.('data-after-action')||doc.defaultView?.location?.pathname) !== '/cover-letter-refinement') return false; // only straight after polishing
   const version = form.querySelector('[name="proposalBodyVersion"]')?.value || '';
   const key = 'nmp.autoApplied.' + version;
   try { if (!version || session?.getItem(key)) return false; session?.setItem(key, '1'); session?.setItem(AUTO_APPLIED_NOTICE_KEY, '1'); } catch { return false; }
