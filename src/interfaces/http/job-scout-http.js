@@ -8,6 +8,10 @@ const day = iso => String(iso || '').slice(0, 10);
 const PATTERN = {remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site', unknown: ''};
 const STATUS = {'import-opened': 'Import opened', imported: 'Imported', dismissed: 'Dismissed'};
 const LOOPBACK = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
+// Status filter for the listed adverts (shortlist, weak matches, already applied or imported). Dismissed stays in its own section.
+export const STATUS_FILTERS = [['all', 'All'], ['new', 'New'], ['opened', 'Import opened'], ['imported', 'Already imported or applied']];
+export const filterStateOf = c => c.band === 'seen' || c.status === 'imported' ? 'imported' : c.status === 'import-opened' ? 'opened' : 'new';
+const statusFilterOf = v => STATUS_FILTERS.some(([k]) => k === v) ? v : 'all';
 
 function card(c, {restore = false} = {}) {
   const meta = [c.company, c.location, PATTERN[c.workPattern] || '', c.salary].filter(Boolean).map(esc).join(' · ');
@@ -18,7 +22,7 @@ function card(c, {restore = false} = {}) {
   const actions = restore
     ? `<button type="button" data-restore="${esc(c.key)}">Restore</button>`
     : `${c.status === 'imported' ? '' : `<a class="button" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer" data-import="${esc(c.key)}">Import</a>`}<button type="button" data-dismiss="${esc(c.key)}">Dismiss</button>`;
-  return `<article class="card band-${esc(c.band)}" data-candidate="${esc(c.key)}"><div class="score" aria-label="Score ${esc(c.score)} out of 100">${c.band === 'seen' ? '—' : esc(c.score)}</div>
+  return `<article class="card band-${esc(c.band)}" data-candidate="${esc(c.key)}" data-state="${restore ? 'dismissed' : filterStateOf(c)}"><div class="score" aria-label="Score ${esc(c.score)} out of 100">${c.band === 'seen' ? '—' : esc(c.score)}</div>
 <div class="body"><h3><a href="${esc(c.link)}" target="_blank" rel="noopener noreferrer">${esc(c.title)}</a> ${status}</h3><p class="meta">${meta}</p>
 <p class="reason" data-reason>${esc(c.reason)}</p>${breakdown}${ai}<p class="muted">From ${esc(c.source === 'linkedin-alert' ? 'a LinkedIn job alert' : c.source)}${c.receivedAt ? ', received ' + esc(day(c.receivedAt)) : ''}.</p></div>
 <div class="actions">${actions}</div></article>`;
@@ -36,7 +40,18 @@ function prefsForm(p) {
 </div><button type="submit">Save preferences</button> <span class="muted">Saved preferences apply at the next run or rescore.</span></form>`;
 }
 
-export function renderJobScoutPage(view, {enabled = {}} = {}) {
+function filterBar(listed, current) {
+  const count = key => key === 'all' ? listed.length : listed.filter(c => filterStateOf(c) === key).length;
+  const links = STATUS_FILTERS.map(([key, label]) => `<a class="chip${key === current ? ' on' : ''}" href="/job-scout${key === 'all' ? '' : '?status=' + key}" data-filter="${key}"${key === current ? ' aria-current="true"' : ''}>${esc(label)} (${count(key)})</a>`).join('');
+  return `<nav class="filters" aria-label="Filter adverts by status"><span class="muted">Show:</span> ${links}</nav>`;
+}
+
+export function renderJobScoutPage(view, {enabled = {}, statusFilter = 'all'} = {}) {
+  const current = statusFilterOf(statusFilter);
+  const keep = list => current === 'all' ? list : list.filter(c => filterStateOf(c) === current);
+  const bar = filterBar([...view.items, ...view.weak, ...view.seen], current);
+  const filterNote = current === 'all' ? '' : ` Showing only: ${esc(STATUS_FILTERS.find(([k]) => k === current)[1])}.`;
+  view = {...view, items: keep(view.items), weak: keep(view.weak), seen: keep(view.seen)};
   const last = view.lastRun;
   const lastText = last ? `Last run: ${esc(last.trigger === 'daily' ? 'daily' : 'manual')}, ${esc(when(last.startedAt))}, ${esc(last.status.replace(/-/g, ' '))}${last.summary ? ` — ${last.summary.found} advert(s) found, ${last.summary.added} new` : ''}.` : 'Job Scout has not run yet.';
   const problems = (last?.summary?.sources || []).filter(s => !s.ok).map(s => `<p class="warn" data-source-problem>${esc(s.name)}: ${esc(s.error)} Not retried.</p>`).join('') + (last?.summary?.error ? `<p class="warn">${esc(last.summary.error)}</p>` : '') + (last?.summary?.ai?.message ? `<p class="muted" data-ai-message>AI second opinion: ${esc(last.summary.ai.message)}</p>` : '');
@@ -54,13 +69,15 @@ h2{margin:0 0 .5rem;font-size:1.15rem}.count{color:#475569;font-weight:normal}.m
 .ai{background:#eff6ff;padding:.3rem .5rem;border-radius:6px;font-size:.92rem}.status{font-size:.8rem;background:#fef3c7;border-radius:999px;padding:.1rem .5rem;font-weight:normal}.actions{display:flex;gap:6px;align-items:flex-start}
 button,.button{font:inherit;padding:6px 12px;border:1px solid #94a3b8;border-radius:6px;background:#fff;color:#172033;text-decoration:none;cursor:pointer}#scout-run{background:#1d4ed8;color:#fff;border-color:#1d4ed8}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-bottom:10px}label{display:flex;flex-direction:column;gap:4px;font-size:.92rem}label.inline{display:inline-flex;flex-direction:row;align-items:center}input,select{font:inherit;padding:4px 6px}
+.filters{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:16px 0 0}.chip{border:1px solid #94a3b8;border-radius:999px;padding:3px 12px;background:#fff;color:#172033;text-decoration:none;font-size:.92rem}.chip.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
 @media (max-width:640px){.card{grid-template-columns:3rem 1fr}.actions{grid-column:1/-1}}</style></head><body><main>
 <h1>Job Scout</h1>
 <p class="muted">Job Scout reads your LinkedIn job-alert emails (read-only), scores each advert on CV and evidence fit (50), location and work pattern (20), past outcomes (20) and freshness (10), and lists the best first. Import opens the advert on LinkedIn so your advert reader imports it as usual; after that Job Scout rescores it on the full description. Nothing is applied for, drafted or sent.</p>
 ${off}
 <div class="panel"><form id="scout-run-form"><button type="submit" id="scout-run"${view.running ? ' disabled' : ''}>Run Job Scout now</button> <button type="button" id="scout-rescore">Rescore without reading Gmail</button> ${ai}</form>
 <p data-last-run>${lastText}</p><p class="muted">${daily}</p>${problems}<p id="scout-status" role="status" class="muted"></p></div>
-${section('scout-shortlist', 'Shortlist', view.items, 'No adverts above your weak-match score yet. Run Job Scout to read new job alerts.')}
+${bar}
+${section('scout-shortlist', 'Shortlist', view.items, current === 'all' ? 'No adverts above your weak-match score yet. Run Job Scout to read new job alerts.' : 'No shortlisted adverts match this filter.' + filterNote)}
 ${folded('weak', 'Weak matches', view.weak)}${folded('seen', 'Already applied or imported', view.seen)}${folded('dismissed', 'Dismissed', view.dismissed, {restore: true})}
 <details data-section="preferences"><summary>Preferences</summary>${prefsForm(view.preferences)}</details>
 </main><script type="module" src="/job-scout-client.js" nonce="__SCRIPT_NONCE__"></script></body></html>`;
@@ -84,7 +101,7 @@ export function createJobScoutHandler({scout, enabled = () => ({}), sendJson, se
     if ((origin && origin !== `http://${req.headers.host}` && origin !== `https://${req.headers.host}`) || req.headers['sec-fetch-site'] === 'cross-site') { sendJson(res, 403, {ok: false, error: 'Cross-origin access is not allowed.'}); return true; }
     if (!scout) { sendJson(res, 503, {ok: false, error: 'Job Scout is unavailable: its local database could not open.'}); return true; }
     try {
-      if (method === 'GET' && route === '/job-scout') { sendHtml(res, 200, renderJobScoutPage(scout.view(), {enabled: enabled()})); return true; }
+      if (method === 'GET' && route === '/job-scout') { sendHtml(res, 200, renderJobScoutPage(scout.view(), {enabled: enabled(), statusFilter: url.searchParams?.get('status') || 'all'})); return true; }
       if (method === 'GET' && route === '/api/job-scout') { sendJson(res, 200, {ok: true, ...scout.view()}); return true; }
       if (method === 'GET' && route === '/api/job-scout/ai-estimate') { sendJson(res, 200, {ok: true, ...scout.aiEstimate()}); return true; }
       if (method !== 'POST') throw Object.assign(new Error('Unsupported route or method.'), {statusCode: 404});
