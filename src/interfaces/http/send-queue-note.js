@@ -1,0 +1,97 @@
+// The background send queue on other pages: a small "Sending 12 of 40" note linking to the Sending page, and on an
+// application's Outreach queue the "Approve and queue for sending" button. Only when the send queue is switched on.
+
+async function api(path, body) {
+  const response = await fetch(path, body ? {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)} : {cache: 'no-store'});
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.ok) throw new Error(data.error || `The send queue did not answer (HTTP ${response.status}).`);
+  return data;
+}
+
+export function noteText(summary) {
+  if (!summary) return '';
+  const active = summary.waiting + summary.sending;
+  if (summary.paused && active) return `Sending paused: ${active} waiting`;
+  if (summary.reason === 'daily-limit' && active) return `Daily limit reached: ${active} waiting`;
+  if (active) return `Sending: ${summary.sentToday} sent today, ${active} waiting`;
+  if (summary.held || summary.uncertain || summary.failed) return `Sending needs you: ${summary.held + summary.uncertain + summary.failed} email(s)`;
+  return '';
+}
+
+export function attachSendQueueNote(doc = document) {
+  if (doc.getElementById('send-queue-note') || location.pathname === '/sending') return;
+  const note = doc.createElement('a'); note.id = 'send-queue-note'; note.href = '/sending'; note.hidden = true; note.setAttribute('role', 'status');
+  Object.assign(note.style, {position: 'fixed', left: '16px', bottom: '16px', zIndex: '2147482999', background: '#eef2ff', border: '1px solid #a5b4fc', borderRadius: '999px',
+    padding: '4px 12px', font: '12px/1.4 system-ui,sans-serif', color: '#312e81', textDecoration: 'none'});
+  doc.body.append(note);
+  let stopped = false;
+  async function update() {
+    if (stopped || doc.visibilityState === 'hidden') return;
+    try {
+      const data = await api('/api/send-queue');
+      if (!data.enabled) { note.hidden = true; stopped = true; return; }
+      const text = noteText(data.summary);
+      note.textContent = text; note.hidden = !text; note.title = text ? data.summary.line + ' Open the Sending page.' : '';
+    } catch { note.hidden = true; }
+  }
+  update();
+  setInterval(update, 5000);
+}
+
+// Beside "Send selected" on an application's Outreach queue.
+export function attachApproveButton(section, reviewId, doc = document) {
+  if (!reviewId || section.querySelector('[data-send-queue-approve]')) return;
+  api('/api/send-queue').then(data => {
+    if (!data.enabled || section.querySelector('[data-send-queue-approve]')) return;
+    const anchor = section.querySelector('[data-queue-action="send-selected"]');
+    const button = doc.createElement('button'); button.type = 'button'; button.dataset.sendQueueApprove = ''; button.textContent = 'Approve and queue for sending';
+    button.title = 'Choose this application\'s emails once; JobApp sends them in the background, one at a time, while you move on. Nothing is sent until you confirm.';
+    const panel = doc.createElement('div'); panel.dataset.sendQueuePanel = ''; panel.hidden = true; panel.style.cssText = 'border:1px solid #a5b4fc;background:#f8faff;border-radius:8px;padding:10px 12px;margin:8px 0';
+    if (anchor) anchor.after(' ', button); else section.prepend(button);
+    (section.querySelector('.outreach-queue-toolbar') || button).after(panel);
+    button.addEventListener('click', async () => {
+      button.disabled = true; panel.hidden = false; panel.textContent = 'Checking which emails can be queued…';
+      try { showChoice(panel, await api('/api/send-queue/preview?reviewId=' + encodeURIComponent(reviewId)), reviewId, doc); }
+      catch (e) { panel.textContent = e.message; }
+      finally { button.disabled = false; }
+    });
+  }).catch(() => {});
+}
+
+function showChoice(panel, preview, reviewId, doc) {
+  panel.replaceChildren();
+  const heading = doc.createElement('p'); heading.style.fontWeight = '600';
+  heading.textContent = preview.items.length ? `Send these ${preview.items.length} email(s) from ${preview.sendingAccount} in the background?` : 'No email of this application can be queued now.';
+  panel.append(heading);
+  const list = doc.createElement('ul'); list.style.listStyle = 'none'; list.style.paddingLeft = '0';
+  for (const item of preview.items) {
+    const li = doc.createElement('li'), label = doc.createElement('label'), box = doc.createElement('input');
+    box.type = 'checkbox'; box.checked = true; box.value = item.queueId; box.dataset.sendQueueChoice = '';
+    label.append(box, ` ${item.name ? item.name + ' · ' : ''}${item.email}${item.mode === 'draft' ? ' (sends its Gmail draft)' : ''}`);
+    li.append(label); list.append(li);
+  }
+  panel.append(list);
+  if (preview.skipped.length) {
+    const d = doc.createElement('details'), s = doc.createElement('summary'); s.textContent = `${preview.skipped.length} not included`;
+    const ul = doc.createElement('ul'); for (const k of preview.skipped) { const li = doc.createElement('li'); li.textContent = `${k.email}: ${k.reason}`; ul.append(li); }
+    d.append(s, ul); panel.append(d);
+  }
+  const status = doc.createElement('p'); status.setAttribute('role', 'status');
+  const confirm = doc.createElement('button'); confirm.type = 'button'; confirm.textContent = 'Queue for sending'; confirm.dataset.sendQueueConfirm = ''; confirm.disabled = !preview.items.length;
+  const cancel = doc.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel';
+  cancel.addEventListener('click', () => { panel.hidden = true; panel.replaceChildren(); });
+  confirm.addEventListener('click', async () => {
+    const queueIds = [...panel.querySelectorAll('[data-send-queue-choice]:checked')].map(b => b.value);
+    if (!queueIds.length) { status.textContent = 'Tick at least one email.'; return; }
+    confirm.disabled = true; status.textContent = 'Queueing…';
+    try {
+      const r = await api('/api/send-queue/approve', {reviewId, queueIds, confirmed: true});
+      panel.replaceChildren();
+      const done = doc.createElement('p'); done.dataset.sendQueueDone = '';
+      done.append(`${r.added} email(s) queued. JobApp sends them in the background; you can move on to the next application. `);
+      const link = doc.createElement('a'); link.href = '/sending'; link.textContent = 'Open the Sending page'; done.append(link);
+      panel.append(done);
+    } catch (e) { status.textContent = e.message; confirm.disabled = false; }
+  });
+  panel.append(confirm, ' ', cancel, status);
+}

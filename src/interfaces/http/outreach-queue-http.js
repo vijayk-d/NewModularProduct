@@ -1,11 +1,14 @@
 import { withFix } from '../../domain/errors/error-fixes.js';
 import {createSendRun} from '../../application/send-run.js';
+import {createSendQueue} from '../../application/send-queue/send-queue.js';
+import {createSendQueueHandler} from './send-queue-http.js';
+import {sendHtml as sendHtmlPage} from './responses.js';
 import {polishGate, assertPolished} from '../../application/polish-gate.js';
 import {createGmailScheduling} from '../../application/gmail-scheduling.js';
 import {createSchedulingHttp} from './gmail-scheduling-http.js';
 import {createGmailSendService} from '../../application/gmail-send-service.js';
 // outreach-bulk-controls-v1
-import { createQueueMessageEditor, messagePresentation } from '../../application/queue-message-editor.js';
+import { createQueueMessageEditor, messagePresentation, messageEditVersion } from '../../application/queue-message-editor.js';
 import { createConfirmedGmailDraftService } from '../../application/confirmed-gmail-draft-service.js';
 import { createGmailMailboxPort } from '../../application/gmail-mailbox-port.js';
 import { snapshotMessage } from '../../application/outreach-message-snapshot.js';
@@ -32,7 +35,7 @@ export function outreachErrorMessage({error = {}, contentError = false, draftFai
   return 'Outreach storage is unavailable. Check the server terminal; do not delete the database.';
 }
 
-export function createOutreachHttpHandler({ repository, contactStore, getReview, peekReview = null, gmailMailboxPort = null, gmailDraftCreationPort = null, gmailSendPort = null, tailoredAttachment = null, linkTracker = null, emailThreadFor = null }) {
+export function createOutreachHttpHandler({ repository, contactStore, getReview, peekReview = null, gmailMailboxPort = null, gmailDraftCreationPort = null, gmailSendPort = null, tailoredAttachment = null, linkTracker = null, emailThreadFor = null, sendQueueStore = null, sendQueueEnabled = () => false, sendQueueOptions = {} }) {
   const mailboxPort = gmailMailboxPort || createGmailMailboxPort();
   const confirmedDrafts = gmailDraftCreationPort || createConfirmedGmailDraftService({repository,mailboxPort,linkTracker});
   const service = repository ? createOutreachQueueService({ repository, contactStore, getReview, tailoredAttachment, emailThreadFor }) : null;
@@ -46,6 +49,10 @@ export function createOutreachHttpHandler({ repository, contactStore, getReview,
   const gatedScheduling={...baseScheduling,prepare:async args=>{assertQueueItemPolished(args?.queueId);return baseScheduling.prepare(args);}};
   const handleScheduling=createSchedulingHttp({sends,repository,scheduling:gatedScheduling});
   const messageEditor=repository?createQueueMessageEditor({repository}):null;
+  // Background send queue (toggle, off by default): approved per application, sent one at a time by the server (send-queue.js).
+  const sendQueue=sendQueueStore&&service&&repository?createSendQueue({store:sendQueueStore,sends,getItem:id=>repository.getById(id),listForReview:id=>service.list().filter(i=>i.reviewId===id),
+    assertPolished:assertQueueItemPolished,version:messageEditVersion,reviewFor:id=>getReview?.(id),enabled:sendQueueEnabled,log:line=>console.info(line),...sendQueueOptions}):null;
+  const handleSendQueue=createSendQueueHandler({sendQueue,sendJson:(response,code,data)=>json(response,code,data),sendHtml:sendHtmlPage});
   const json = (response, code, data) => {
     response.writeHead(code, { 'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
@@ -68,6 +75,7 @@ export function createOutreachHttpHandler({ repository, contactStore, getReview,
   }
   return async function handleOutreach(request, response, url) {
     if(await handleScheduling(request,response,url))return true;
+    if(await handleSendQueue(request,response,url))return true;
     const route = url.pathname;
     if (!['/outreach-queue', '/outreach-queue.js', '/outreach-simple-contacts.js', '/outreach-workflow.css', '/queue-message-editor.js', '/outreach-bulk.js','/outreach-schedule.js', '/outreach-draft-delete.js', '/api/outreach-queue',
       '/api/outreach-queue/items', '/api/outreach-queue/add', '/api/outreach-queue/delete', '/api/outreach-queue/clear', '/api/outreach-queue/prepare-drafts', '/api/outreach-queue/gmail-status', '/api/outreach-queue/check-mailbox', '/api/outreach-queue/gmail-draft-status', '/api/outreach-queue/gmail-draft-preview', '/api/outreach-queue/gmail-draft-create', '/api/outreach-queue/draft-one', '/api/outreach-queue/draft-delete', '/api/outreach-queue/link-and-add', '/api/outreach-queue/message-save','/api/outreach-queue/send-status','/api/outreach-queue/send-prepare','/api/outreach-queue/send-commit','/api/outreach-queue/send-cancel','/api/outreach-queue/send-history','/api/outreach-queue/send-run','/api/outreach-queue/send-run/stop'].includes(route)) return false;
