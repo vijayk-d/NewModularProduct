@@ -1,6 +1,6 @@
 # Automate queue: several adverts, one after another
 
-**Status:** proposed on 12 December 2026, for Vijay's confirmation. Nothing is built yet.
+**Status:** on hold (12 December 2026). The background send queue and targeting rules in [outreach-targeting-and-send-queue-design.md](outreach-targeting-and-send-queue-design.md) come first, because they remove the wait at sending. Nothing is built.
 
 ## Problem
 
