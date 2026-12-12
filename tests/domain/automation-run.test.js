@@ -94,3 +94,20 @@ test('the draft step counts rows still to draft, drafted and sent, as the queue 
   assert.deepEqual(queueDraftState([{status: 'new'}, {status: 'draft_failed', safeToRetry: true}, {status: 'draft_failed'}, {status: 'drafted'}, {status: 'sent'}, null]), {toDraft: 2, drafted: 1, sent: 1});
   assert.deepEqual(queueDraftState(undefined), {toDraft: 0, drafted: 0, sent: 0});
 });
+
+test('only the run’s own pages show the full panel and do its steps', async () => {
+  const {isRunPage} = await import('../../src/domain/workflow/automation-run.js');
+  const fresh = startRun({jobImportId: 'j1', maxUsd: 0.1, now: 1});
+  assert.equal(isRunPage(fresh, {jobImportId: 'j1'}), true, 'the form it started on');
+  assert.equal(isRunPage(fresh, {jobImportId: 'j2'}), false, 'a form with another advert');
+  assert.equal(isRunPage(fresh, {}), true, 'its own form after a reload (the advert field is empty again)');
+  assert.equal(isRunPage(fresh, {reviewId: 'r9'}), false, 'an application page before Generate was pressed');
+  const submitted = {...fresh, generateSubmittedAt: 2};
+  assert.equal(isRunPage(submitted, {reviewId: 'r1'}), true, 'the application page Generate loads');
+  assert.equal(isRunPage(submitted, {}), true, 'back on the form after a refused Generate');
+  const linked = {...submitted, reviewId: 'r1'};
+  assert.equal(isRunPage(linked, {reviewId: 'r1'}), true);
+  assert.equal(isRunPage(linked, {reviewId: 'r2'}), false, 'another application');
+  assert.equal(isRunPage(linked, {jobImportId: 'j1'}), false, 'the form once the application exists');
+  assert.equal(isRunPage(null, {reviewId: 'r1'}), false);
+});

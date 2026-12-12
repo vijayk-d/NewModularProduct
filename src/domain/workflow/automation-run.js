@@ -33,6 +33,17 @@ export function isLive(run, now = Date.now()) {
   return Boolean(run && run.version === 1 && ['running', 'stopped'].includes(run.status) && now - Number(run.startedAt || 0) < RUN_MAX_AGE_MS);
 }
 
+// Whether a page belongs to the run. The run is kept in the browser, so every JobApp tab sees it; only its own pages show
+// the full panel and do its steps. Before Generate it lives on the form (unless it shows another advert); once Generate was pressed, on the
+// application page that loads; after that, on that application's pages only.
+export function isRunPage(run, {reviewId = '', jobImportId = ''} = {}) {
+  if (!run) return false;
+  if (run.reviewId) return reviewId === run.reviewId;
+  if (reviewId) return Boolean(run.generateSubmittedAt);
+  // A blank form is the run's own form reloaded; a form showing another advert is not.
+  return !jobImportId || !run.jobImportId || jobImportId === run.jobImportId;
+}
+
 // The step after this one is done; 'review' means the run is complete: every email is a Gmail draft, nothing sent.
 export function completeStep(run, id, {now = Date.now(), warning = '', spentUsd = 0} = {}) {
   if (run.step !== id) return run;

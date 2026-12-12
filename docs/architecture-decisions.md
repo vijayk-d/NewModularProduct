@@ -83,7 +83,7 @@ Reading replies, recruiter emails and job alerts uses `gmail.readonly` with fixe
 ## ADR-011: automation stops before Send emails
 Date: 3 December 2026 (Automate one advert). Status: in force.
 
-Automate takes one advert from the form to Gmail drafts. It is complete once every email is a Gmail draft. Sending stays a separate, explicit step. Pause holds the run after the current step. The run stops if the browser blocks LinkedIn tabs. One run at a time.
+Automate takes one advert from the form to Gmail drafts. It is complete once every email is a Gmail draft. Sending stays a separate, explicit step. Pause holds the run after the current step. The run stops if the browser blocks LinkedIn tabs. One run at a time. The run is kept in the browser, so every JobApp tab sees it. Its full panel shows, and its steps run, only on its own pages (the form it started on, then its application). Other tabs show a small note with a link to it (12 December 2026).
 
 ## ADR-012: stay on Perplexity
 Date: 8 December 2026. Status: in force.
