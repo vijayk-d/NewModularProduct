@@ -4,6 +4,7 @@ import {createQueueRole} from './review-flow-view.js';
 import {runSendInBackground,partitionQueueSelection,skipSummary,executeBulkSend,showBulkConfirmation,executeOneClickBulkSend,executeOneClickSend,shortSendLabel,saveWithOffPageRows} from './outreach-bulk.js';
 import { createQueueMessageControl, saveQueuedMessageBeforeDraft, queueSendIntentItem } from './queue-message-editor.js';
 import { attachSimpleContacts } from './outreach-simple-contacts.js';
+import { attachSendQueueNote, attachApproveButton } from './send-queue-note.js';
 import { deletableDraft, draftDeleteLabel, confirmDraftDeletion, draftDeleteSummary } from './outreach-draft-delete.js';
 function startOutreachQueue() {
   const scopeReviewId=document.querySelector('input[name="reviewId"]')?.value||'';
@@ -389,6 +390,8 @@ function startOutreachQueue() {
   for(const [action,label] of Object.entries({refresh:'Refresh queue','draft-direct':'Draft selected eligible recipients','send-selected':'Send selected eligible recipients','delete-drafts':'Delete the Gmail drafts of the selected rows; nothing is sent','delete':'Remove selected queue rows','clear':'Clear queue; retain Gmail and history'})){
     const b=section.querySelector(`[data-queue-action="${action}"]`);if(b){b.title=label;b.setAttribute('aria-label',label);}
   }
+  // Background send queue (when switched on): Approve and queue for sending, and the small Sending note.
+  try{attachApproveButton(section,scopeReviewId);attachSendQueueNote(document);}catch{}
   function renderBulkResults(results){
     let panel=section.querySelector('.outreach-bulk-results');if(!panel){panel=document.createElement('details');panel.className='outreach-bulk-results';status.after(panel);}
     panel.replaceChildren();const heading=document.createElement('summary');heading.textContent=`Batch results (${results.length})`;panel.appendChild(heading);

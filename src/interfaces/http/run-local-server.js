@@ -12,6 +12,7 @@ import {createTailoredPdfFiles} from '../../infrastructure/applications/tailored
 import {createApplicationOutputFolder} from '../../infrastructure/applications/application-output-folder.js';
 import {createExplorerFolderOpener} from '../../infrastructure/applications/explorer-folder-opener.js';
 import {createWorkflowAutomationStore} from '../../infrastructure/applications/sqlite-workflow-automation-store.js';
+import {createSendQueueStore} from '../../infrastructure/send-queue/sqlite-send-queue-store.js';
 import {createOrganisationResearchService} from '../../application/organisation-research-cache.js';
 import {providerTimeLimitMs} from '../../infrastructure/provider-time-limit.js';
 import {createJsonEmailDomainStore} from '../../infrastructure/applications/json-email-domain-store.js';
@@ -185,6 +186,9 @@ if(deployment.mode==='development'){
 // Workflow automation keeps its own new database; if it cannot open, automation is simply off.
 let workflowAutomationStore=null;
 try{workflowAutomationStore=createWorkflowAutomationStore({filePath:path.join(deployment.state,'workflow-automation-v1.db')});}catch{console.warn('[WORKFLOW_AUTOMATION] LOCAL_STORE_UNAVAILABLE');}
+// Background send queue (new file; used only when the toggle is on).
+let sendQueueStore=null;
+try{sendQueueStore=createSendQueueStore({filePath:path.join(deployment.state,'send-queue-v1.db')});}catch{console.warn('[SEND_QUEUE] LOCAL_STORE_UNAVAILABLE');}
 
 // Tailored CVs keep their own new database; if it cannot open, the feature is simply off.
 // Their PDF copies (made by Word) live in their own state folder; the Gmail workers attach them from TAILORED_CV_FOLDER.
@@ -278,6 +282,9 @@ const server = createLocalServer({
   evidenceCvChoices:async()=>{const data=await cvInventoryRepository.load();return (data?.cv_inventory?.cvs||data?.cvs||[]).map(c=>({code:c.role_code,name:c.role_name||c.role_code}));},
   tailoredCvLatest:cvTailoringStore?id=>cvTailoringStore.latest(id):null,
   // Outreach targeting: the ticking limits and your areas are one owner preference.
+  sendQueueStore,
+  // Daily limit for the background send queue: SEND_QUEUE_DAILY_LIMIT in .env (1-500), otherwise 100.
+  sendQueueOptions:{dailyLimit:()=>{const n=Number(process.env.SEND_QUEUE_DAILY_LIMIT);return Number.isInteger(n)&&n>=1&&n<=500?n:100;}},
   targetingPreferences:workflowAutomationStore?{get:key=>workflowAutomationStore.preference(key),set:(key,value)=>workflowAutomationStore.setPreference(key,value)}:null,
   emailThemeDefault:workflowAutomationStore?{get:()=>workflowAutomationStore.preference('emailTheme'),record:id=>workflowAutomationStore.setPreference('emailTheme',id)}:null,
   relationshipMemory:workflowAutomationStore?{get:key=>workflowAutomationStore.relationshipChoice(key),record:(key,name,relationship)=>workflowAutomationStore.recordRelationshipChoice(key,name,relationship)}:null,

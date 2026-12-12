@@ -1,0 +1,94 @@
+import {test as base, expect} from '@playwright/test';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {createOutreachRepository} from '../../src/infrastructure/outreach/sqlite-outreach-repository.js';
+import {createSendQueueStore} from '../../src/infrastructure/send-queue/sqlite-send-queue-store.js';
+import {createOutreachHttpHandler} from '../../src/interfaces/http/outreach-queue-http.js';
+import {messageEditVersion} from '../../src/application/queue-message-editor.js';
+
+// A fake Gmail sender: nothing leaves the machine. "Sent" rows become repeat sends, like the real ledger.
+function fakeSender(repository) {
+  const sent = new Set(), commits = [];
+  let gate = null;
+  return {commits, sent, hold() { let open; gate = new Promise(r => { open = r; }); return () => { gate = null; open(); }; },
+    getStatus: () => ({configuredMailbox: 'me@example.test', sendingEnabled: true, reason: ''}),
+    eligibility: item => ({eligible: true, mode: sent.has(item.id) ? 'repeat' : 'new', label: 'Send email'}),
+    async prepare({queueId}) { const item = repository.getById(queueId); return {ticket: 't:' + queueId, mode: sent.has(queueId) ? 'repeat' : 'new', recipient: item.email}; },
+    cancel: () => ({cancelled: true}),
+    async commit({ticket}) { const id = ticket.slice(2); if (gate) await gate; commits.push(id); sent.add(id); return {sent: true, persistenceConfirmed: true, messageId: 'm-' + id}; }};
+}
+
+const row = (reviewId, n, org) => ({applicationKey: reviewId, reviewId, contactId: reviewId + n, email: `person${n}@${org.toLowerCase()}.test`, fullName: `Person ${n}`, firstname: `Person${n}`,
+  role: 'Head of Delivery', subject: `Delivery Manager application – ${org}`, bodyPlainText: `Dear Person${n},\n\nSynthetic letter.\n\nVijay`, application: {organisationName: org}});
+
+const test = base.extend({app: async ({}, use) => {
+  const repository = createOutreachRepository({filePath: ':memory:'});
+  repository.addMany([row('rA', 1, 'Alpha'), row('rA', 2, 'Alpha'), row('rB', 3, 'Beta')]);
+  const reviews = {rA: {refinementHistory: [{appliedAt: '2026-12-01T10:00:00Z'}], formData: {jobTitle: 'Delivery Manager', organisationName: 'Alpha'}},
+    rB: {refinementHistory: [{appliedAt: '2026-12-01T10:00:00Z'}], formData: {jobTitle: 'Programme Manager', organisationName: 'Beta'}}};
+  const sender = fakeSender(repository);
+  const sendQueueStore = createSendQueueStore({filePath: ':memory:'});
+  const handler = createOutreachHttpHandler({repository, contactStore: {}, getReview: id => reviews[id], gmailSendPort: sender,
+    sendQueueStore, sendQueueEnabled: () => true, sendQueueOptions: {gapMs: 0}});
+  const server = createServer((req, res) => { handler(req, res, new URL(req.url, 'http://localhost')).then(done => { if (!done) { res.writeHead(404); res.end(); } }); });
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  try { await use({url: 'http://127.0.0.1:' + server.address().port, repository, sender}); }
+  finally { server.closeAllConnections(); await new Promise(r => server.close(r)); sendQueueStore.close(); repository.close(); }
+}});
+
+async function approve(page, reviewId) {
+  return page.evaluate(async reviewId => {
+    const preview = await (await fetch('/api/send-queue/preview?reviewId=' + reviewId)).json();
+    const r = await fetch('/api/send-queue/approve', {method: 'POST', headers: {'content-type': 'application/json'},
+      body: JSON.stringify({reviewId, queueIds: preview.items.map(i => i.queueId), confirmed: true})});
+    return r.json();
+  }, reviewId);
+}
+
+test('Sending page: two applications queued, an email edited after approval is held, pause and resume', async ({page, app}) => {
+  const ids = Object.fromEntries(app.repository.list().map(i => [i.email, i.id]));
+  await page.goto(app.url + '/sending');
+  await expect(page.getByRole('heading', {name: 'Sending', level: 1})).toBeVisible();
+  await expect(page.locator('[data-send-queue-line]')).toHaveText(/Nothing waiting/);
+
+  // Pause first, approve both applications, then edit one email after its approval.
+  await page.getByRole('button', {name: 'Pause'}).click();
+  await expect(page.locator('[data-send-queue-line]')).toHaveText(/Paused/);
+  expect((await approve(page, 'rA')).added).toBe(2);
+  expect((await approve(page, 'rB')).added).toBe(1);
+  await expect(page.locator('[data-send-queue-line]')).toHaveText(/Paused.*3 waiting/);
+  await expect(page.locator('[data-send-queue-group]')).toHaveCount(2);
+  const edited = app.repository.getById(ids['person2@alpha.test']);
+  app.repository.updatePendingMessage({queueId: edited.id, expectedVersion: messageEditVersion(edited), bodyPlainText: edited.bodyPlainText + '\nP.S. edited', bodyHtml: '<p>Synthetic letter, edited.</p>'});
+  expect(app.sender.commits).toEqual([]);
+
+  await page.getByRole('button', {name: 'Resume'}).click();
+  const heldRow = page.locator(`[data-send-queue-item][data-state="held"]`);
+  await expect(heldRow).toHaveCount(1);
+  await expect(heldRow).toContainText('person2@alpha.test');
+  await expect(heldRow).toContainText('Held for re-approval');
+  await expect(page.locator('[data-send-queue-item][data-state="sent"]')).toHaveCount(2);
+  expect(app.sender.commits).toEqual([ids['person1@alpha.test'], ids['person3@beta.test']]);
+  await expect(page.locator('[data-send-queue-group="rA"] h2')).toHaveText('Alpha – Delivery Manager');
+
+  // Approve again sends it as it is now.
+  await heldRow.getByRole('button', {name: 'Approve again'}).click();
+  await expect(page.locator('[data-send-queue-item][data-state="sent"]')).toHaveCount(3);
+  expect(app.sender.commits).toEqual([ids['person1@alpha.test'], ids['person3@beta.test'], ids['person2@alpha.test']]);
+  await expect(page.locator('[data-send-queue-line]')).toHaveText(/Nothing waiting\. 3 sent today\./);
+});
+
+test('Sending page: Stop takes waiting emails off; changes from another site are refused', async ({page, app}) => {
+  await page.goto(app.url + '/sending');
+  await page.getByRole('button', {name: 'Pause'}).click();
+  await approve(page, 'rA');
+  await expect(page.locator('[data-send-queue-item][data-state="waiting"]')).toHaveCount(2);
+  page.once('dialog', d => d.accept());
+  await page.getByRole('button', {name: 'Stop'}).click();
+  await expect(page.locator('[data-send-queue-item]')).toHaveCount(0);
+  expect(app.sender.commits).toEqual([]);
+  expect(app.repository.list()).toHaveLength(3);
+
+  const refused = await page.request.post(app.url + '/api/send-queue/resume', {headers: {origin: 'https://evil.example', 'content-type': 'application/json'}, data: {}});
+  expect(refused.status()).toBe(403);
+});

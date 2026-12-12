@@ -1,6 +1,6 @@
 # Outreach targeting and background send queue
 
-**Status:** agreed by Vijay on 12 December 2026. Phase 1 (targeting) is built behind the *Targeted contact ticks* toggle; phase 2 (send queue) is next. The Automate queue ([automate-queue-design.md](automate-queue-design.md)) is on hold behind this.
+**Status:** agreed by Vijay on 12 December 2026. Phase 1 (targeting) is built behind the *Targeted contact ticks* toggle. Phase 2 (send queue) is built behind the *Background send queue* toggle; see "As built" at the end of phase 2. The Automate queue ([automate-queue-design.md](automate-queue-design.md)) is on hold behind this.
 
 ## Problem
 
@@ -96,6 +96,15 @@ In a **Ticking rules** box under the contact summary on the application page; th
   - an **Approve and queue for sending** button sits beside the Outreach queue's Send.
 - `create-local-server.js` gets wiring only.
 - **The existing in-memory send run stays as is.** While the queue is on, its 25-email limit and its "one run at a time" refusal do not apply to queued emails, which go one at a time anyway.
+
+### As built (12 December 2026)
+
+- The queue is created next to the existing send service in `outreach-queue-http.js`, so it uses exactly the same prepare and commit; `create-local-server.js` and `run-local-server.js` only pass the store, the toggle and the daily limit.
+- The page script is `send-queue-page.js`; `send-queue-note.js` adds the small note and the **Approve and queue for sending** button. The note shows on application and Outreach queue pages ("Sending: 12 sent today, 28 waiting", "Sending paused: 3 waiting" or "Sending needs you: 1 email").
+- Approval binds the queue row's edit version (the same fingerprint the Send button uses), the recipient, the sending mailbox and the mode (new email or Gmail draft). Any difference at send time holds the email; **Approve again** on the Sending page sends it as it is now.
+- One email at a time with a 3-second gap. A failed or uncertain email pauses the queue, and nothing is retried. **Stop** pauses and takes the waiting emails off; the Outreach queue rows stay.
+- After a restart the queue is paused until you press **Resume**; an email that was mid-send is marked "Check Gmail Sent".
+- The daily limit is 100 (UK days). To change it, set `SEND_QUEUE_DAILY_LIMIT` (1 to 500) in `.env`. There is no page control for it yet.
 
 ## Tests
 

@@ -292,6 +292,8 @@ export function createLocalServer({
   relationshipMemory = null,
   emailThemeDefault = null,
   targetingPreferences = null,
+  sendQueueStore = null,
+  sendQueueOptions = {},
   targetingEnabled = null,
   answersStore = null,
   questionWriter = null,
@@ -676,7 +678,9 @@ export function createLocalServer({
     // Light read for the polish gate and scope checks: only the gate's fields, cached by revision (not the whole application).
     peekReview: (id) => (typeof reviewStore.peekPolish === 'function' ? reviewStore.peekPolish(id) : typeof reviewStore.peek === 'function' ? reviewStore.peek(id) : reviewStore.get(id)),
     // Link-click tracking for emails prepared for Gmail; off unless ENABLE_LINK_TRACKING=true.
-    linkTracker
+    linkTracker,
+    // Background send queue and the Sending page; off unless ENABLE_BACKGROUND_SEND_QUEUE=true.
+    sendQueueStore, sendQueueEnabled: () => featureEnabled('background-send-queue'), sendQueueOptions
   });
 
   // Third-party dependency status for /healthz from settings only: no network call, never changes ok (ship relies on it).
