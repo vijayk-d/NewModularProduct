@@ -18,6 +18,18 @@ The signature needs only `gmail.readonly` (or `gmail.compose` plus `gmail.readon
 
 ## Re-authorise Gmail
 
+**Quickest way (from 12 Dec 2026), with JobApp running:**
+
+1. Open **System check**.
+2. When *Gmail sign-in (saved token still works)* shows **Fix**, click **Re-authorise Gmail**.
+3. Sign in as the sender and tick every Gmail permission.
+4. You return to System check with the result. Nothing else is needed:
+   - the previous settings file is kept beside it as `<file>.before-gmail-reset-<time>`;
+   - only `GMAIL_OAUTH_REFRESH_TOKEN` is replaced;
+   - JobApp uses the new sign-in at once, without a restart.
+
+A wrong mailbox, a missing permission or a cancelled sign-in changes nothing. An unfinished sign-in expires after 5 minutes. If the button is missing, or JobApp was started without a settings file, use the command-line steps below.
+
 **Cause seen on 30 Nov 2026.** Reply assistant drafting failed with "Your Gmail signature could not be read". Read access was added on 23 Nov, which issued a new Gmail refresh token. If the Gmail project's OAuth app is in **Testing** status, Google expires that token after 7 days, exactly as happened to the scheduler on 28 Nov. Drafts, sending and finding replies all use the same token, so they fail too.
 
 1. **Confirm it** (read-only, prints permissions only, never the token):
