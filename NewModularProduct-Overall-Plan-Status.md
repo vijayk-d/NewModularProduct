@@ -24,7 +24,7 @@ All of the following is merged to master, with Node and Playwright tests.
 
 ### Adverts and applications
 - **Advert import:** from LinkedIn with advert reader v0.5.3; pasted from any job site; picked from a recruiter's Gmail message (a recruiter address you enter, days back 1 to 90, 14 by default).
-- **Job Scout:** reads LinkedIn job-alert emails (`jobalerts-noreply@linkedin.com`, read-only) and ranks each advert on CV and evidence fit, location and work pattern, past outcomes and freshness. Import opens the advert for the advert reader. Status filter: All, New, Import opened, Already imported or applied. The daily run (07:30) and the AI second opinion are separate toggles, both off.
+- **Job Scout:** reads LinkedIn job-alert emails (`jobalerts-noreply@linkedin.com`, read-only) and ranks each advert on CV and evidence fit, location and work pattern, past outcomes and freshness. Import opens the advert for the advert reader. Status filter: All, New, Import opened, Already imported or applied. The AI second opinion is switched on in production (12 Dec); the daily run (07:30) is a separate toggle, still off.
 - **Repeat-application warning:** flags an advert that looks like one saved before. The same role in a different location is not a repeat.
 - **Saved applications:** Complete or In progress status, readable Saved at, delete.
 - **Application address:** Polish, Apply, research, CV choice, contacts and role title all return to the application's own address, so refreshing never resubmits.
@@ -40,7 +40,7 @@ All of the following is merged to master, with Node and Playwright tests.
 - **Structured letter:** opening, two to four evidence bullets, employer alignment, the strong-fit paragraph (which adds evidence the bullets do not already show), an optional early-weeks paragraph, a clearance line when the advert asks, and an audience closing (direct employer, recruitment agency or public sector). See the [letter formatting rules](docs/letter-formatting-rules.md).
 - **Polish:** Perplexity polish with Standard, Extended or custom length; an "Allow over the word limit" tick box; the polish gate before queueing, drafting or sending.
 - **Keywords:** advert requirements in four groups, phrase highlights (at most five, one per paragraph, never the job title), and evidence matched in any word order.
-- **Tone advisor (phases 1 to 5):** suggests a tone with reasons, with an optional AI tie-break, reply-category outcomes, tuning you approve, an optional coin toss, and "adverts like this one". Automate sets the tone unless you picked one; elsewhere it is advice only.
+- **Tone advisor (phases 1 to 5):** suggests a tone with reasons, with an optional AI tie-break, reply-category outcomes, tuning you approve, an optional coin toss, and "adverts like this one" (the AI tie-break, coin toss and "adverts like this one" are switched on in production since 12 Dec). Automate sets the tone unless you picked one; elsewhere it is advice only.
 
 ### Outreach and Gmail
 - **Contacts:** contact bridge v0.9.6 imports a company's People results (at most 15 a tab) under the application's email domain. Email domains save themselves. Rail items show contact counts.
@@ -58,6 +58,7 @@ All of the following is merged to master, with Node and Playwright tests.
 - `ship.cmd`: verification with risk-based browser specs, a backup of every store, smoke test, promotion. Failed releases and stale locks are moved aside.
 - Test tiers: `npm run test:smoke | test:changed | test:full`. CI runs the full suite on master.
 - Maintenance page, System check (including the Gmail sign-in), database size report, slow-step log, Gmail token check and reset.
+- Daily encrypted backup of every private file (AES-256 7-Zip archive to OneDrive and a second cloud folder, 14 daily + 8 weekly kept) and a monthly restore drill: `tools\maintenance\backup_private_files.py`, runbook [docs/maintenance/backup-and-restore.md](docs/maintenance/backup-and-restore.md).
 
 ## 3. Decisions in force
 
@@ -77,7 +78,7 @@ See [architecture decisions](docs/architecture-decisions.md), ADR-009 onwards, f
 2. **Interview tracking:** stages, dates and preparation notes per application, building on Outcome and the Reply assistant follow-ups.
 3. **Evidence library owner inputs:** NS&I and Home Office engagements, supplier, statement-of-work and service-level work, stage gates, and one setback. Vijay supplies these; they are saved through the app with his approval per scenario.
 4. **Job Scout after a few weeks of use:** decide on the daily run, then the AI second opinion. Add more read-only sources behind the same port if wanted.
-5. **Recovery drill:** a documented restore from a release backup.
+5. **Recovery drill:** built as `backup_private_files.py drill`; run it once after set-up, then monthly.
 6. **Privacy and security review:** including the encoded email and CV copies held in the scheduler Sheet.
 7. **Offered, not agreed:** an in-app "Re-authorise Gmail" button.
 8. **Explained, not requested:** automation runs in several tabs at once (this would need per-advert runs).
