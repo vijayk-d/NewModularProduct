@@ -30,6 +30,22 @@ async function folderSize(dir, limit = 20000) {
   return total;
 }
 
+// The private backup (tools/maintenance/backup_private_files.py) records its last run in last-backup.json. Read only.
+const SETUP_FIX = 'Set it up once: python tools\\maintenance\\backup_private_files.py configure, then set-passphrase and install-schedule (see docs/maintenance/backup-and-restore.md).';
+export async function readPrivateBackupStatus(env = process.env) {
+  const home = env.NMP_PRIVATE_BACKUP_HOME || (env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'JobApp-backup') : '');
+  if (!home) return null;
+  try { return JSON.parse(await readFile(path.join(home, 'last-backup.json'), 'utf8')); } catch { return null; }
+}
+export function privateBackupStatus(last, now = new Date()) {
+  if (!last) return {status: 'warn', detail: 'No encrypted backup has run on this PC yet.', fix: SETUP_FIX};
+  const finished = new Date(last.finishedAt), age = (now - finished) / 86400000;
+  const when = Number.isFinite(age) ? `${last.finishedAt}${age >= 1 ? ` (${Math.floor(age)} day${Math.floor(age) === 1 ? '' : 's'} ago)` : ''}` : 'an unknown time';
+  if (last.result === 'failed') return {status: 'fail', detail: `The last backup failed at ${when}: ${String(last.message || '').slice(0, 300)}`, fix: 'Fix the reason shown, then run: python tools\\maintenance\\backup_private_files.py run (it is not retried automatically).'};
+  if (!Number.isFinite(age) || age > 2) return {status: 'warn', detail: `The last successful backup was at ${when}.`, fix: 'Check the daily task with: python tools\\maintenance\\backup_private_files.py status'};
+  return {status: last.result === 'finished' ? 'pass' : 'warn', detail: `Last backup ${when}: ${String(last.message || '').slice(0, 200)}${last.warnings?.length ? ` ${last.warnings.length} warning(s): ${last.warnings.join(' ').slice(0, 300)}` : ''}`};
+}
+
 export function createSystemCheckProbes({stateDirectory, cvFolder = '', outputFolder = '', outputForbidden = [], cvTailoringService = null, cvLibrary = null, locateWord = null, probeFiles = null,
   config = {}, schedulerReadiness = null, env = process.env, platform = process.platform, wordPaths = WORD_PATHS, now = () => new Date(), fetchImpl = globalThis.fetch, minFreeMemoryGb = Number(env.NMP_MIN_FREE_MEMORY_GB) || 3}) {
   let host = null;
@@ -195,6 +211,9 @@ export function createSystemCheckProbes({stateDirectory, cvFolder = '', outputFo
       const size = await folderSize(folder);
       return {status: items.length > 30 || size > 20 * GB ? 'warn' : 'pass', detail: `${items.length} backup${items.length === 1 ? '' : 's'}, ${gb(size)} in total.`,
         fix: items.length > 30 || size > 20 * GB ? 'Preview a clean-up with: python tools\\deploy\\release_backups.py --production-root <production folder> --keep 10 (nothing changes without --apply).' : ''};
+    }},
+    {id: 'private-backup', group: 'This PC', label: 'Daily encrypted backup to the cloud', async run() {
+      return privateBackupStatus(await readPrivateBackupStatus(env), now());
     }}
   ];
 }
