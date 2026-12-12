@@ -134,7 +134,7 @@ export function createSystemCheckProbes({stateDirectory, cvFolder = '', outputFo
       const gmail = config.integrations?.gmail || {};
       const clientId = String(gmail.clientId || '').trim(), clientSecret = String(gmail.clientSecret || '').trim(), refreshToken = String(env.GMAIL_OAUTH_REFRESH_TOKEN || '').trim();
       if (!on(env.ENABLE_GMAIL)) return {status: 'off', detail: 'Gmail is switched off in configuration.'};
-      const resetFix = 'Stop JobApp, run "Gmail token: reset (expired or revoked)" from the Maintenance page and sign in as the sender, then start JobApp. If it expires every 7 days, set the Gmail project\'s Audience to "In production" in Google Cloud Console first.';
+      const resetFix = 'Click Re-authorise Gmail below and sign in as the sender (JobApp keeps running). If the button is missing, stop JobApp, run "Gmail token: reset (expired or revoked)" from the Maintenance page, then start JobApp. If it expires every 7 days, set the Gmail project\'s Audience to "In production" in Google Cloud Console first.';
       if (!clientId || !clientSecret) return {status: 'fail', detail: 'Gmail client credentials are not configured.', fix: 'Add the Gmail OAuth client settings to the configuration file, then restart.'};
       if (!refreshToken) return {status: 'fail', detail: 'No saved Gmail sign-in (GMAIL_OAUTH_REFRESH_TOKEN is empty).', fix: resetFix};
       const started = Date.now();

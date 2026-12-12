@@ -18,6 +18,8 @@ import {createJsonEmailDomainStore} from '../../infrastructure/applications/json
 import {installCrashHandlers,takePreviousCrash} from '../../infrastructure/crash-record.js';
 import {createSystemCheckProbes} from '../../infrastructure/system-check-probes.js';
 import {runSystemCheck} from '../../application/system-check.js';
+import {createGmailAuthorisation} from '../../application/gmail-authorisation/gmail-authorisation.js';
+import {createPkce,createLoopbackCallbacks,createGoogleOAuth,createEnvTokenFile,startedEnvFile} from '../../infrastructure/gmail-authorisation/gmail-authorisation-adapters.js';
 import {createApplicationInsightsStore} from '../../infrastructure/applications/sqlite-application-insights-store.js';
 import {createApplicationAnswersStore} from '../../infrastructure/applications/sqlite-application-answers-store.js';
 import {createReplyThreadsStore} from '../../infrastructure/applications/sqlite-reply-threads-store.js';
@@ -277,6 +279,10 @@ const server = createLocalServer({
   tailoredCvLatest:cvTailoringStore?id=>cvTailoringStore.latest(id):null,
   emailThemeDefault:workflowAutomationStore?{get:()=>workflowAutomationStore.preference('emailTheme'),record:id=>workflowAutomationStore.setPreference('emailTheme',id)}:null,
   relationshipMemory:workflowAutomationStore?{get:key=>workflowAutomationStore.relationshipChoice(key),record:(key,name,relationship)=>workflowAutomationStore.recordRelationshipChoice(key,name,relationship)}:null,
+  // System check's Re-authorise Gmail button: new sign-in saved to the settings file this process started with, used at once.
+  gmailAuthorisation:createGmailAuthorisation({settings:()=>({enabled:String(process.env.ENABLE_GMAIL||'').trim().toLowerCase()==='true',clientId:String(process.env.GMAIL_OAUTH_CLIENT_ID||'').trim(),
+    clientSecret:String(process.env.GMAIL_OAUTH_CLIENT_SECRET||'').trim(),fromAddress:String(process.env.GMAIL_FROM_ADDRESS||'').trim(),envFile:startedEnvFile()}),
+    callbacks:createLoopbackCallbacks(),google:createGoogleOAuth(),tokenFile:createEnvTokenFile(),pkce:createPkce(),applyToken:token=>{process.env.GMAIL_OAUTH_REFRESH_TOKEN=token;}}),
   // Read-only System check page: data files, CV library and files, documents, services and this PC.
   systemCheck:()=>runSystemCheck(createSystemCheckProbes({stateDirectory:deployment.state,cvFolder:config.storage.cvFolder||'',outputFolder:process.env.APPLICATION_OUTPUT_FOLDER||'',outputForbidden:[projectRoot,deployment.state,config.storage.cvFolder,'D:\\NewModularProduct-Production'],cvTailoringService,
     cvLibrary:async()=>{const data=await cvInventoryRepository.load();return data?.cv_inventory?.cvs||data?.cvs||[];},locateWord:createWordCvLocator({cvFolder:config.storage.cvFolder}),

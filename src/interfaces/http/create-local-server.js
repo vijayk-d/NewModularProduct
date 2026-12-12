@@ -51,6 +51,7 @@ import { createEmailDomainResolutionService } from "../../application/email-doma
 import { normaliseBusinessDomain, adoptResearchedDomain } from "../../application/email-domain-policy.js";
 import { createCvTailoringHandler } from "./cv-tailoring-http.js";
 import { createSystemCheckHandler } from "./system-check-http.js";
+import { createGmailAuthorisationHandler } from "./gmail-authorisation-http.js";
 import { createApplicationOutcomesHandler } from "./application-outcomes-http.js";
 import { createRepeatApplicationHandler, savedApplications } from "./repeat-application-http.js";
 import { createJobScoutHandler } from "./job-scout-http.js";
@@ -284,6 +285,7 @@ export function createLocalServer({
   cvTailoringService = null,
   emailDomainStore = null,
   systemCheck = null,
+  gmailAuthorisation = null,
   insightsStore = null,
   relationshipMemory = null,
   emailThemeDefault = null,
@@ -604,7 +606,8 @@ export function createLocalServer({
   // Inputs for the Complete / In progress column: one read of pack exports and mail statuses per page.
   const applicationProgressSignals=()=>{const exported=new Set();try{for(const e of (typeof portalExports==='function'?portalExports():[])||[])if(e?.reviewId)exported.add(String(e.reviewId));}catch{}let mail=new Map();try{if(typeof outreachRepository?.reviewMailStatuses==='function')mail=outreachRepository.reviewMailStatuses();else if(outreachRepository){const add=(id,st)=>{if(!id)return;const l=mail.get(id)||[];l.push(String(st||''));mail.set(id,l);};for(const q of outreachRepository.list?.()||[])add(q.reviewId,q.status);for(const e of outreachRepository.listSentEmails?.()||[])add(e.reviewId,'sent');}}catch{mail=new Map();}return {exported,mail};};
   const handleApplications=createApplicationReviewHandler({progressSignals:applicationProgressSignals,onThemeSaved:emailThemeDefault?id=>emailThemeDefault.record(id):null,outcomeFor:insightsStore?id=>{const o=currentOutcome(insightsStore.history(id));return o?{label:outcomeLabel(o.outcome),occurredOn:o.occurredOn}:null;}:null,store:reviewStore,renderReview:renderCompleteReview,afterActionPages,sendJson,sendHtml,sendText,applicationPackExporter,letterUpdates,outputFolder:applicationOutputFolder,folderOpener});
-  const handleSystemCheck=createSystemCheckHandler({runCheck:systemCheck,sendJson,sendHtml});
+  const handleSystemCheck=createSystemCheckHandler({runCheck:systemCheck,sendJson,sendHtml,gmailAuthorisation});
+  const handleGmailAuthorisation=createGmailAuthorisationHandler({authorisation:gmailAuthorisation,sendHtml});
   // The owner's saved certifications (maintenance command), used by polishing and application answers.
   const savedCertifications=()=>{try{return normaliseCertifications(typeof ownerCertifications==='function'?ownerCertifications():[]);}catch{return [];}};
   // Polishing: the strong-fit paragraph is always requested; the early-weeks paragraph only when ticked.
@@ -702,6 +705,7 @@ export function createLocalServer({
     if (await handleToneAdvice(request,response,url)) return;
     if (await handleSavedDelete(request,response,url)) return;
     if (await handleSystemCheck(request,response,url)) return;
+    if (await handleGmailAuthorisation(request,response,url)) return;
     if (await handleOutcomes(request,response,url)) return;
     if (await handleRepeats(request,response,url)) return;
     if (await handleJobScout(request,response,url)) return;

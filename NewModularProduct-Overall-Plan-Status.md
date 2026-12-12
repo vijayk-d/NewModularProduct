@@ -46,6 +46,7 @@ All of the following is merged to master, with Node and Playwright tests.
 - **Contacts:** contact bridge v0.9.6 imports a company's People results (at most 15 a tab) under the application's email domain. Email domains save themselves. Rail items show contact counts.
 - **Outreach queue:** server-side pagination, fast queries, rows ticked on arrival, delete Gmail drafts per row or in bulk.
 - **Gmail drafts and sending:** drafts on an explicit action; Send emails runs approved batches on the server; a draft already sent from Gmail is recorded as sent.
+- **Re-authorise Gmail (System check):** when the Gmail sign-in check fails, a button opens Google sign-in (PKCE, temporary 127.0.0.1 listener). It checks both Gmail permissions and the sender mailbox, backs up the settings file, replaces only `GMAIL_OAUTH_REFRESH_TOKEN` and uses it at once without a restart. One attempt per click; the Maintenance command stays as a fallback.
 - **Cloud scheduling:** Apps Script scheduler in production since 20 November.
 - **Automate one advert:** from the form to Gmail drafts. It picks the CV you chose (or the highest ATS-scored one if you tick that option), opens the company People tab once, drafts every row, and is complete once every email is a Gmail draft. It stops before Send emails. Pause, Continue, sound cues and a movable panel. It stops if the browser blocks LinkedIn tabs.
 - **Reply assistant:** reads the recruiter's reply from Gmail (read-only), suggests evidence-led answers by topic, drafts the reply in the recruiter's own Gmail thread, and drafts follow-ups after interviews, applications and rejections.
@@ -79,7 +80,7 @@ See [architecture decisions](docs/architecture-decisions.md), ADR-009 onwards, f
 4. **Job Scout after a few weeks of use:** decide on the daily run, then the AI second opinion. Add more read-only sources behind the same port if wanted.
 5. **Recovery drill:** a documented restore from a release backup.
 6. **Privacy and security review:** including the encoded email and CV copies held in the scheduler Sheet.
-7. **Offered, not agreed:** an in-app "Re-authorise Gmail" button.
+7. **Re-authorise Gmail button:** built (System check); try it the next time the sign-in check fails.
 8. **Explained, not requested:** automation runs in several tabs at once (this would need per-advert runs).
 
 ## 5. Current documents
