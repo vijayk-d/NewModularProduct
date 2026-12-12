@@ -1,6 +1,7 @@
 import {createLinkedInIcon} from './contact-history-display.js';
 import {businessDomain,isSuggestedContactRole,resolveEmailRow,resolveEmailRows,queueReceipt,receiptRows,receiptText,renderQueueReceipt} from './contact-workflow-policy.js';
 import { refreshImportedContacts } from './review-page.js';
+import {fetchTargeting,planForRows,noteFor,summaryFor,rulesEditor} from './outreach-targeting-client.js';
 export function emailCandidateRows(contacts=[]) {
  return contacts.flatMap(c=>{
   const seen=new Set(),names=String(c.fullName||'').trim().split(/\s+/);
@@ -23,6 +24,8 @@ export function attachSimpleContacts(){
  const reviewId=form.querySelector('[name="reviewId"]')?.value,available=document.querySelector('.available-imported-contacts-body'),linked=document.querySelector('.linked-imported-contacts-body'),organisation=document.querySelector('.organisation-contact-summary-body');
  const submit=form.querySelector('[type="submit"]'),edits=new Map(),manual=[];let busy=false;
  const suggestion=document.createElement('p');suggestion.className='contact-suggestion-note';suggestion.setAttribute('role','status');let suggestedNow=null;
+ // Targeted contact ticks (when switched on): who is ticked for you, why, and each person's send history.
+ let targeting=null,plan=null,rulesBox=null;const noted=new Set();
  const hint=document.createElement('p');hint.textContent='Queueing applies each selected contact’s name and the configured candidate signoff, keeping the experience text and formatting. Existing attempts are not overwritten.';form.prepend(hint);hint.after(suggestion);
  const status=document.createElement('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.className='simple-contact-status';if(submit?.parentNode)submit.after(status);else form.appendChild(status);// beside the button, so a refusal (for example an unpolished letter) is seen where you clicked
  const makeButton=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;
@@ -42,11 +45,14 @@ export function attachSimpleContacts(){
   const box=document.createElement('input');box.type='checkbox';box.name='contactIds';box.value=data.contactId||data.clientKey;box.checked=Boolean(value.checked);
   box.className=body===organisation?'organisation-contact-checkbox':isLinked?'linked-contact-checkbox':'contact-link-checkbox';box.setAttribute('aria-label',`Select ${value.firstName||'custom contact'} ${value.email||''}`);tr.insertCell().appendChild(box);
   // A new decision-maker or recruiter row (first address per person, with an address) is ticked for you; your own ticks and unticks are kept.
-  if(suggestedNow&&body===available&&data.contactId&&!edits.has(rowKey(body,data.key))&&!suggestedNow.has(data.contactId)&&value.email&&isSuggestedContactRole(value.role)){suggestedNow.add(data.contactId);box.checked=true;tr.dataset.suggestedContact='true';box.title='Ticked for you: decision-maker or recruiter role';}
+  const entry=plan&&body===available&&data.contactId?plan.plan.get(data.contactId):null;
+  const suggested=plan?Boolean(entry?.tick&&value.email&&value.email===plan.emailFor(data.contactId)):isSuggestedContactRole(value.role);
+  if(suggestedNow&&body===available&&data.contactId&&!edits.has(rowKey(body,data.key))&&!suggestedNow.has(data.contactId)&&value.email&&suggested){suggestedNow.add(data.contactId);box.checked=true;tr.dataset.suggestedContact='true';box.title=plan?entry.reason:'Ticked for you: decision-maker or recruiter role';}
+  if(entry){tr.dataset.targetingGroup=entry.group;if(entry.history)tr.dataset.recentlyEmailed=entry.history.recent?'true':'false';}
   box.addEventListener('change',()=>{remember(tr);count();});
   for(const [key,cls,label] of [['firstName','candidate-first','First name'],['lastName','candidate-last','Last name'],['email','candidate-email','Email'],['role','candidate-role','Role']]){
    const td=tr.insertCell(),input=document.createElement('input');input.type=key==='email'?'email':'text';input.className=cls;input.value=value[key]||'';if(key==='email')input.title=input.value;input.setAttribute('aria-label',label);td.appendChild(input);
-   if(key==='role')td.className='contact-role-cell';
+   if(key==='role'){td.className='contact-role-cell';if(entry&&!noted.has(data.contactId)&&noteFor(entry)){noted.add(data.contactId);const n=document.createElement('small');n.className='contact-targeting-note';n.dataset.targetingNote='';n.textContent=noteFor(entry);n.style.display='block';td.appendChild(n);}}
    if(key==='email'){td.className='contact-email-cell';const hint=document.createElement('small');hint.textContent=value.emailSource||value.source||'manual';td.appendChild(hint);}
    input.addEventListener('input',()=>{
     if(key==='email')input.title=input.value;
@@ -77,12 +83,15 @@ export function attachSimpleContacts(){
   head.innerHTML='<tr><th>Select</th><th>Person</th><th>Email candidate</th><th>Role</th><th>Actions</th></tr>';
   const master=document.createElement('input');master.type='checkbox';master.id=body===organisation?'select-all-organisation-contacts':isLinked?'select-all-linked-contacts':'select-all-contact-links';master.setAttribute('aria-label','Select all contact candidates');head.querySelector('th').appendChild(master);
   master.addEventListener('change',()=>{for(const tr of body.rows){tr.querySelector('[type="checkbox"]').checked=master.checked;remember(tr);}count();});
-  if(body===available)suggestedNow=new Set();
-  body.replaceChildren();for(const data of resolveEmailRows(emailCandidateRows(contacts),document.getElementById('email-domain-input')?.value||'',edits,v=>rowKey(body,v.key)))row(body,data,isLinked);if(!isLinked)for(const data of manual)row(body,data,false);
-  if(body===available){const n=suggestedNow.size;suggestedNow=null;if(n)suggestion.textContent=`${n} contact${n===1?'':'s'} with a director, head, talent or recruiter role ${n===1?'is':'are'} ticked for you. Untick anyone you do not want, then link and add.`;else if(!available.querySelector('[data-suggested-contact]'))suggestion.textContent='';}
+  const resolved=resolveEmailRows(emailCandidateRows(contacts),document.getElementById('email-domain-input')?.value||'',edits,v=>rowKey(body,v.key));
+  if(body===available){suggestedNow=new Set();noted.clear();plan=targeting?planForRows(resolved,targeting):null;}
+  body.replaceChildren();for(const data of resolved)row(body,data,isLinked);if(!isLinked)for(const data of manual)row(body,data,false);
+  if(body===available&&plan){suggestedNow=null;suggestion.textContent=summaryFor(plan);suggestion.dataset.targetingSummary='';if(!rulesBox){rulesBox=rulesEditor(document,plan.summary.settings,{onSaved:()=>refreshImportedContacts(reviewId).catch(e=>{status.textContent=e.message;})});suggestion.after(rulesBox);}plan=null;}
+  else if(body===available){rulesBox?.remove();rulesBox=null;delete suggestion.dataset.targetingSummary;const n=suggestedNow.size;suggestedNow=null;if(n)suggestion.textContent=`${n} contact${n===1?'':'s'} with a director, head, talent or recruiter role ${n===1?'is':'are'} ticked for you. Untick anyone you do not want, then link and add.`;else if(!available.querySelector('[data-suggested-contact]'))suggestion.textContent='';}
   count();
  }
- document.addEventListener('outreach-contacts-refreshed',event=>{render(available,event.detail.unlinkedContacts,false);render(linked,event.detail.linkedContacts,true);render(organisation,event.detail.linkedContacts,true);});
+ const emailsOf=list=>emailCandidateRows(list||[]).map(r=>r.email).filter(Boolean);
+ document.addEventListener('outreach-contacts-refreshed',async event=>{targeting=await fetchTargeting(reviewId,[...emailsOf(event.detail.unlinkedContacts),...emailsOf(event.detail.linkedContacts)]);render(available,event.detail.unlinkedContacts,false);render(linked,event.detail.linkedContacts,true);render(organisation,event.detail.linkedContacts,true);});
  const baseQueueStatus=status;
  async function add(body){
   const status=body===organisation?(organisation.closest('section')?.querySelector('.organisation-contact-status')||baseQueueStatus):baseQueueStatus;

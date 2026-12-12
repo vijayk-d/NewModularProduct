@@ -25,7 +25,7 @@ async function fixture(page, { outcome = () => ({ outcome: 'deleted', message: '
     }
     if (name.endsWith('.js') || name.endsWith('.css')) {
       await route.fulfill({ contentType: name.endsWith('.css') ? 'text/css' : 'text/javascript',
-        body: await readFile(path.resolve('src/interfaces/http', name === 'outreach-queue.js' ? 'outreach-queue-browser.js' : name), 'utf8') });
+        body: await readFile(name.startsWith('domain/') ? path.resolve('src', name) : path.resolve('src/interfaces/http', name === 'outreach-queue.js' ? 'outreach-queue-browser.js' : name), 'utf8') });
       return;
     }
     let body = { ok: true };

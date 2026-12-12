@@ -51,6 +51,8 @@ import { createEmailDomainResolutionService } from "../../application/email-doma
 import { normaliseBusinessDomain, adoptResearchedDomain } from "../../application/email-domain-policy.js";
 import { createCvTailoringHandler } from "./cv-tailoring-http.js";
 import { createSystemCheckHandler } from "./system-check-http.js";
+import { createOutreachTargetingHandler } from "./outreach-targeting-http.js";
+import { createOutreachTargeting } from "../../application/outreach-targeting/outreach-targeting.js";
 import { createGmailAuthorisationHandler } from "./gmail-authorisation-http.js";
 import { createApplicationOutcomesHandler } from "./application-outcomes-http.js";
 import { createRepeatApplicationHandler, savedApplications } from "./repeat-application-http.js";
@@ -289,6 +291,8 @@ export function createLocalServer({
   insightsStore = null,
   relationshipMemory = null,
   emailThemeDefault = null,
+  targetingPreferences = null,
+  targetingEnabled = null,
   answersStore = null,
   questionWriter = null,
   replyWriter = null,
@@ -606,6 +610,7 @@ export function createLocalServer({
   // Inputs for the Complete / In progress column: one read of pack exports and mail statuses per page.
   const applicationProgressSignals=()=>{const exported=new Set();try{for(const e of (typeof portalExports==='function'?portalExports():[])||[])if(e?.reviewId)exported.add(String(e.reviewId));}catch{}let mail=new Map();try{if(typeof outreachRepository?.reviewMailStatuses==='function')mail=outreachRepository.reviewMailStatuses();else if(outreachRepository){const add=(id,st)=>{if(!id)return;const l=mail.get(id)||[];l.push(String(st||''));mail.set(id,l);};for(const q of outreachRepository.list?.()||[])add(q.reviewId,q.status);for(const e of outreachRepository.listSentEmails?.()||[])add(e.reviewId,'sent');}}catch{mail=new Map();}return {exported,mail};};
   const handleApplications=createApplicationReviewHandler({progressSignals:applicationProgressSignals,onThemeSaved:emailThemeDefault?id=>emailThemeDefault.record(id):null,outcomeFor:insightsStore?id=>{const o=currentOutcome(insightsStore.history(id));return o?{label:outcomeLabel(o.outcome),occurredOn:o.occurredOn}:null;}:null,store:reviewStore,renderReview:renderCompleteReview,afterActionPages,sendJson,sendHtml,sendText,applicationPackExporter,letterUpdates,outputFolder:applicationOutputFolder,folderOpener});
+  const handleOutreachTargeting=createOutreachTargetingHandler({sendJson,targeting:createOutreachTargeting({enabled:typeof targetingEnabled==='function'?targetingEnabled:()=>featureEnabled('outreach-targeting'),sentEmails:()=>outreachRepository?.listSentEmails?.()||[],reviewFor:id=>reviewStore.get(id),outcomeFor:insightsStore?id=>{const o=currentOutcome(insightsStore.history(id));return o?{label:outcomeLabel(o.outcome)}:null;}:null,preferences:targetingPreferences})});
   const handleSystemCheck=createSystemCheckHandler({runCheck:systemCheck,sendJson,sendHtml,gmailAuthorisation});
   const handleGmailAuthorisation=createGmailAuthorisationHandler({authorisation:gmailAuthorisation,sendHtml});
   // The owner's saved certifications (maintenance command), used by polishing and application answers.
@@ -705,6 +710,7 @@ export function createLocalServer({
     if (await handleToneAdvice(request,response,url)) return;
     if (await handleSavedDelete(request,response,url)) return;
     if (await handleSystemCheck(request,response,url)) return;
+    if (await handleOutreachTargeting(request,response,url)) return;
     if (await handleGmailAuthorisation(request,response,url)) return;
     if (await handleOutcomes(request,response,url)) return;
     if (await handleRepeats(request,response,url)) return;

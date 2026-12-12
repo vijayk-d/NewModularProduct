@@ -17,6 +17,8 @@ async function allowUnpolished(page) {
   await expect(page.locator('#letter-gate')).toContainText('Sending without polishing');
 }
 
+// Targeted contact ticks are off unless a test switches them on (the server runs in this process).
+let targetingOn = false;
 const test = base.extend({
   app: async ({}, use) => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "contact-browser-"));
@@ -60,6 +62,7 @@ const test = base.extend({
     const reviews=createDurableReviewStore(createMemoryReviewRepository());
     const proposal={draft:"Proposed browser regression draft."};
     const server = createLocalServer({
+      targetingEnabled: () => targetingOn,
       recruiterContactStore: store,
       outreachRepository,
       applicationReviewStore:reviews,
@@ -677,6 +680,24 @@ test("decision-maker and recruiter contacts are ticked for you, and your own unt
   await boxes("head").first().uncheck();
   await show();
   await expect(boxes("head").first()).not.toBeChecked();
+});
+
+test("with targeted ticks on: the poster, recruiters and decision-makers in your areas are ticked; others are listed only", async ({ page, app }) => {
+  targetingOn = true;
+  try {
+    await prepare(page, app);
+    const contact = (id, role, extra = {}) => ({id, fullName: "Test " + id, firstName: "Test", lastName: id, role, selectedEmail: `test.${id}@twinstream.com`, emailCandidates: [], ...extra});
+    await page.evaluate(contacts => document.dispatchEvent(new CustomEvent("outreach-contacts-refreshed", {detail: {linkedContacts: [], unlinkedContacts: contacts}})), [
+      contact("job-poster-1", "Hiring Manager, Delivery"), contact("talent", "Talent Acquisition Partner"),
+      contact("hod", "Head of Delivery"), contact("sales", "Head of Sales"), contact("fin", "Finance Director"), contact("eng", "Software Engineer")]);
+    const box = id => page.locator(`.available-imported-contacts-body tr[data-contact-id="${id}"] input[type=checkbox]`).first();
+    for (const id of ["job-poster-1", "talent", "hod"]) await expect(box(id)).toBeChecked();
+    for (const id of ["sales", "fin", "eng"]) await expect(box(id)).not.toBeChecked();
+    await expect(page.locator('.available-imported-contacts-body tr[data-contact-id="sales"] [data-targeting-note]')).toHaveText("Not ticked: leader outside your areas. Tick to include.");
+    await expect(page.locator(".contact-suggestion-note")).toContainText("Ticked for you: the job poster, 1 of 1 recruiter or talent contact (limit 5), 1 of 1 decision-maker in your areas (limit 10).");
+    await expect(page.locator("[data-targeting-rules] summary")).toHaveText("Ticking rules");
+    await expect(page.getByRole("button", {name: /^Link and add selected to queue/})).toHaveText("Link and add selected to queue (3)");
+  } finally { targetingOn = false; }
 });
 
 test("returning to the tab refreshes the contact tables", async ({ page, app }) => {
