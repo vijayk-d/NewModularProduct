@@ -1,7 +1,7 @@
 // Automate: one advert from the form to Gmail drafts, using the page's own controls, and a pause before sending.
 // It never sends, never retries an external step, and stops (keeping what is done) whenever something needs you.
 // The run is remembered in this browser so it carries on across the page loads that Generate and Polish cause.
-import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, pauseRun, isWorking, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, contactImportGaps, sendingSettled, queueDraftState, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
+import {AUTOMATION_STEPS, startRun, isLive, isRunPage, completeStep, stopRun, pauseRun, isWorking, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, contactImportGaps, sendingSettled, queueDraftState, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
 import {completionCue, sentCue, createSoundCues, readSoundChoice, saveSoundChoice, SOUND_CHOICES} from './automation-sound.js';
 
 export const RUN_KEY = 'jobapp.automation.run';
@@ -51,6 +51,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
   }
   const live = () => { const r = read(); return Boolean(r && isLive(r, now()) && isWorking(r)); };
   const reviewId = () => $('input[name="reviewId"]')?.value || '';
+  const pageIds = () => ({reviewId: reviewId(), jobImportId: doc.getElementById('application-form')?.elements?.namedItem?.('jobImportId')?.value || ''});
   const form = () => doc.getElementById('application-form');
   async function api(url, body) {
     const r = await withTimeout(fetchImpl(url, body === undefined ? {cache: 'no-store'} : {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)}), 90000, 'A local request took more than 90 seconds.');
@@ -105,9 +106,32 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     // Double-click the title bar: back to the bottom-right corner.
     bar.addEventListener('dblclick', event => { if (event.target.closest?.('button')) return; dockPanel(); savePanelPrefs({x: null, y: null}); });
   }
+  // On another application's page (or another tab) only a small note with a link: the run is not this page's.
+  let elsewhere;
+  function renderElsewhere(run) {
+    panel?.remove(); panel = null;
+    if (!elsewhere) {
+      elsewhere = doc.createElement('aside'); elsewhere.id = 'automation-elsewhere'; elsewhere.setAttribute('role', 'status');
+      Object.assign(elsewhere.style, {position: 'fixed', right: '16px', bottom: '16px', zIndex: '2147483000', maxWidth: 'min(360px,92vw)', background: '#eff6ff',
+        border: '1px solid #93c5fd', borderRadius: '999px', padding: '4px 12px', font: '12px/1.4 system-ui,sans-serif', color: '#1e3a8a'});
+      doc.body.append(elsewhere);
+    }
+    const state = run.status === 'finished' ? 'finished' : run.status === 'stopped' ? 'stopped' : 'running';
+    const text = doc.createElement('span');
+    text.textContent = `Automation ${state}${run.jobTitle ? ' for ' + run.jobTitle : ''}` + (run.reviewId ? ' ' : ' in the tab where you started it.');
+    const parts = [text];
+    if (run.reviewId) {
+      const link = doc.createElement('a'); link.href = '/applications/' + encodeURIComponent(run.reviewId); link.textContent = 'Open its application'; link.dataset.automationOpen = '';
+      parts.push(link);
+    }
+    elsewhere.replaceChildren(...parts);
+  }
+
   function render() {
     const run = read();
-    if (!isLive(run, now()) && run?.status !== 'finished') { panel?.remove(); panel = null; return; }
+    if (!isLive(run, now()) && run?.status !== 'finished') { panel?.remove(); panel = null; elsewhere?.remove(); elsewhere = undefined; return; }
+    if (!isRunPage(run, pageIds())) { renderElsewhere(run); return; }
+    elsewhere?.remove(); elsewhere = undefined;
     if (!panel) {
       panel = doc.createElement('aside'); panel.id = 'automation-panel'; panel.setAttribute('role', 'region'); panel.setAttribute('aria-label', 'Automation progress');
       Object.assign(panel.style, {position: 'fixed', right: '16px', bottom: '16px', zIndex: '2147483000', width: 'min(380px,92vw)', maxHeight: '70vh', overflowY: 'auto',
@@ -578,7 +602,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       for (;;) {
         const run = read();
         if (mine !== generation || !isLive(run, now()) || run.status !== 'running') break;
-        if (run.reviewId && reviewId() && run.reviewId !== reviewId()) break; // another application's page: leave it alone
+        if (!isRunPage(run, pageIds())) break; // another application's page, or another tab: leave it alone
         const step = steps[run.step]; if (!step) break;
         write(logEvent({...run, message: ''}, {kind: 'start', text: stepLabel(run.step)}, now()));
         showStep(run.step);

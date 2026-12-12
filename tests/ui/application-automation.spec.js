@@ -420,3 +420,16 @@ test('Polish keeps a Letter tone you chose on this application', async ({page, a
   expect(posts[0].get('letterTone')).toBe('executive');
   expect(posts[0].get('toneSetBy')).toBeNull();
 });
+
+test('another tab shows only a small link to the run, and its own application page shows the full panel', async ({page, app}) => {
+  await seed(page, run('queue', {status: 'stopped', done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply', 'keywords', 'save'], message: 'Stopped for you.'}));
+  await page.goto(app.url + '/');
+  const note = page.locator('#automation-elsewhere');
+  await expect(note).toContainText('Automation stopped for Delivery Manager');
+  await expect(page.locator('#automation-panel')).toHaveCount(0);
+  await note.getByRole('link', {name: 'Open its application'}).click();
+  await expect(page).toHaveURL(/\/applications\/r1$/);
+  await expect(page.locator('#automation-panel')).toBeVisible();
+  await expect(page.locator('#automation-elsewhere')).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('jobapp.automation.run')).step)).toBe('queue');
+});
