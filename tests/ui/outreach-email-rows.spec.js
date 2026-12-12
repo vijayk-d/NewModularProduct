@@ -8,7 +8,7 @@ async function fixture(page){
   const url=new URL(route.request().url()),name=url.pathname.slice(1);
   if(name.endsWith('.js')||name.endsWith('.css')){
    const file=name==='outreach-queue.js'?'outreach-queue-browser.js':name;
-   await route.fulfill({contentType:name.endsWith('.css')?'text/css':'text/javascript',body:await readFile(path.resolve('src/interfaces/http',file),'utf8')});return;
+   await route.fulfill({contentType:name.endsWith('.css')?'text/css':'text/javascript',body:await readFile(file.startsWith('domain/')?path.resolve('src',file):path.resolve('src/interfaces/http',file),'utf8')});return;
   }
   let body;
   if(url.pathname==='/api/recruiter-contacts/linking')body={ok:true,linked:[contact],unlinked:[]};

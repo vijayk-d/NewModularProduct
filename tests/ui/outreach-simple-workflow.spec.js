@@ -6,7 +6,7 @@ async function fixture(page,opts={}){
  const contact={id:'c',firstName:'Zoe',lastName:'Jones',fullName:'Zoe Jones',selectedEmail:'zoe.jones@business.test',emailCandidates:['zoe.jones@business.test','jones.zoe@business.test'],emailSource:'inferred'};
  await page.route('http://127.0.0.1:31299/**',async route=>{
   const url=new URL(route.request().url()),name=url.pathname.slice(1);let body;
-  if(name.endsWith('.js')||name.endsWith('.css')){await route.fulfill({contentType:name.endsWith('.css')?'text/css':'text/javascript',body:await readFile(path.resolve('src/interfaces/http',name==='outreach-queue.js'?'outreach-queue-browser.js':name),'utf8')});return;}
+  if(name.endsWith('.js')||name.endsWith('.css')){await route.fulfill({contentType:name.endsWith('.css')?'text/css':'text/javascript',body:await readFile(name.startsWith('domain/')?path.resolve('src',name):path.resolve('src/interfaces/http',name==='outreach-queue.js'?'outreach-queue-browser.js':name),'utf8')});return;}
   if(url.pathname==='/api/recruiter-contacts/linking')body={ok:true,linked:linked?[contact]:[],unlinked:linked?[]:[contact]};
   else if(url.pathname==='/api/outreach-queue/gmail-draft-status')body={ok:true,draftCreationEnabled:true,configurationReady:true,configuredMailbox:'sender@business.test',blockedReasons:[],environment:[]};
   else if(url.pathname==='/api/outreach-queue/gmail-status')body={ok:true,mailboxCheckEnabled:false,configurationReady:false};

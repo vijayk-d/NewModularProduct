@@ -277,6 +277,8 @@ const server = createLocalServer({
   evidenceDraftWriter:createEvidenceDraftWriter({apiKey:config.integrations.perplexity.apiKey,enabled:config.features.enableCoverLetterRefinement}),
   evidenceCvChoices:async()=>{const data=await cvInventoryRepository.load();return (data?.cv_inventory?.cvs||data?.cvs||[]).map(c=>({code:c.role_code,name:c.role_name||c.role_code}));},
   tailoredCvLatest:cvTailoringStore?id=>cvTailoringStore.latest(id):null,
+  // Outreach targeting: the ticking limits and your areas are one owner preference.
+  targetingPreferences:workflowAutomationStore?{get:key=>workflowAutomationStore.preference(key),set:(key,value)=>workflowAutomationStore.setPreference(key,value)}:null,
   emailThemeDefault:workflowAutomationStore?{get:()=>workflowAutomationStore.preference('emailTheme'),record:id=>workflowAutomationStore.setPreference('emailTheme',id)}:null,
   relationshipMemory:workflowAutomationStore?{get:key=>workflowAutomationStore.relationshipChoice(key),record:(key,name,relationship)=>workflowAutomationStore.recordRelationshipChoice(key,name,relationship)}:null,
   // System check's Re-authorise Gmail button: new sign-in saved to the settings file this process started with, used at once.

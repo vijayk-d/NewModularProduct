@@ -1,6 +1,6 @@
 # Outreach targeting and background send queue
 
-**Status:** proposed 12 December 2026, for Vijay's confirmation. Nothing is built yet. The Automate queue ([automate-queue-design.md](automate-queue-design.md)) is on hold behind this.
+**Status:** agreed by Vijay on 12 December 2026. Phase 1 (targeting) is built behind the *Targeted contact ticks* toggle; phase 2 (send queue) is next. The Automate queue ([automate-queue-design.md](automate-queue-design.md)) is on hold behind this.
 
 ## Problem
 
@@ -45,7 +45,7 @@ Within each group, the order is:
 
 ### Settings
 
-On the Maintenance page, with defaults:
+In a **Ticking rules** box under the contact summary on the application page; they apply to every application. Defaults:
 
 | Setting | Default |
 |---|---|
@@ -61,7 +61,7 @@ On the Maintenance page, with defaults:
   - `contact-workflow-policy.js` and `outreach-simple-contacts.js` call the rules instead of the single title pattern;
   - the rows show the source and the history;
   - Automate's queue step keeps using the page's ticks, so it follows the same limits.
-- **Data:** read-only use of `outreach_sent_emails` and the reply records. The settings go in the existing owner preferences, with no new table.
+- **Data:** read-only use of `outreach_sent_emails`. Each row's history shows the application's recorded outcome, because replies are recorded per application, not per person. The settings go in the existing owner preferences, with no new table.
 - **Toggle:** *Targeted contact ticks*, off by default. When off, today's behaviour applies unchanged.
 
 ## Phase 2: background send queue and Sending page
