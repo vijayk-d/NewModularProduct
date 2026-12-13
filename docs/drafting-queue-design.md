@@ -1,6 +1,6 @@
 # Background drafting queue
 
-**Status:** draft for Vijay to confirm (13 December 2026). Nothing is built.
+**Status:** draft (13 December 2026). Vijay chose that Automate finishes once its drafts are queued. Nothing is built.
 
 ## Problem
 
@@ -63,5 +63,5 @@ When the toggle is off, nothing changes.
 
 ## For Vijay to confirm
 
-1. Should Automate finish once the drafts are queued, so you approve sending later from the Sending page? The alternative is that it waits on the page until they're made and then opens the Approve list, as now.
+1. ~~Should Automate finish once the drafts are queued?~~ Yes, finish early (Vijay, 13 December 2026). You approve sending later, from the Sending page or the application.
 2. **Approve sending** on the Sending page: should it open the application's Approve list (recommended, one place to check), or show the list on the Sending page itself?
