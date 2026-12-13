@@ -2,14 +2,24 @@
 // work on the next application. Each email goes through the same prepare + commit as a single Send (sender check, polish
 // gate, duplicate ledger, Sent-in-Gmail check). No retries: a failed or uncertain email pauses the queue. An email whose
 // content, recipient, sender or mode changed after approval is held for re-approval and never sent as changed.
-import {nextItem, canSend, approvalMismatch, outcomeOf, recoverAfterRestart, summary, ACTIVE, DEFAULT_DAILY_LIMIT, DEFAULT_GAP_MS} from '../../domain/send-queue/send-queue-rules.js';
+import {nextItem, canSend, approvalMismatch, outcomeOf, recoverAfterRestart, summary, localDay, ACTIVE, DEFAULT_DAILY_LIMIT, DEFAULT_GAP_MS, SENT_KEEP_DAYS, DAY_PAGE} from '../../domain/send-queue/send-queue-rules.js';
 
 const queueError = (message, statusCode = 409, code = 'SEND_QUEUE') => Object.assign(new Error(message), {statusCode, code});
 
 export function createSendQueue({store, sends, getItem, listForReview, assertPolished = () => {}, version, reviewFor = () => null, enabled = () => true,
   clock = () => Date.now(), sleep = ms => new Promise(r => setTimeout(r, ms)), gapMs = DEFAULT_GAP_MS, dailyLimit = () => DEFAULT_DAILY_LIMIT,
   timeZone = 'Europe/London', later = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, log = () => {}}) {
-  let running = null, waitTimer = null;
+  let running = null, waitTimer = null, tidiedAt = 0;
+  const view = i => ({id: i.id, queueId: i.queueId, reviewId: i.reviewId, state: i.state, message: i.message, email: i.email, fullName: i.fullName,
+    subject: i.subject, jobTitle: i.jobTitle, organisation: i.organisation, approvedAt: i.approvedAt, sentAt: i.sentAt, updatedAt: i.updatedAt});
+  const sentDay = i => localDay(i.sentAt || i.updatedAt, timeZone);
+  // Sent emails older than 30 days leave the queue (at most once an hour); the outreach history and Gmail keep them.
+  function tidy() {
+    const now = clock();
+    if (now - tidiedAt < 3600e3) return;
+    tidiedAt = now;
+    try { store.clearSentBefore(now - SENT_KEEP_DAYS * 86400e3); } catch { /* tidy-up is best effort; nothing is sent or lost */ }
+  }
 
   // What the email looks like now, in the terms the approval was given.
   function current(queueId) {
@@ -119,12 +129,24 @@ export function createSendQueue({store, sends, getItem, listForReview, assertPol
       kick();
       return {added: added.length, status: this.status()};
     },
+    // The Sending page: everything not yet sent (with what needs you first), today's sent emails, and a count per earlier day.
     status() {
-      const items = store.list(), now = clock();
+      tidy();
+      const items = store.list(), now = clock(), today = localDay(now, timeZone);
+      const sent = items.filter(i => i.state === 'sent'), earlier = new Map();
+      for (const i of sent) { const d = sentDay(i); if (d !== today) earlier.set(d, (earlier.get(d) || 0) + 1); }
       return {enabled: Boolean(enabled()), summary: summary(items, {paused: store.paused(), pauseReason: store.pauseReason(), dailyLimit: dailyLimit(), now, timeZone}),
-        items: items.slice(-400).map(i => ({id: i.id, queueId: i.queueId, reviewId: i.reviewId, state: i.state, message: i.message, email: i.email, fullName: i.fullName,
-          subject: i.subject, jobTitle: i.jobTitle, organisation: i.organisation, approvedAt: i.approvedAt, sentAt: i.sentAt, updatedAt: i.updatedAt})),
-        events: store.events(30)};
+        open: items.filter(i => i.state !== 'sent').map(view),
+        today: sent.filter(i => sentDay(i) === today).map(view),
+        earlier: [...earlier].sort((a, b) => b[0].localeCompare(a[0])).map(([day, count]) => ({day, count})),
+        keepDays: SENT_KEEP_DAYS, events: store.events(30)};
+    },
+    // One earlier day's sent emails, 50 at a time, newest first.
+    day({day, offset = 0} = {}) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day || ''))) throw queueError('Choose a day as YYYY-MM-DD.', 400);
+      const start = Math.max(0, Math.floor(Number(offset) || 0));
+      const list = store.list().filter(i => i.state === 'sent' && sentDay(i) === day).sort((a, b) => (b.sentAt || 0) - (a.sentAt || 0));
+      return {day, total: list.length, items: list.slice(start, start + DAY_PAGE).map(view), next: start + DAY_PAGE < list.length ? start + DAY_PAGE : null};
     },
     pause() { store.setPaused(true, 'Paused by you.'); return this.status(); },
     resume() {

@@ -1,7 +1,21 @@
-// The Sending page: every approved email by application, its state, and Pause / Resume / Stop / Remove / Approve again.
+// The Sending page. Three parts keep it short however long the queue's history gets:
+// - Needs you or still to send: held, not sent, check Gmail Sent, waiting and sending, by application (always open);
+// - Sent today: one folded line per application;
+// - Earlier: one folded line per day; a day's emails load when you open it, 50 at a time.
+// It refreshes every 2 seconds while emails are going out, every 30 seconds otherwise, and not while the tab is hidden.
 const LABELS = {waiting: 'Waiting', sending: 'Sending', sent: 'Sent', held: 'Held for re-approval', failed: 'Not sent', uncertain: 'Check Gmail Sent'};
+const NEEDS_YOU = ['held', 'failed', 'uncertain'];
+export const ACTIVE_POLL_MS = 2000, IDLE_POLL_MS = 30000;
 const $ = s => document.querySelector(s);
 const when = ms => ms ? new Date(ms).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '';
+const dayName = day => new Date(day + 'T12:00:00Z').toLocaleDateString('en-GB', {weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC'});
+const title = i => [i.organisation, i.jobTitle].filter(Boolean).join(' – ') || 'Application';
+const openKeys = new Set(), days = new Map();
+let last = '', timer = null;
+
+export function pollDelay(data) {
+  return data?.enabled && (data.summary?.waiting || data.summary?.sending) ? ACTIVE_POLL_MS : IDLE_POLL_MS;
+}
 
 async function api(path, body) {
   const response = await fetch(path, body ? {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)} : {cache: 'no-store'});
@@ -10,68 +24,144 @@ async function api(path, body) {
   return data;
 }
 
+const showError = e => { $('[data-send-queue-error]').textContent = e.message; };
+function el(tag, props = {}, ...children) { const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }
 function cell(tr, content) { const td = tr.insertCell(); if (content instanceof Node) td.append(content); else td.textContent = content ?? ''; return td; }
 
-function button(label, action, title = '') {
-  const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (title) b.title = title;
-  b.addEventListener('click', async () => { b.disabled = true; try { render(await action()); } catch (e) { $('[data-send-queue-error]').textContent = e.message; } finally { b.disabled = false; } });
+function button(label, action, help = '') {
+  const b = el('button', {type: 'button', textContent: label, title: help});
+  b.addEventListener('click', async () => { b.disabled = true; try { render(await action(), true); } catch (e) { showError(e); } finally { b.disabled = false; } });
   return b;
 }
 
-export function render(data) {
+function table(items, {withApplication = false} = {}) {
+  const t = el('table'), head = t.createTHead().insertRow();
+  for (const h of [...(withApplication ? ['Application'] : []), 'Recipient', 'Subject', 'State', 'Details', 'Time', '']) head.append(el('th', {textContent: h}));
+  const body = t.createTBody();
+  for (const i of items) {
+    const tr = body.insertRow(); tr.dataset.sendQueueItem = i.id; tr.dataset.state = i.state;
+    if (withApplication) cell(tr, title(i));
+    cell(tr, [i.fullName, i.email].filter(Boolean).join(' · '));
+    cell(tr, i.subject);
+    cell(tr, el('span', {className: 'state s-' + i.state, textContent: LABELS[i.state] || i.state}));
+    cell(tr, i.message);
+    cell(tr, when(i.sentAt || i.updatedAt));
+    const actions = cell(tr, '');
+    if (i.state === 'held') actions.append(button('Approve again', () => api('/api/send-queue/reapprove', {id: i.id, confirmed: true}), 'Send it as it is now'), ' ');
+    if (i.state !== 'sending' && i.state !== 'sent') actions.append(button('Remove', () => api('/api/send-queue/remove', {id: i.id}), 'Take it off the send queue; the Outreach queue row stays'));
+  }
+  return t;
+}
+
+function byApplication(items) {
+  const groups = new Map();
+  for (const i of items) { if (!groups.has(i.reviewId)) groups.set(i.reviewId, []); groups.get(i.reviewId).push(i); }
+  return groups;
+}
+
+// A folded group that stays open across refreshes once you open it.
+function folded(key, summary, fill) {
+  const d = el('details', {className: 'group'}, el('summary', {textContent: summary}));
+  d.dataset.key = key;
+  const body = el('div'); d.append(body);
+  const show = () => { if (!body.childElementCount) fill(body); };
+  if (openKeys.has(key)) { d.open = true; show(); }
+  d.addEventListener('toggle', () => { if (d.open) { openKeys.add(key); show(); } else openKeys.delete(key); });
+  return d;
+}
+
+function appLink(reviewId, text) { return el('a', {href: '/applications/' + encodeURIComponent(reviewId), textContent: text}); }
+
+function renderOpen(items) {
+  const host = $('[data-send-queue-open]');
+  if (!items.length) { host.replaceChildren(el('p', {className: 'muted', textContent: 'Nothing is waiting and nothing needs you.'})); return; }
+  const rank = i => NEEDS_YOU.includes(i.state) ? 0 : i.state === 'sending' ? 1 : 2;
+  const sorted = [...items].sort((a, b) => rank(a) - rank(b));
+  host.replaceChildren(...[...byApplication(sorted)].map(([reviewId, list]) => {
+    const wrap = el('div'); wrap.dataset.sendQueueGroup = reviewId;
+    wrap.append(el('h3', {}, appLink(reviewId, title(list[0]))), table(list));
+    return wrap;
+  }));
+}
+
+function renderToday(items) {
+  const host = $('[data-send-queue-today]');
+  if (!items.length) { host.replaceChildren(el('p', {className: 'muted', textContent: 'Nothing sent today yet.'})); return; }
+  host.replaceChildren(...[...byApplication(items)].map(([reviewId, list]) => {
+    const g = folded('today:' + reviewId, `${title(list[0])}: ${list.length} sent`, body => body.append(el('p', {}, appLink(reviewId, 'Open the application')), table(list)));
+    g.dataset.sendQueueGroup = reviewId;
+    return g;
+  }));
+}
+
+async function loadDay(day, body, offset = 0) {
+  try {
+    const page = await api(`/api/send-queue/day?day=${encodeURIComponent(day)}&offset=${offset}`);
+    const cached = days.get(day) || {items: []};
+    const next = {items: offset ? [...cached.items, ...page.items] : page.items, next: page.next, total: page.total};
+    days.set(day, next);
+    fillDay(day, body);
+  } catch (e) { body.replaceChildren(el('p', {className: 'muted', textContent: e.message})); }
+}
+
+function fillDay(day, body) {
+  const data = days.get(day);
+  if (!data) { body.replaceChildren(el('p', {className: 'muted', textContent: 'Loading…'})); loadDay(day, body); return; }
+  body.replaceChildren(table(data.items, {withApplication: true}));
+  if (data.next != null) {
+    const more = el('button', {type: 'button', className: 'more', textContent: `Show more (${data.items.length} of ${data.total})`});
+    more.addEventListener('click', () => { more.disabled = true; loadDay(day, body, data.next); });
+    body.append(more);
+  }
+}
+
+function renderEarlier(list, keepDays) {
+  const host = $('[data-send-queue-earlier]');
+  $('[data-send-queue-keep]').textContent = `Sent emails leave this page after ${keepDays || 30} days. They stay in the outreach history and in Gmail Sent.`;
+  for (const day of [...days.keys()]) if (!list.some(d => d.day === day && d.count === days.get(day).total)) days.delete(day);
+  if (!list.length) { host.replaceChildren(el('p', {className: 'muted', textContent: 'No earlier days.'})); return; }
+  host.replaceChildren(...list.map(({day, count}) => {
+    const g = folded('day:' + day, `${dayName(day)}: ${count} sent`, body => fillDay(day, body));
+    g.dataset.sendQueueDay = day;
+    return g;
+  }));
+}
+
+// force: redraw even if nothing changed (after a button click).
+export function render(data, force = false) {
   $('[data-send-queue-error]').textContent = '';
   const line = $('[data-send-queue-line]');
-  if (!data.enabled) { line.textContent = 'The background send queue is switched off. Switch on "Background send queue" on the Feature toggles page.'; }
-  else line.textContent = data.summary.line;
+  line.textContent = data.enabled ? data.summary.line : 'The background send queue is switched off. Switch on "Background send queue" on the Feature toggles page.';
   for (const b of document.querySelectorAll('[data-send-queue-action]')) b.disabled = !data.enabled;
-  const groups = new Map();
-  for (const item of [...data.items].reverse()) {
-    const key = item.reviewId;
-    if (!groups.has(key)) groups.set(key, {title: [item.organisation, item.jobTitle].filter(Boolean).join(' – ') || 'Application', reviewId: key, items: []});
-    groups.get(key).items.push(item);
+  const key = JSON.stringify([data.enabled, data.summary, data.open, data.today, data.earlier]);
+  if (key !== last || force) {
+    last = key;
+    renderOpen(data.open || []);
+    renderToday(data.today || []);
+    renderEarlier(data.earlier || [], data.keepDays);
+    $('[data-send-queue-events]').replaceChildren(...(data.events || []).map(e => el('li', {textContent: `${when(e.at)}: ${e.text}`})));
   }
-  const host = $('[data-send-queue-groups]');
-  host.replaceChildren();
-  if (!groups.size) { const p = document.createElement('p'); p.className = 'muted'; p.textContent = 'No emails have been approved for sending yet. Use "Approve and queue for sending" in an application\'s Outreach queue.'; host.append(p); }
-  for (const g of groups.values()) {
-    const section = document.createElement('section'); section.dataset.sendQueueGroup = g.reviewId;
-    const h = document.createElement('h2'); const a = document.createElement('a'); a.href = '/applications/' + encodeURIComponent(g.reviewId); a.textContent = g.title; h.append(a);
-    const counts = Object.entries(LABELS).map(([s, l]) => [l, g.items.filter(i => i.state === s).length]).filter(([, n]) => n).map(([l, n]) => `${n} ${l.toLowerCase()}`).join(', ');
-    const note = document.createElement('p'); note.className = 'muted'; note.textContent = counts;
-    const table = document.createElement('table'); const head = table.createTHead().insertRow();
-    for (const t of ['Recipient', 'Subject', 'State', 'Details', 'Time', '']) { const th = document.createElement('th'); th.textContent = t; head.append(th); }
-    const body = table.createTBody();
-    for (const i of g.items) {
-      const tr = body.insertRow(); tr.dataset.sendQueueItem = i.id; tr.dataset.state = i.state;
-      cell(tr, [i.fullName, i.email].filter(Boolean).join(' · '));
-      cell(tr, i.subject);
-      const s = document.createElement('span'); s.className = 'state s-' + i.state; s.textContent = LABELS[i.state] || i.state; cell(tr, s);
-      cell(tr, i.message);
-      cell(tr, when(i.sentAt || i.updatedAt));
-      const actions = cell(tr, '');
-      if (i.state === 'held') actions.append(button('Approve again', () => api('/api/send-queue/reapprove', {id: i.id, confirmed: true}), 'Send it as it is now'), ' ');
-      if (i.state !== 'sending' && i.state !== 'sent') actions.append(button('Remove', () => api('/api/send-queue/remove', {id: i.id}), 'Take it off the send queue; the Outreach queue row stays'));
-    }
-    section.append(h, note, table);
-    host.append(section);
-  }
-  const events = $('[data-send-queue-events]');
-  events.replaceChildren(...(data.events || []).map(e => { const li = document.createElement('li'); li.textContent = `${when(e.at)}: ${e.text}`; return li; }));
+  schedule(pollDelay(data));
 }
+
+function schedule(ms) { clearTimeout(timer); timer = setTimeout(refresh, ms); }
 
 async function refresh() {
-  try { render(await api('/api/send-queue')); } catch (e) { $('[data-send-queue-error]').textContent = e.message; }
+  if (document.visibilityState === 'hidden') { schedule(IDLE_POLL_MS); return; }
+  try { render(await api('/api/send-queue')); } catch (e) { showError(e); schedule(IDLE_POLL_MS); }
 }
 
-if (document.querySelector('[data-send-queue-groups]')) {
+if (document.querySelector('[data-send-queue-open]')) {
   for (const b of document.querySelectorAll('[data-send-queue-action]')) {
     const action = b.dataset.sendQueueAction;
     b.addEventListener('click', async () => {
       if (action === 'stop' && !window.confirm('Stop sending and take every waiting email off the send queue? The Outreach queue rows stay, and emails already sent are not affected.')) return;
       b.disabled = true;
-      try { render(await api('/api/send-queue/' + action, {})); } catch (e) { $('[data-send-queue-error]').textContent = e.message; } finally { b.disabled = false; }
+      try { render(await api('/api/send-queue/' + action, {}), true); } catch (e) { showError(e); } finally { b.disabled = false; }
     });
   }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+  // Approvals from an application's Outreach queue (another tab) refresh this page at once.
+  try { new BroadcastChannel('jobapp-send-queue').onmessage = () => refresh(); } catch { /* falls back to the timed refresh */ }
   refresh();
-  setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 2000);
 }

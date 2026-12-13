@@ -41,6 +41,7 @@ async function approve(page, reviewId) {
     const preview = await (await fetch('/api/send-queue/preview?reviewId=' + reviewId)).json();
     const r = await fetch('/api/send-queue/approve', {method: 'POST', headers: {'content-type': 'application/json'},
       body: JSON.stringify({reviewId, queueIds: preview.items.map(i => i.queueId), confirmed: true})});
+    new BroadcastChannel('jobapp-send-queue').postMessage('changed'); // as the Approve panel does
     return r.json();
   }, reviewId);
 }
@@ -57,7 +58,8 @@ test('Sending page: two applications queued, an email edited after approval is h
   expect((await approve(page, 'rA')).added).toBe(2);
   expect((await approve(page, 'rB')).added).toBe(1);
   await expect(page.locator('[data-send-queue-line]')).toHaveText(/Paused.*3 waiting/);
-  await expect(page.locator('[data-send-queue-group]')).toHaveCount(2);
+  await expect(page.locator('[data-send-queue-open] [data-send-queue-group]')).toHaveCount(2);
+  await expect(page.locator('[data-send-queue-today]')).toHaveText('Nothing sent today yet.');
   const edited = app.repository.getById(ids['person2@alpha.test']);
   app.repository.updatePendingMessage({queueId: edited.id, expectedVersion: messageEditVersion(edited), bodyPlainText: edited.bodyPlainText + '\nP.S. edited', bodyHtml: '<p>Synthetic letter, edited.</p>'});
   expect(app.sender.commits).toEqual([]);
@@ -67,13 +69,19 @@ test('Sending page: two applications queued, an email edited after approval is h
   await expect(heldRow).toHaveCount(1);
   await expect(heldRow).toContainText('person2@alpha.test');
   await expect(heldRow).toContainText('Held for re-approval');
-  await expect(page.locator('[data-send-queue-item][data-state="sent"]')).toHaveCount(2);
+  // Sent emails are folded per application under Sent today; opening a group shows its rows.
+  await expect(page.locator('[data-send-queue-today] details')).toHaveCount(2);
   expect(app.sender.commits).toEqual([ids['person1@alpha.test'], ids['person3@beta.test']]);
-  await expect(page.locator('[data-send-queue-group="rA"] h2')).toHaveText('Alpha – Delivery Manager');
+  await expect(page.locator('[data-send-queue-today] [data-send-queue-group="rA"] summary')).toHaveText('Alpha – Delivery Manager: 1 sent');
+  await expect(page.locator('[data-send-queue-open] [data-send-queue-group="rA"] h3')).toHaveText('Alpha – Delivery Manager');
+  await page.locator('[data-send-queue-today] [data-send-queue-group="rB"] summary').click();
+  await expect(page.locator('[data-send-queue-today] [data-send-queue-group="rB"] [data-send-queue-item][data-state="sent"]')).toContainText('person3@beta.test');
 
   // Approve again sends it as it is now.
   await heldRow.getByRole('button', {name: 'Approve again'}).click();
-  await expect(page.locator('[data-send-queue-item][data-state="sent"]')).toHaveCount(3);
+  await expect(page.locator('[data-send-queue-today] [data-send-queue-group="rA"] summary')).toHaveText('Alpha – Delivery Manager: 2 sent');
+  await expect(page.locator('[data-send-queue-open]')).toHaveText('Nothing is waiting and nothing needs you.');
+  await expect(page.locator('[data-send-queue-today] [data-send-queue-group="rB"]')).toHaveAttribute('open', '', {timeout: 1000});
   expect(app.sender.commits).toEqual([ids['person1@alpha.test'], ids['person3@beta.test'], ids['person2@alpha.test']]);
   await expect(page.locator('[data-send-queue-line]')).toHaveText(/Nothing waiting\. 3 sent today\./);
 });

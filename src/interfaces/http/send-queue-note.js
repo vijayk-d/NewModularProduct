@@ -1,6 +1,10 @@
 // The background send queue on other pages: a small "Sending 12 of 40" note linking to the Sending page, and on an
 // application's Outreach queue the "Approve and queue for sending" button. Only when the send queue is switched on.
 
+// Tells an open Sending page (in any tab) to refresh now rather than at its next 30-second check.
+export const CHANNEL = 'jobapp-send-queue';
+export function announceChange() { try { const c = new BroadcastChannel(CHANNEL); c.postMessage('changed'); c.close(); } catch { /* older browser: the page refreshes on its own */ } }
+
 async function api(path, body) {
   const response = await fetch(path, body ? {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)} : {cache: 'no-store'});
   const data = await response.json().catch(() => ({}));
@@ -86,6 +90,7 @@ function showChoice(panel, preview, reviewId, doc) {
     confirm.disabled = true; status.textContent = 'Queueing…';
     try {
       const r = await api('/api/send-queue/approve', {reviewId, queueIds, confirmed: true});
+      announceChange();
       panel.replaceChildren();
       const done = doc.createElement('p'); done.dataset.sendQueueDone = '';
       done.append(`${r.added} email(s) queued. JobApp sends them in the background; you can move on to the next application. `);
