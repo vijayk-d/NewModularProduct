@@ -26,6 +26,13 @@ Survey of the 20 menu pages in `NAV_GROUPS`, from the code (`rendering.js`, `rev
 | Narrow widths | Design rule 6 says every page's spec checks 390 pixels without sideways scrolling, but only 3 of 46 Playwright specs check it. Below 1,100 pixels the top bar shows icons only, which is fine, but the dropdown groups open on hover or focus, which is awkward on touch. |
 | Accessibility | No "Skip to content" link, so keyboard users tab through the whole bar on every page. Dropdown buttons have `aria-haspopup` but no `aria-expanded` and do not close with Escape. Several pages have more than one `<main>`-like wrapper or skip heading levels. The shell's height (66-pixel spacer, 84-pixel scroll padding) is hard-coded in two places. |
 
+### Phase 0 result (13 December 2026)
+
+`tests/ui/page-layout.spec.js` checks 19 menu pages and an application page at 1280 and 390 px (40 checks). Every page has one `<h1>`, one main landmark and named buttons. Two problems are recorded as known:
+
+- **The top bar is cut off at phone width on every page:** the System menu and the environment badge sit off-screen. Phase 1 fixes the bar.
+- **Four pages scroll sideways at phone width:** Email scheduling, Cover-letter library, Feature toggles and Maintenance library (wide tables). Phases 2 to 4 fix them.
+
 ## 3. Proposal: a shared layout kit
 
 ### 3.1 Files
