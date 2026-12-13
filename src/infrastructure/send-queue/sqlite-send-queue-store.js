@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS send_queue_events(id INTEGER PRIMARY KEY AUTOINCREMEN
   return {
     list: () => db.prepare('SELECT * FROM send_queue_items ORDER BY position').all().map(row),
     get: id => row(db.prepare('SELECT * FROM send_queue_items WHERE id=?').get(id)),
-    activeQueueIds: () => new Set(db.prepare("SELECT queue_id FROM send_queue_items WHERE state IN ('waiting','sending','held')").all().map(r => r.queue_id)),
+    // Rows with an item still to do (either kind): they are not offered again until it is done or removed.
+    activeQueueIds: () => new Set(db.prepare("SELECT queue_id FROM send_queue_items WHERE state IN ('waiting','sending','drafting','held')").all().map(r => r.queue_id)),
     // Adds approved emails at the end of the queue, in one transaction.
     add(items) {
       const now = clock(), last = db.prepare('SELECT COALESCE(MAX(position),0) AS p FROM send_queue_items').get().p;
@@ -66,7 +67,7 @@ CREATE TABLE IF NOT EXISTS send_queue_events(id INTEGER PRIMARY KEY AUTOINCREMEN
     // Tidy-up: sent emails (and events) older than the cut-off leave the queue. The outreach history and Gmail keep them.
     // Emails that need you (held, not sent, check Gmail Sent) are never tidied away.
     clearSentBefore(before) {
-      const removed = db.prepare("DELETE FROM send_queue_items WHERE state='sent' AND COALESCE(sent_at,updated_at) < ?").run(before).changes;
+      const removed = db.prepare("DELETE FROM send_queue_items WHERE state IN ('sent','drafted') AND COALESCE(sent_at,updated_at) < ?").run(before).changes;
       db.prepare('DELETE FROM send_queue_events WHERE at < ?').run(before);
       return removed;
     },

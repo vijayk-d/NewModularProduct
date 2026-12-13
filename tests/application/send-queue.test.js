@@ -6,14 +6,14 @@ import {canSend, approvalMismatch, outcomeOf, recoverAfterRestart, sentToday, su
 
 const DAY = Date.UTC(2026, 11, 12, 10, 0, 0);
 
-function fixture({outcome = () => 'sent', rows = null, enabled = true, limit = 100} = {}) {
+function fixture({outcome = () => 'sent', draftOutcome = () => 'drafted', rows = null, enabled = true, limit = 100} = {}) {
   let now = DAY, idn = 0;
   const clock = () => now;
   const queue = new Map((rows || [
     {id: 'a1', reviewId: 'A', email: 'one@a.test', firstname: 'Ann', subject: 'Role A', v: 1},
     {id: 'a2', reviewId: 'A', email: 'two@a.test', firstname: 'Bob', subject: 'Role A', v: 1},
     {id: 'b1', reviewId: 'B', email: 'one@b.test', firstname: 'Cat', subject: 'Role B', v: 1}
-  ]).map(r => [r.id, {...r}]));
+  ]).map(r => [r.id, {status: 'new', ...r}]));
   const sent = new Set(), commits = [], prepares = [], cancels = [];
   const sends = {
     getStatus: () => ({sendingEnabled: true, configuredMailbox: 'me@mail.test'}),
@@ -28,12 +28,20 @@ function fixture({outcome = () => 'sent', rows = null, enabled = true, limit = 1
       throw Object.assign(new Error(o === 'not-attempted' ? 'Gmail was unreachable.' : 'The send outcome is unknown.'), {code: o === 'not-attempted' ? 'SEND_NOT_ATTEMPTED' : 'SEND_UNKNOWN'});
     }
   };
+  const drafted = [];
+  const drafts = {getStatus: () => ({draftCreationEnabled: true, configuredMailbox: 'me@mail.test'}),
+    async draftOne({queueId, confirmed}) {
+      assert.equal(confirmed, true); drafted.push(queueId);
+      const o = draftOutcome(queueId);
+      if (o === 'drafted') { queue.get(queueId).status = 'drafted'; return {created: true, sent: false, draftId: 'd-' + queueId}; }
+      throw Object.assign(new Error(o === 'unknown' ? 'Draft outcome is uncertain.' : 'Draft creation was not attempted.'), {code: o === 'unknown' ? 'GMAIL_DRAFT_UNKNOWN' : 'GMAIL_DRAFT_NOT_CREATED'});
+    }};
   const store = createSendQueueStore({filePath: ':memory:', clock, newId: () => 'q' + (++idn)});
   const sleeps = [];
-  const make = () => createSendQueue({store, sends, getItem: id => queue.get(id), listForReview: id => [...queue.values()].filter(r => r.reviewId === id),
+  const make = () => createSendQueue({store, sends, drafts, getItem: id => queue.get(id), listForReview: id => [...queue.values()].filter(r => r.reviewId === id),
     version: item => 'v' + item.v, reviewFor: id => ({formData: {jobTitle: 'Job ' + id, organisationName: 'Org ' + id}}), enabled: () => enabled,
     clock, sleep: async ms => { sleeps.push(ms); }, dailyLimit: () => limit, later: () => 0});
-  return {store, sends, queue, commits, prepares, cancels, sleeps, make, advance: ms => { now += ms; }};
+  return {store, sends, drafts, drafted, queue, commits, prepares, cancels, sleeps, make, advance: ms => { now += ms; }};
 }
 
 test('rules: a mismatch of version, recipient, mode or mailbox holds the email', () => {
@@ -59,8 +67,11 @@ test('rules: only a confirmed send keeps going; failures and unknown results pau
 test('rules: the daily limit counts today\'s sent emails in UK time', () => {
   const items = [{state: 'sent', sentAt: DAY - 3600e3}, {state: 'sent', sentAt: DAY - 86400e3}, {state: 'waiting', position: 1}];
   assert.equal(sentToday(items, DAY), 1);
-  assert.deepEqual(canSend({items, paused: false, dailyLimit: 1, now: DAY}), {ok: false, reason: 'daily-limit'});
-  assert.deepEqual(canSend({items, paused: false, dailyLimit: 2, now: DAY}), {ok: true, reason: ''});
+  assert.deepEqual(canSend({items, paused: false, dailyLimit: 1, now: DAY}), {ok: false, reason: 'daily-limit', next: null});
+  assert.deepEqual(canSend({items, paused: false, dailyLimit: 2, now: DAY}), {ok: true, reason: '', next: items[2]});
+  // At the limit, a waiting draft still goes ahead of a blocked send.
+  const withDraft = [...items, {state: 'waiting', position: 2, kind: 'draft'}];
+  assert.equal(canSend({items: withDraft, paused: false, dailyLimit: 1, now: DAY}).next, withDraft[3]);
   assert.equal(canSend({items, paused: true, now: DAY}).reason, 'paused');
   assert.match(summary(items, {paused: false, dailyLimit: 1, now: DAY}).line, /Daily limit of 1 reached; 1 waiting/);
 });
@@ -212,4 +223,63 @@ test('Sending page data: earlier days are counted, load 50 at a time, and sent e
   const later = f.make().status();
   assert.deepEqual([later.today.length, later.earlier.length], [0, 0]);
   assert.deepEqual(later.open.map(i => i.state), ['uncertain']);
+});
+
+test('drafting: queued drafts are made one at a time with draftOne and nothing is sent; the application is then ready to check', async () => {
+  const f = fixture(), q = f.make();
+  assert.deepEqual(q.draftPreview('A').items.map(i => i.queueId), ['a1', 'a2']);
+  q.queueDrafts({reviewId: 'A', queueIds: ['a1', 'a2'], confirmed: true});
+  await q.kick();
+  assert.deepEqual(f.drafted, ['a1', 'a2']);
+  assert.deepEqual([f.commits, f.prepares], [[], []], 'a draft item never sends');
+  const s = q.status();
+  assert.deepEqual(s.open, []);
+  assert.deepEqual(s.ready, [{reviewId: 'A', organisation: 'Org A', jobTitle: 'Job A', count: 2}]);
+  assert.match(q.draftPreview('A').skipped[0].reason, /Already has a Gmail draft/);
+  // Approving the drafted rows for sending is your separate step; once queued for sending, A is no longer "ready".
+  q.pause();
+  q.approve({reviewId: 'A', queueIds: ['a1', 'a2'], confirmed: true});
+  assert.deepEqual(q.status().ready, []);
+});
+
+test('drafting: a failed or unknown draft pauses the queue and is never made again; an edited row is held', async () => {
+  for (const kind of ['failed', 'unknown']) {
+    const f = fixture({draftOutcome: id => id === 'a1' ? kind : 'drafted'}), q = f.make();
+    q.queueDrafts({reviewId: 'A', queueIds: ['a1', 'a2'], confirmed: true});
+    await q.kick();
+    assert.deepEqual(f.drafted, ['a1'], kind);
+    const s = q.status();
+    assert.equal(s.summary.paused, true);
+    const a1 = s.open.find(i => i.queueId === 'a1');
+    assert.deepEqual([a1.kind, a1.state], ['draft', kind === 'failed' ? 'failed' : 'uncertain']);
+    q.resume(); await q.kick();
+    assert.deepEqual(f.drafted, ['a1', 'a2'], 'no retry; the next one goes');
+  }
+  const f = fixture(), q = f.make();
+  q.pause();
+  q.queueDrafts({reviewId: 'A', queueIds: ['a1'], confirmed: true});
+  f.queue.get('a1').v = 2;
+  q.resume(); await q.kick();
+  const held = q.status().open[0];
+  assert.deepEqual([held.state, f.drafted], ['held', []]);
+  assert.match(held.message, /changed after you queued the draft/);
+  q.reapprove({id: held.id, confirmed: true}); await q.kick();
+  assert.deepEqual(f.drafted, ['a1']);
+});
+
+test('drafting: drafts and sends go in approval order; at the sending limit drafts still go; a restart mid-draft is Check Gmail Drafts', async () => {
+  const f = fixture({limit: 0}), q = f.make();
+  q.pause();
+  q.approve({reviewId: 'B', queueIds: ['b1'], confirmed: true});
+  q.queueDrafts({reviewId: 'A', queueIds: ['a1'], confirmed: true});
+  q.resume(); await q.kick();
+  assert.deepEqual([f.commits, f.drafted], [[], ['a1']], 'the send waits for tomorrow; the draft goes');
+  assert.equal(q.status().summary.reason, 'daily-limit');
+
+  const g = fixture();
+  g.store.add([{queueId: 'a1', reviewId: 'A', approval: {kind: 'draft', version: 'v1', recipient: 'one@a.test'}, details: {kind: 'draft'}}]);
+  g.store.update(g.store.list()[0].id, {state: 'drafting'});
+  const r = g.make().status().open[0];
+  assert.deepEqual([r.kind, r.state], ['draft', 'uncertain']);
+  assert.match(r.message, /Check Gmail Drafts/);
 });

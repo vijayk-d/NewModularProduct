@@ -3,7 +3,9 @@
 // - Sent today: one folded line per application;
 // - Earlier: one folded line per day; a day's emails load when you open it, 50 at a time.
 // It refreshes every 2 seconds while emails are going out, every 30 seconds otherwise, and not while the tab is hidden.
-const LABELS = {waiting: 'Waiting', sending: 'Sending', sent: 'Sent', held: 'Held for re-approval', failed: 'Not sent', uncertain: 'Check Gmail Sent'};
+const LABELS = {waiting: 'Waiting', sending: 'Sending', sent: 'Sent', drafting: 'Drafting', drafted: 'Draft made', held: 'Held for re-approval', failed: 'Not sent', uncertain: 'Check Gmail Sent'};
+// Same wording as labelFor in send-queue-rules.js: a draft item that failed or is unknown says so in draft terms.
+const label = i => i.kind === 'draft' && i.state === 'failed' ? 'Draft not made' : i.kind === 'draft' && i.state === 'uncertain' ? 'Check Gmail Drafts' : (LABELS[i.state] || i.state);
 const NEEDS_YOU = ['held', 'failed', 'uncertain'];
 export const ACTIVE_POLL_MS = 2000, IDLE_POLL_MS = 30000;
 const $ = s => document.querySelector(s);
@@ -43,7 +45,7 @@ function table(items, {withApplication = false} = {}) {
     if (withApplication) cell(tr, title(i));
     cell(tr, [i.fullName, i.email].filter(Boolean).join(' · '));
     cell(tr, i.subject);
-    cell(tr, el('span', {className: 'state s-' + i.state, textContent: LABELS[i.state] || i.state}));
+    cell(tr, el('span', {className: 'state s-' + i.state, textContent: (i.kind === 'draft' && i.state === 'waiting' ? 'Draft waiting' : label(i))}));
     cell(tr, i.message);
     cell(tr, when(i.sentAt || i.updatedAt));
     const actions = cell(tr, '');
@@ -75,12 +77,26 @@ function appLink(reviewId, text) { return el('a', {href: '/applications/' + enco
 function renderOpen(items) {
   const host = $('[data-send-queue-open]');
   if (!items.length) { host.replaceChildren(el('p', {className: 'muted', textContent: 'Nothing is waiting and nothing needs you.'})); return; }
-  const rank = i => NEEDS_YOU.includes(i.state) ? 0 : i.state === 'sending' ? 1 : 2;
+  const rank = i => NEEDS_YOU.includes(i.state) ? 0 : ['sending', 'drafting'].includes(i.state) ? 1 : 2;
   const sorted = [...items].sort((a, b) => rank(a) - rank(b));
   host.replaceChildren(...[...byApplication(sorted)].map(([reviewId, list]) => {
     const wrap = el('div'); wrap.dataset.sendQueueGroup = reviewId;
     wrap.append(el('h3', {}, appLink(reviewId, title(list[0]))), table(list));
     return wrap;
+  }));
+}
+
+// Applications whose drafts are all made: check them in Gmail, then Approve sending opens the application's Approve list.
+function renderReady(groups) {
+  const host = $('[data-send-queue-ready]'), section = $('[data-send-queue-ready-section]');
+  if (!host) return;
+  section.hidden = !groups.length;
+  host.replaceChildren(...groups.map(g => {
+    const row = el('p'); row.dataset.sendQueueReady = g.reviewId;
+    const link = el('a', {href: '/applications/' + encodeURIComponent(g.reviewId) + '?approve=sending', textContent: 'Approve sending', className: 'more'});
+    link.title = 'Opens the application with its Approve list, where you check and queue the emails for sending';
+    row.append(el('strong', {textContent: title(g)}), `: ${g.count} draft(s) made. `, link);
+    return row;
   }));
 }
 
@@ -133,10 +149,11 @@ export function render(data, force = false) {
   const line = $('[data-send-queue-line]');
   line.textContent = data.enabled ? data.summary.line : 'The background send queue is switched off. Switch on "Background send queue" on the Feature toggles page.';
   for (const b of document.querySelectorAll('[data-send-queue-action]')) b.disabled = !data.enabled;
-  const key = JSON.stringify([data.enabled, data.summary, data.open, data.today, data.earlier]);
+  const key = JSON.stringify([data.enabled, data.summary, data.open, data.ready, data.today, data.earlier]);
   if (key !== last || force) {
     last = key;
     renderOpen(data.open || []);
+    renderReady(data.ready || []);
     renderToday(data.today || []);
     renderEarlier(data.earlier || [], data.keepDays);
     $('[data-send-queue-events]').replaceChildren(...(data.events || []).map(e => el('li', {textContent: `${when(e.at)}: ${e.text}`})));

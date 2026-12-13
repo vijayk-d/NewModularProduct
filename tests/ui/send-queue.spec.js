@@ -26,13 +26,19 @@ const test = base.extend({app: async ({}, use) => {
   repository.addMany([row('rA', 1, 'Alpha'), row('rA', 2, 'Alpha'), row('rB', 3, 'Beta')]);
   const reviews = {rA: {refinementHistory: [{appliedAt: '2026-12-01T10:00:00Z'}], formData: {jobTitle: 'Delivery Manager', organisationName: 'Alpha'}},
     rB: {refinementHistory: [{appliedAt: '2026-12-01T10:00:00Z'}], formData: {jobTitle: 'Programme Manager', organisationName: 'Beta'}}};
-  const sender = fakeSender(repository);
+  // A fake Gmail draft maker: nothing reaches Gmail. A drafted row reads as status 'drafted', as the real ledger does.
+  const drafted = new Set(), base = repository;
+  const withStatus = r => r && drafted.has(r.id) ? {...r, status: 'drafted'} : r;
+  const repo = {...base, getById: id => withStatus(base.getById(id)), list: () => base.list().map(withStatus)};
+  const drafts = {made: [], getStatus: () => ({draftCreationEnabled: true, configuredMailbox: 'me@example.test'}),
+    async draftOne({queueId}) { drafts.made.push(queueId); drafted.add(queueId); return {created: true, sent: false, draftId: 'd-' + queueId}; }};
+  const sender = fakeSender(repo);
   const sendQueueStore = createSendQueueStore({filePath: ':memory:'});
-  const handler = createOutreachHttpHandler({repository, contactStore: {}, getReview: id => reviews[id], gmailSendPort: sender,
+  const handler = createOutreachHttpHandler({repository: repo, contactStore: {}, getReview: id => reviews[id], gmailSendPort: sender, gmailDraftCreationPort: drafts,
     sendQueueStore, sendQueueEnabled: () => true, sendQueueOptions: {gapMs: 0}});
   const server = createServer((req, res) => { handler(req, res, new URL(req.url, 'http://localhost')).then(done => { if (!done) { res.writeHead(404); res.end(); } }); });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  try { await use({url: 'http://127.0.0.1:' + server.address().port, repository, sender}); }
+  try { await use({url: 'http://127.0.0.1:' + server.address().port, repository, sender, drafts}); }
   finally { server.closeAllConnections(); await new Promise(r => server.close(r)); sendQueueStore.close(); repository.close(); }
 }});
 
@@ -99,4 +105,25 @@ test('Sending page: Stop takes waiting emails off; changes from another site are
 
   const refused = await page.request.post(app.url + '/api/send-queue/resume', {headers: {origin: 'https://evil.example', 'content-type': 'application/json'}, data: {}});
   expect(refused.status()).toBe(403);
+});
+
+test('Sending and drafting: queued drafts are made in the background, nothing is sent, and the application shows Drafts ready to check', async ({page, app}) => {
+  const ids = Object.fromEntries(app.repository.list().map(i => [i.email, i.id]));
+  await page.goto(app.url + '/sending');
+  await expect(page.getByRole('heading', {name: 'Sending and drafting', level: 1})).toBeVisible();
+  await expect(page.locator('[data-send-queue-ready-section]')).toBeHidden();
+  const queued = await page.evaluate(async () => {
+    const preview = await (await fetch('/api/send-queue/draft-preview?reviewId=rA')).json();
+    const r = await fetch('/api/send-queue/queue-drafts', {method: 'POST', headers: {'content-type': 'application/json'},
+      body: JSON.stringify({reviewId: 'rA', queueIds: preview.items.map(i => i.queueId), confirmed: true})});
+    new BroadcastChannel('jobapp-send-queue').postMessage('changed');
+    return r.json();
+  });
+  expect(queued.added).toBe(2);
+  const ready = page.locator('[data-send-queue-ready="rA"]');
+  await expect(ready).toContainText('Alpha – Delivery Manager: 2 draft(s) made.');
+  await expect(ready.getByRole('link', {name: 'Approve sending'})).toHaveAttribute('href', '/applications/rA?approve=sending');
+  expect(app.drafts.made.sort()).toEqual([ids['person1@alpha.test'], ids['person2@alpha.test']].sort());
+  expect(app.sender.commits).toEqual([]);
+  await expect(page.locator('[data-send-queue-line]')).toHaveText(/Nothing waiting\. 0 sent today\./);
 });

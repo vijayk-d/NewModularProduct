@@ -1,7 +1,7 @@
-// Automate's Approve step, for runs started while the background send queue is on (docs/automate-send-queue-design.md).
-// After the Gmail drafts it opens the same Approve list you use by hand and stops. You check the recipients and click
-// Queue for sending; that click is your send decision. Automate never queues or sends anything itself.
-import {openApprovePanel, sendQueueEnabled} from './send-queue-note.js';
+// Automate with the background send queue on. A run now queues its Gmail drafts and finishes (queueDraftsStep,
+// docs/drafting-queue-design.md); you approve sending later. Runs started before that end with the Approve step
+// (docs/automate-send-queue-design.md): it opens the Approve list and stops. Automate never queues an email for sending.
+import {openApprovePanel, sendQueueEnabled, announceChange} from './send-queue-note.js';
 import {completeStep, logEvent} from '../../domain/workflow/automation-run.js';
 
 export const APPROVE_REASON = 'Your decision is needed: check the recipients in the Approve list (each has a Gmail draft), untick anyone you do not want, then click Queue for sending. Nothing is sent until you do. To send the drafts yourself instead, End automation.';
@@ -41,7 +41,29 @@ export function attachApproveCompletion(doc, automation, {now = () => Date.now()
   });
 }
 
+// The drafts step of a run started with the queue on: it queues this application's Gmail drafts and the run finishes.
+// Drafts only; nothing is sent. You check the drafts in Gmail and approve sending later (docs/drafting-queue-design.md).
+export async function queueDraftsStep({run, reviewId = '', api, stop, ask, done, limit = 10}) {
+  const id = run.reviewId || reviewId;
+  if (!id) return stop('This application is not saved yet, so its drafts cannot be queued. Save it, then Continue automation.');
+  let preview;
+  try { preview = await api('/api/send-queue/draft-preview?reviewId=' + encodeURIComponent(id)); }
+  catch (e) { return stop(e.message + ' No draft was queued.'); }
+  if (!preview.items.length) {
+    const handled = preview.skipped.filter(s => /Already has a Gmail draft|Already sent|Already in the send queue/.test(s.reason)).length;
+    if (handled) return done(run, 'draft', {draftsQueued: 0, warning: 'Every row already had a Gmail draft, was sent or was already queued.'});
+    return stop('No queue row of this application can have a Gmail draft' + (preview.skipped[0] ? ` (${preview.skipped[0].email}: ${preview.skipped[0].reason})` : '') + '. Check the outreach queue, then Continue automation. Nothing was sent.');
+  }
+  if (preview.items.length > limit && run.acknowledged !== 'draft') return ask(`this application has ${preview.items.length} rows to draft, more than ${limit}. Remove the rows you do not want from the outreach queue, or continue to queue them all.`);
+  let r;
+  try { r = await api('/api/send-queue/queue-drafts', {reviewId: id, queueIds: preview.items.map(i => i.queueId), confirmed: true}); }
+  catch (e) { return stop(e.message + ' No draft was queued. Continue automation tries again.'); }
+  announceChange();
+  return done(run, 'draft', {draftsQueued: r.added});
+}
+
 export function finishedText(run) {
+  if (run?.draftsQueued != null) return `Automation complete: ${run.draftsQueued} Gmail draft(s) queued. JobApp makes them in the background and sends nothing. Check them in Gmail, then approve sending (Sending and drafting page). You can start the next application.`;
   return run?.queued != null
     ? `Automation complete: ${run.queued} email(s) queued for sending. The Sending page shows their progress; you can start the next application.`
     : 'Automation complete: every email is a Gmail draft. Nothing was sent.';

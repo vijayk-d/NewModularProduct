@@ -56,12 +56,22 @@ export function attachApproveButton(section, reviewId, doc = document) {
     const panel = doc.createElement('div'); panel.dataset.sendQueuePanel = ''; panel.hidden = true; panel.style.cssText = 'border:1px solid #a5b4fc;background:#f8faff;border-radius:8px;padding:10px 12px;margin:8px 0';
     if (anchor) anchor.after(' ', button); else section.prepend(button);
     (section.querySelector('.outreach-queue-toolbar') || button).after(panel);
-    button.addEventListener('click', async () => {
-      button.disabled = true; panel.hidden = false; panel.textContent = 'Checking which emails can be queued…';
-      try { showChoice(panel, await api('/api/send-queue/preview?reviewId=' + encodeURIComponent(reviewId)), reviewId, doc); }
+    const open = (b, kind) => async () => {
+      b.disabled = true; panel.hidden = false; panel.textContent = kind === 'draft' ? 'Checking which rows can have a Gmail draft…' : 'Checking which emails can be queued…';
+      try { showChoice(panel, await api(`/api/send-queue/${kind === 'draft' ? 'draft-preview' : 'preview'}?reviewId=` + encodeURIComponent(reviewId)), reviewId, doc, kind); }
       catch (e) { panel.textContent = e.message; }
-      finally { button.disabled = false; }
-    });
+      finally { b.disabled = false; }
+    };
+    button.addEventListener('click', open(button, 'send'));
+    // Background drafting: make this application's Gmail drafts while you move on. Nothing is sent.
+    if (data.drafting) {
+      const drafts = doc.createElement('button'); drafts.type = 'button'; drafts.dataset.sendQueueDrafts = ''; drafts.textContent = 'Queue drafts';
+      drafts.title = 'Make this application\'s Gmail drafts in the background, one at a time, while you move on. Nothing is sent; you approve sending after checking them.';
+      button.after(' ', drafts);
+      drafts.addEventListener('click', open(drafts, 'draft'));
+    }
+    // From "Approve sending" on the Sending page: open the Approve list straight away.
+    try { if (new URLSearchParams(doc.defaultView?.location?.search || '').get('approve') === 'sending') { button.click(); setTimeout(() => panel.scrollIntoView?.({block: 'center'}), 300); } } catch { /* optional */ }
     return button;
   }).catch(() => null);
 }
@@ -81,16 +91,21 @@ export async function sendQueueEnabled() {
   try { return (await api('/api/send-queue')).enabled === true; } catch { return false; }
 }
 
-function showChoice(panel, preview, reviewId, doc) {
+// The Approve list (kind 'send') or the Queue drafts list (kind 'draft'): the same list, the same ticks, one confirmation.
+function showChoice(panel, preview, reviewId, doc, kind = 'send') {
+  const drafting = kind === 'draft';
   panel.replaceChildren();
+  panel.dataset.kind = kind;
   const heading = doc.createElement('p'); heading.style.fontWeight = '600';
-  heading.textContent = preview.items.length ? `Send these ${preview.items.length} email(s) from ${preview.sendingAccount} in the background?` : 'No email of this application can be queued now.';
+  heading.textContent = drafting
+    ? (preview.items.length ? `Make Gmail drafts for these ${preview.items.length} email(s) in the background? Nothing is sent.` : 'No row of this application needs a Gmail draft now.')
+    : (preview.items.length ? `Send these ${preview.items.length} email(s) from ${preview.sendingAccount} in the background?` : 'No email of this application can be queued now.');
   panel.append(heading);
   const list = doc.createElement('ul'); list.style.listStyle = 'none'; list.style.paddingLeft = '0';
   for (const item of preview.items) {
     const li = doc.createElement('li'), label = doc.createElement('label'), box = doc.createElement('input');
     box.type = 'checkbox'; box.checked = true; box.value = item.queueId; box.dataset.sendQueueChoice = '';
-    label.append(box, ` ${item.name ? item.name + ' · ' : ''}${item.email}${item.mode === 'draft' ? ' (sends its Gmail draft)' : ''}`);
+    label.append(box, ` ${item.name ? item.name + ' · ' : ''}${item.email}${!drafting && item.mode === 'draft' ? ' (sends its Gmail draft)' : ''}`);
     li.append(label); list.append(li);
   }
   panel.append(list);
@@ -100,7 +115,7 @@ function showChoice(panel, preview, reviewId, doc) {
     d.append(s, ul); panel.append(d);
   }
   const status = doc.createElement('p'); status.setAttribute('role', 'status');
-  const confirm = doc.createElement('button'); confirm.type = 'button'; confirm.textContent = 'Queue for sending'; confirm.dataset.sendQueueConfirm = ''; confirm.disabled = !preview.items.length;
+  const confirm = doc.createElement('button'); confirm.type = 'button'; confirm.textContent = drafting ? 'Queue drafts' : 'Queue for sending'; confirm.dataset.sendQueueConfirm = ''; confirm.disabled = !preview.items.length;
   const cancel = doc.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel';
   cancel.addEventListener('click', () => { panel.hidden = true; panel.replaceChildren(); });
   confirm.addEventListener('click', async () => {
@@ -108,13 +123,15 @@ function showChoice(panel, preview, reviewId, doc) {
     if (!queueIds.length) { status.textContent = 'Tick at least one email.'; return; }
     confirm.disabled = true; status.textContent = 'Queueing…';
     try {
-      const r = await api('/api/send-queue/approve', {reviewId, queueIds, confirmed: true});
+      const r = await api(drafting ? '/api/send-queue/queue-drafts' : '/api/send-queue/approve', {reviewId, queueIds, confirmed: true});
       announceChange();
-      // Lets Automate's Approve step on this page know your choice was queued.
-      doc.dispatchEvent(new CustomEvent('nmp-send-queue-approved', {detail: {reviewId, added: r.added}}));
+      // Lets Automate's Approve step on this page know your choice was queued for sending.
+      if (!drafting) doc.dispatchEvent(new CustomEvent('nmp-send-queue-approved', {detail: {reviewId, added: r.added}}));
       panel.replaceChildren();
       const done = doc.createElement('p'); done.dataset.sendQueueDone = '';
-      done.append(`${r.added} email(s) queued. JobApp sends them in the background; you can move on to the next application. `);
+      done.append(drafting
+        ? `${r.added} draft(s) queued. JobApp makes them in the background; nothing is sent. Check them in Gmail, then approve sending. `
+        : `${r.added} email(s) queued. JobApp sends them in the background; you can move on to the next application. `);
       const link = doc.createElement('a'); link.href = '/sending'; link.textContent = 'Open the Sending page'; done.append(link);
       panel.append(done);
     } catch (e) { status.textContent = e.message; confirm.disabled = false; }

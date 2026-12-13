@@ -113,7 +113,8 @@ test('only the run’s own pages show the full panel and do its steps', async ()
 });
 
 test('with the background send queue on, the run ends at Approve for sending; your Queue for sending click completes it', () => {
-  const on = startRun({maxUsd: 0, sendQueue: true, now: 0});
+  // A run started before background drafting (sendQueue without draftQueue) keeps the Approve step.
+  const on = {...startRun({maxUsd: 0, sendQueue: true, now: 0}), draftQueue: undefined};
   assert.deepEqual(stepsFor(on).map(s => s.id).slice(-3), ['draft', 'approve', 'review']);
   assert.equal(stepsFor({...on, sendQueue: undefined}).some(s => s.id === 'approve'), false, 'older runs are unchanged');
   let run = on;
@@ -125,4 +126,13 @@ test('with the background send queue on, the run ends at Approve for sending; yo
   assert.deepEqual([run.step, run.status, run.queued], ['review', 'finished', 4]);
   const off = completeStep({...startRun({maxUsd: 0, now: 0}), step: 'draft'}, 'draft', {now: 1});
   assert.deepEqual([off.step, off.status, off.queued], ['review', 'finished', undefined], 'queue off: unchanged');
+});
+
+test('a run started with the send queue on queues its drafts and finishes after the drafts step, with no Approve step', () => {
+  const run = startRun({maxUsd: 0, sendQueue: true, now: 0});
+  assert.deepEqual([run.sendQueue, run.draftQueue], [true, true]);
+  assert.deepEqual(stepsFor(run).map(s => s.id).slice(-2), ['draft', 'review']);
+  const end = completeStep({...run, step: 'draft'}, 'draft', {now: 1, draftsQueued: 3});
+  assert.deepEqual([end.step, end.status, end.draftsQueued], ['review', 'finished', 3]);
+  assert.equal(startRun({maxUsd: 0, now: 0}).draftQueue, false, 'queue off: drafts are made on the page as before');
 });
