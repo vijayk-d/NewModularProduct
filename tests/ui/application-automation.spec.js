@@ -467,3 +467,24 @@ test('with the queue off, a run is unchanged: no Approve step, complete once eve
   await expect(panel.locator('[data-automation-step="approve"]')).toHaveCount(0);
   await expect(page.locator('[data-send-queue-approve]')).toHaveCount(0);
 });
+
+test('with the send queue on, the drafts step queues the drafts and the run finishes; nothing is drafted on the page or sent', async ({page, app}) => {
+  const calls = [];
+  await page.route('**/api/send-queue**', async route => {
+    const url = new URL(route.request().url());
+    calls.push(route.request().method() + ' ' + url.pathname);
+    if (url.pathname.endsWith('/draft-preview')) return route.fulfill({json: {ok: true, sendingAccount: 'me@example.test', skipped: [],
+      items: [{queueId: 'q1', email: 'ann@example.test', name: 'Ann Poster', mode: 'draft'}, {queueId: 'q2', email: 'bob@example.test', name: 'Bob Lead', mode: 'draft'}]}});
+    if (url.pathname.endsWith('/queue-drafts')) return route.fulfill({json: {ok: true, added: 2}});
+    return route.fulfill({json: {ok: true, enabled: true, drafting: true, summary: {waiting: 0, sending: 0, sentToday: 0, held: 0, failed: 0, uncertain: 0, paused: false, reason: 'empty', line: 'Nothing waiting.'}}});
+  });
+  const drafted = [];
+  await page.route('**/api/outreach-queue/draft-one', route => { drafted.push(1); return route.abort(); });
+  await seed(page, run('draft', {sendQueue: true, draftQueue: true, done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply', 'keywords', 'save', 'queue']}));
+  await page.goto(app.url + '/applications/r1');
+  const panel = page.locator('#automation-panel');
+  await expect(panel).toContainText('Automation complete: 2 Gmail draft(s) queued');
+  await expect(panel.locator('[data-automation-step="approve"]')).toHaveCount(0);
+  expect(calls.filter(c => c.startsWith('POST'))).toEqual(['POST /api/send-queue/queue-drafts']);
+  expect(drafted).toEqual([]);
+});

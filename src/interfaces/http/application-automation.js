@@ -2,7 +2,7 @@
 // It never sends, never retries an external step, and stops (keeping what is done) whenever something needs you.
 // The run is remembered in this browser so it carries on across the page loads that Generate and Polish cause.
 import {stepsFor, startRun, isLive, isRunPage, completeStep, stopRun, pauseRun, isWorking, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, contactImportGaps, sendingSettled, queueDraftState, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
-import {approveStep, attachApproveCompletion, watchSendQueue, sendQueueOn, finishedText} from './automation-send-queue.js';
+import {approveStep, queueDraftsStep, attachApproveCompletion, watchSendQueue, sendQueueOn, finishedText} from './automation-send-queue.js';
 import {completionCue, sentCue, createSoundCues, readSoundChoice, saveSoundChoice, SOUND_CHOICES} from './automation-sound.js';
 
 export const RUN_KEY = 'jobapp.automation.run';
@@ -522,6 +522,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       return done(read(), 'queue');
     },
     async draft(run) {
+      if (run.draftQueue) return queueDraftsStep({run, reviewId: reviewId(), api, stop, ask, done, limit: DRAFT_LIMIT}); // background drafting
       const all = await until(() => $('.queue-select-all'), 15000);
       const draft = $('[data-queue-action="draft-direct"]');
       if (!all || !draft) return stop('The outreach queue is not on this page.');

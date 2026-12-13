@@ -14,12 +14,13 @@ export const AUTOMATION_STEPS = Object.freeze([
   {id: 'save', label: 'Save the letter'},
   {id: 'queue', label: 'Queue job poster and organisation contacts'},
   {id: 'draft', label: 'Create Gmail drafts (nothing is sent)'},
-  // Only for a run started while the background send queue is on (run.sendQueue): opens the Approve list and stops.
+  // Only for runs started with the send queue on before background drafting (run.sendQueue, no run.draftQueue).
   {id: 'approve', label: 'Approve for sending (you decide)'},
   {id: 'review', label: 'Complete: every email is a Gmail draft (nothing is sent)'}
 ]);
-// The steps of this run: the Approve step only when the run was started with the background send queue on.
-export function stepsFor(run) { return AUTOMATION_STEPS.filter(s => s.id !== 'approve' || run?.sendQueue === true); }
+// The steps of this run. A run started with the background send queue on queues its drafts and finishes (run.draftQueue);
+// the Approve step remains only for runs started before background drafting.
+export function stepsFor(run) { return AUTOMATION_STEPS.filter(s => s.id !== 'approve' || (run?.sendQueue === true && run?.draftQueue !== true)); }
 
 // A run older than this is not resumed: the page you left long ago is not continued by surprise.
 export const RUN_MAX_AGE_MS = 6 * 60 * 60 * 1000;
@@ -29,7 +30,7 @@ export function startRun({jobImportId = '', jobTitle = '', maxUsd, sendQueue = f
   const limit = Number(maxUsd);
   if (!Number.isFinite(limit) || limit < 0 || limit > 5) throw new Error('Enter a spending limit between $0 and $5.');
   return {version: 1, status: 'running', step: 'prepare', done: [], warnings: [], jobImportId: String(jobImportId), jobTitle: String(jobTitle),
-    maxUsd: Math.round(limit * 1e6) / 1e6, spentUsd: 0, reviewId: '', startedAt: now, updatedAt: now, message: '', sendQueue: sendQueue === true};
+    maxUsd: Math.round(limit * 1e6) / 1e6, spentUsd: 0, reviewId: '', startedAt: now, updatedAt: now, message: '', sendQueue: sendQueue === true, draftQueue: sendQueue === true};
 }
 
 export function isLive(run, now = Date.now()) {
@@ -48,7 +49,7 @@ export function isRunPage(run, {reviewId = '', jobImportId = ''} = {}) {
 }
 
 // The step after this one is done; 'review' means the run is complete: every email is a Gmail draft, nothing sent.
-export function completeStep(run, id, {now = Date.now(), warning = '', spentUsd = 0, queued} = {}) {
+export function completeStep(run, id, {now = Date.now(), warning = '', spentUsd = 0, queued, draftsQueued} = {}) {
   if (run.step !== id) return run;
   const ids = stepsFor(run).map(s => s.id);
   const next = ids[ids.indexOf(id) + 1] || 'review';
@@ -58,7 +59,7 @@ export function completeStep(run, id, {now = Date.now(), warning = '', spentUsd 
   // Paused by you while this step ran: it finishes, and the run waits before the next step for your changes.
   if (run.pausedByYou && run.status === 'stopped' && next !== 'review')
     return {...run, done, warnings, spentUsd: spent, step: next, status: 'stopped', updatedAt: now, message: pausedAfter(id)};
-  return {...run, done, warnings, spentUsd: spent, step: next, pausedByYou: false, ...(queued != null ? {queued: Number(queued)} : {}),
+  return {...run, done, warnings, spentUsd: spent, step: next, pausedByYou: false, ...(queued != null ? {queued: Number(queued)} : {}), ...(draftsQueued != null ? {draftsQueued: Number(draftsQueued)} : {}),
     status: next === 'review' ? 'finished' : 'running', updatedAt: now, message: ''};
 }
 
