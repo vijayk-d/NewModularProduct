@@ -28,6 +28,8 @@ export function attachSimpleContacts(){
  let targeting=null,plan=null,rulesBox=null;const noted=new Set();
  const hint=document.createElement('p');hint.textContent='Queueing applies each selected contact’s name and the configured candidate signoff, keeping the experience text and formatting. Existing attempts are not overwritten.';form.prepend(hint);hint.after(suggestion);
  const status=document.createElement('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.className='simple-contact-status';if(submit?.parentNode)submit.after(status);else form.appendChild(status);// beside the button, so a refusal (for example an unpolished letter) is seen where you clicked
+ // A refusal or error is shown under the button; when the button sits at the bottom of the window, scroll just enough to show it.
+ const refuse=text=>{status.textContent=text;try{status.scrollIntoView({block:'nearest'});}catch{}};
  const makeButton=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;
   if(label==='Suggest email'){
    b.className='suggest-email-icon';b.setAttribute('aria-label','Suggest email (inferred)');b.title='Suggest email from names and domain; not verified';b.dataset.uiLabel='Suggest email (inferred)';
@@ -96,8 +98,8 @@ export function attachSimpleContacts(){
  async function add(body){
   const status=body===organisation?(organisation.closest('section')?.querySelector('.organisation-contact-status')||baseQueueStatus):baseQueueStatus;
   if(busy)return;const selected=[...body.rows].filter(tr=>tr.querySelector('[type="checkbox"]')?.checked),rows=selected.map(values);
-  const activeDomain=businessDomain(document.getElementById('email-domain-input')?.value||'');if(activeDomain&&rows.some(r=>r.emailSource==='inferred'&&!String(r.email||'').toLowerCase().endsWith('@'+activeDomain))){status.textContent='Inferred addresses still use an older domain. Refresh/review candidates before queueing; no queue request was made.';return;}
-  if(!rows.length){status.textContent='Select at least one email candidate.';return;}
+  const activeDomain=businessDomain(document.getElementById('email-domain-input')?.value||'');if(activeDomain&&rows.some(r=>r.emailSource==='inferred'&&!String(r.email||'').toLowerCase().endsWith('@'+activeDomain))){refuse('Inferred addresses still use an older domain. Refresh/review candidates before queueing; no queue request was made.');return;}
+  if(!rows.length){refuse('Select at least one email candidate.');return;}
   const editor=document.getElementById('cover-letter-draft'),subject=document.getElementById('current-cover-letter-subject')?.value;
   busy=true;if(submit)submit.disabled=true;document.querySelectorAll('.organisation-contact-actions button').forEach(b=>b.disabled=true);status.textContent='Saving selected contacts and queueing the final letter…';
   try{
@@ -109,7 +111,7 @@ export function attachSimpleContacts(){
    const focusOwner=document.activeElement;const canMoveQueueFocus=focusOwner===document.body||Boolean(focusOwner?.closest?.('.organisation-contact-actions'));
    document.dispatchEvent(new CustomEvent('outreach-queue-changed',{detail:{reviewId,queuedIds:receiptRows(rows,result).map(r=>r.queueId).filter(Boolean),focusQueue:body===organisation&&canMoveQueueFocus&&accounting.unaccounted===0&&(accounting.added+accounting.updated+accounting.duplicates)>0}}));
    try{await refreshImportedContacts(reviewId);}catch{status.textContent+=' Saved, but contacts could not refresh.';}
-  }catch(error){status.textContent=error.message;}finally{busy=false;if(submit)submit.disabled=false;document.querySelectorAll('.organisation-contact-actions button').forEach(b=>b.disabled=false);count();}
+  }catch(error){refuse(error.message);}finally{busy=false;if(submit)submit.disabled=false;document.querySelectorAll('.organisation-contact-actions button').forEach(b=>b.disabled=false);count();}
  }
  if(organisation){
   const section=organisation.closest('section'),toolbar=document.createElement('div');section.hidden=false;toolbar.className='linked-contact-actions organisation-contact-actions';
