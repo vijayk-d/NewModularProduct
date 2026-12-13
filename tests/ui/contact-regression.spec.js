@@ -738,8 +738,14 @@ test("with the choice ticked, a clean proposal is used as the current draft stra
   page.once("dialog", d => d.accept());
   await Promise.all([page.waitForNavigation(), page.getByRole("button", { name: "Polish cover letter", exact: true }).click()]);
   await expect(page.locator("#apply-refinement-form")).toHaveAttribute("data-auto-apply-eligible", "true");
+  // Tick it only once the page script has attached the choice; a tick before that is not saved.
+  await expect(page.locator("[data-auto-apply-proposal]")).toHaveAttribute("data-choice-attached", "true");
   await page.locator("[data-auto-apply-proposal]").check();
-  // Polishing again now applies it by itself.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("nmp.autoApplyProposal"))).toBe("true");
+  // Polishing again now applies it by itself. Wait for the page's own estimate refreshes to finish first: the button is
+  // briefly disabled while one runs, and a click on a disabled button is dropped.
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("button", { name: "Polish cover letter", exact: true })).toBeEnabled();
   page.once("dialog", d => d.accept());
   await page.getByRole("button", { name: "Polish cover letter", exact: true }).click();
   await expect(page.locator("[data-auto-applied-notice]")).toContainText("it is now the current draft");
