@@ -1,6 +1,6 @@
 # Background drafting queue
 
-**Status:** draft (13 December 2026). Vijay chose that Automate finishes once its drafts are queued. Nothing is built.
+**Status:** agreed by Vijay (13 December 2026): Automate finishes once its drafts are queued, and **Approve sending** on the Sending page opens the application's Approve list. Nothing is built.
 
 ## Problem
 
@@ -64,4 +64,4 @@ When the toggle is off, nothing changes.
 ## For Vijay to confirm
 
 1. ~~Should Automate finish once the drafts are queued?~~ Yes, finish early (Vijay, 13 December 2026). You approve sending later, from the Sending page or the application.
-2. **Approve sending** on the Sending page: should it open the application's Approve list (recommended, one place to check), or show the list on the Sending page itself?
+2. ~~Where does **Approve sending** open?~~ It opens the application's Approve list, so you check and approve in one place (Vijay, 13 December 2026).
