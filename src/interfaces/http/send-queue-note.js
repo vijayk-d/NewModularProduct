@@ -42,11 +42,14 @@ export function attachSendQueueNote(doc = document) {
   setInterval(update, 5000);
 }
 
-// Beside "Send selected" on an application's Outreach queue.
+// Beside "Send selected" on an application's Outreach queue. Resolves to the button, or null when the queue is off.
 export function attachApproveButton(section, reviewId, doc = document) {
-  if (!reviewId || section.querySelector('[data-send-queue-approve]')) return;
-  api('/api/send-queue').then(data => {
-    if (!data.enabled || section.querySelector('[data-send-queue-approve]')) return;
+  const existing = section?.querySelector('[data-send-queue-approve]');
+  if (!reviewId || !section) return Promise.resolve(null);
+  if (existing) return Promise.resolve(existing);
+  return api('/api/send-queue').then(data => {
+    if (!data.enabled) return null;
+    if (section.querySelector('[data-send-queue-approve]')) return section.querySelector('[data-send-queue-approve]');
     const anchor = section.querySelector('[data-queue-action="send-selected"]');
     const button = doc.createElement('button'); button.type = 'button'; button.dataset.sendQueueApprove = ''; button.textContent = 'Approve and queue for sending';
     button.title = 'Choose this application\'s emails once; JobApp sends them in the background, one at a time, while you move on. Nothing is sent until you confirm.';
@@ -59,7 +62,23 @@ export function attachApproveButton(section, reviewId, doc = document) {
       catch (e) { panel.textContent = e.message; }
       finally { button.disabled = false; }
     });
-  }).catch(() => {});
+    return button;
+  }).catch(() => null);
+}
+
+// Automate's Approve step: opens the same Approve list you use by hand. It never queues anything itself.
+export async function openApprovePanel(section, reviewId, doc = document) {
+  const button = await attachApproveButton(section, reviewId, doc);
+  if (!button) return false;
+  const panel = section.querySelector('[data-send-queue-panel]');
+  if (panel && !panel.hidden && panel.querySelector('[data-send-queue-confirm]')) return true;
+  button.click();
+  return true;
+}
+
+// Whether the background send queue is on (false when it cannot be read).
+export async function sendQueueEnabled() {
+  try { return (await api('/api/send-queue')).enabled === true; } catch { return false; }
 }
 
 function showChoice(panel, preview, reviewId, doc) {
@@ -91,6 +110,8 @@ function showChoice(panel, preview, reviewId, doc) {
     try {
       const r = await api('/api/send-queue/approve', {reviewId, queueIds, confirmed: true});
       announceChange();
+      // Lets Automate's Approve step on this page know your choice was queued.
+      doc.dispatchEvent(new CustomEvent('nmp-send-queue-approved', {detail: {reviewId, added: r.added}}));
       panel.replaceChildren();
       const done = doc.createElement('p'); done.dataset.sendQueueDone = '';
       done.append(`${r.added} email(s) queued. JobApp sends them in the background; you can move on to the next application. `);

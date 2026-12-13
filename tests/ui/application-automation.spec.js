@@ -433,3 +433,37 @@ test('another tab shows only a small link to the run, and its own application pa
   await expect(page.locator('#automation-elsewhere')).toHaveCount(0);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('jobapp.automation.run')).step)).toBe('queue');
 });
+
+test('with the background send queue on, the run ends by opening the Approve list and stops; your Queue for sending completes it', async ({page, app}) => {
+  // The send queue is stubbed: nothing is queued or sent. Approve is the only POST, and only after your click.
+  const posts = [];
+  const summary = {waiting: 0, sending: 0, sentToday: 0, held: 0, failed: 0, uncertain: 0, paused: false, reason: 'empty', line: 'Nothing waiting.'};
+  await page.route('**/api/send-queue**', async route => {
+    const url = new URL(route.request().url());
+    if (route.request().method() === 'POST') { posts.push({path: url.pathname, body: route.request().postDataJSON()}); return route.fulfill({json: {ok: true, added: 2, summary}}); }
+    if (url.pathname.endsWith('/preview')) return route.fulfill({json: {ok: true, sendingAccount: 'me@example.test', skipped: [],
+      items: [{queueId: 'q1', email: 'ann@example.test', name: 'Ann Poster', mode: 'draft'}, {queueId: 'q2', email: 'bob@example.test', name: 'Bob Lead', mode: 'draft'}]}});
+    return route.fulfill({json: {ok: true, enabled: true, summary}});
+  });
+  await seed(page, run('approve', {sendQueue: true, done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply', 'keywords', 'save', 'queue', 'draft']}));
+  await page.goto(app.url + '/applications/r1');
+  const panel = page.locator('#automation-panel');
+  await expect(panel).toContainText('click Queue for sending. Nothing is sent until you do');
+  await expect(panel.locator('[data-automation-step="approve"]')).toHaveAttribute('data-state', 'stopped');
+  const approve = page.locator('[data-send-queue-panel]');
+  await expect(approve.locator('[data-send-queue-choice]:checked')).toHaveCount(2);
+  expect(posts).toEqual([]);
+  await approve.locator('[data-send-queue-choice][value="q2"]').uncheck();
+  await approve.getByRole('button', {name: 'Queue for sending'}).click();
+  await expect(panel).toContainText('Automation complete: 2 email(s) queued for sending');
+  expect(posts).toEqual([{path: '/api/send-queue/approve', body: {reviewId: 'r1', queueIds: ['q1'], confirmed: true}}]);
+});
+
+test('with the queue off, a run is unchanged: no Approve step, complete once every email is a Gmail draft', async ({page, app}) => {
+  await seed(page, run('review', {status: 'finished', done: ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply', 'keywords', 'save', 'queue', 'draft']}));
+  await page.goto(app.url + '/applications/r1');
+  const panel = page.locator('#automation-panel');
+  await expect(panel).toContainText('Automation complete: every email is a Gmail draft');
+  await expect(panel.locator('[data-automation-step="approve"]')).toHaveCount(0);
+  await expect(page.locator('[data-send-queue-approve]')).toHaveCount(0);
+});

@@ -14,19 +14,22 @@ export const AUTOMATION_STEPS = Object.freeze([
   {id: 'save', label: 'Save the letter'},
   {id: 'queue', label: 'Queue job poster and organisation contacts'},
   {id: 'draft', label: 'Create Gmail drafts (nothing is sent)'},
+  // Only for a run started while the background send queue is on (run.sendQueue): opens the Approve list and stops.
+  {id: 'approve', label: 'Approve for sending (you decide)'},
   {id: 'review', label: 'Complete: every email is a Gmail draft (nothing is sent)'}
 ]);
-const IDS = AUTOMATION_STEPS.map(s => s.id);
+// The steps of this run: the Approve step only when the run was started with the background send queue on.
+export function stepsFor(run) { return AUTOMATION_STEPS.filter(s => s.id !== 'approve' || run?.sendQueue === true); }
 
 // A run older than this is not resumed: the page you left long ago is not continued by surprise.
 export const RUN_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 export const CONTACT_WAIT_MS = 120 * 1000;
 
-export function startRun({jobImportId = '', jobTitle = '', maxUsd, now = Date.now()} = {}) {
+export function startRun({jobImportId = '', jobTitle = '', maxUsd, sendQueue = false, now = Date.now()} = {}) {
   const limit = Number(maxUsd);
   if (!Number.isFinite(limit) || limit < 0 || limit > 5) throw new Error('Enter a spending limit between $0 and $5.');
   return {version: 1, status: 'running', step: 'prepare', done: [], warnings: [], jobImportId: String(jobImportId), jobTitle: String(jobTitle),
-    maxUsd: Math.round(limit * 1e6) / 1e6, spentUsd: 0, reviewId: '', startedAt: now, updatedAt: now, message: ''};
+    maxUsd: Math.round(limit * 1e6) / 1e6, spentUsd: 0, reviewId: '', startedAt: now, updatedAt: now, message: '', sendQueue: sendQueue === true};
 }
 
 export function isLive(run, now = Date.now()) {
@@ -45,16 +48,17 @@ export function isRunPage(run, {reviewId = '', jobImportId = ''} = {}) {
 }
 
 // The step after this one is done; 'review' means the run is complete: every email is a Gmail draft, nothing sent.
-export function completeStep(run, id, {now = Date.now(), warning = '', spentUsd = 0} = {}) {
+export function completeStep(run, id, {now = Date.now(), warning = '', spentUsd = 0, queued} = {}) {
   if (run.step !== id) return run;
-  const next = IDS[IDS.indexOf(id) + 1] || 'review';
+  const ids = stepsFor(run).map(s => s.id);
+  const next = ids[ids.indexOf(id) + 1] || 'review';
   const warnings = warning ? [...run.warnings, warning] : run.warnings;
   const done = [...run.done, id];
   const spent = Math.round((run.spentUsd + Number(spentUsd || 0)) * 1e6) / 1e6;
   // Paused by you while this step ran: it finishes, and the run waits before the next step for your changes.
   if (run.pausedByYou && run.status === 'stopped' && next !== 'review')
     return {...run, done, warnings, spentUsd: spent, step: next, status: 'stopped', updatedAt: now, message: pausedAfter(id)};
-  return {...run, done, warnings, spentUsd: spent, step: next, pausedByYou: false,
+  return {...run, done, warnings, spentUsd: spent, step: next, pausedByYou: false, ...(queued != null ? {queued: Number(queued)} : {}),
     status: next === 'review' ? 'finished' : 'running', updatedAt: now, message: ''};
 }
 

@@ -1,7 +1,8 @@
 // Automate: one advert from the form to Gmail drafts, using the page's own controls, and a pause before sending.
 // It never sends, never retries an external step, and stops (keeping what is done) whenever something needs you.
 // The run is remembered in this browser so it carries on across the page loads that Generate and Polish cause.
-import {AUTOMATION_STEPS, startRun, isLive, isRunPage, completeStep, stopRun, pauseRun, isWorking, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, contactImportGaps, sendingSettled, queueDraftState, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
+import {stepsFor, startRun, isLive, isRunPage, completeStep, stopRun, pauseRun, isWorking, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, contactImportGaps, sendingSettled, queueDraftState, stepLabel, logEvent, diagnosticsReport} from '../../domain/workflow/automation-run.js';
+import {approveStep, attachApproveCompletion, watchSendQueue, sendQueueOn, finishedText} from './automation-send-queue.js';
 import {completionCue, sentCue, createSoundCues, readSoundChoice, saveSoundChoice, SOUND_CHOICES} from './automation-sound.js';
 
 export const RUN_KEY = 'jobapp.automation.run';
@@ -146,9 +147,9 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     if (run.status !== lastStatus && (run.status === 'finished' || (run.status === 'stopped' && !run.pausedByYou)) && lastStatus) savePanelPrefs({minimised: false});
     lastStatus = run.status;
     const prefs = panelPrefs();
-    const index = AUTOMATION_STEPS.findIndex(s => s.id === run.step);
+    const index = stepsFor(run).findIndex(s => s.id === run.step);
     const list = doc.createElement('ol'); list.style.margin = '6px 0'; list.style.paddingLeft = '20px';
-    AUTOMATION_STEPS.forEach((s, i) => {
+    stepsFor(run).forEach((s, i) => {
       const li = doc.createElement('li'), state = run.done.includes(s.id) ? 'done' : s.id === run.step ? (run.status === 'stopped' ? 'stopped' : run.status === 'finished' ? 'done' : 'running') : i > index ? 'waiting' : 'skipped';
       li.dataset.automationStep = s.id; li.dataset.state = state;
       li.textContent = ({done: '✓ ', running: '▶ ', stopped: '■ ', waiting: '', skipped: '– '})[state] + s.label;
@@ -158,7 +159,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     });
     // Paused while a step in this tab is still working: it finishes first, and Continue waits until it has.
     const pausing = run.status === 'stopped' && run.pausedByYou === true && stepBusy;
-    const head = doc.createElement('strong'); head.textContent = run.status === 'finished' ? 'Automation complete: every email is a Gmail draft. Nothing was sent.' : pausing ? 'Pausing: finishing ' + stepLabel(run.step) + '…' : run.status === 'stopped' ? (run.pausedByYou ? 'Automation paused' : 'Automation stopped') : 'Automation running';
+    const head = doc.createElement('strong'); head.textContent = run.status === 'finished' ? finishedText(run) : pausing ? 'Pausing: finishing ' + stepLabel(run.step) + '…' : run.status === 'stopped' ? (run.pausedByYou ? 'Automation paused' : 'Automation stopped') : 'Automation running';
     const message = doc.createElement('p'); message.dataset.automationMessage = ''; message.setAttribute('role', 'status'); message.style.margin = '4px 0';
     message.textContent = run.message || (run.status === 'running' ? 'Working on: ' + stepLabel(run.step) + '. Pause any time: this step finishes first.' : '');
     const cost = doc.createElement('p'); cost.style.margin = '4px 0'; cost.textContent = `Approved for paid steps: $${run.maxUsd.toFixed(2)} · estimated so far: $${run.spentUsd.toFixed(4)} · last update ${new Date(run.updatedAt || now()).toLocaleTimeString('en-GB')}`;
@@ -176,7 +177,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     let line = null;
     if (prefs.minimised && run.status !== 'finished') {
       line = doc.createElement('span'); line.dataset.automationSummary = ''; line.style.cssText = 'font-size:12px;color:#334155';
-      line.textContent = 'Step ' + (index + 1) + ' of ' + AUTOMATION_STEPS.length + ': ' + stepLabel(run.step);
+      line.textContent = 'Step ' + (index + 1) + ' of ' + stepsFor(run).length + ': ' + stepLabel(run.step);
     }
     bar.append(...[head, line, see, min].filter(Boolean));
     attachDrag(bar);
@@ -255,7 +256,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       try {
         // A recruiter's emailed advert (internal link on recruiter-email.invalid): the recruiter is the contact, no LinkedIn search.
         let emailAdvert = false; try { emailAdvert = new URL(f.elements.namedItem('jobAdvertLink')?.value || '').hostname === 'recruiter-email.invalid'; } catch {}
-        const run = {...startRun({jobImportId, jobTitle: f.elements.namedItem('jobTitle')?.value || '', maxUsd: limit.value, now: now()}), emailAdvert, autoCv: autoCv.checked === true};
+        const run = {...startRun({jobImportId, jobTitle: f.elements.namedItem('jobTitle')?.value || '', maxUsd: limit.value, sendQueue: sendQueueOn(), now: now()}), emailAdvert, autoCv: autoCv.checked === true};
         try { store.setItem(DEFAULT_LIMIT_KEY, String(limit.value)); } catch {}
         status.textContent = ''; write(run); go();
       } catch (e) { status.textContent = e.message; }
@@ -284,6 +285,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
 
   // ---- Steps. Each returns nothing when done (the run moves on) and stops the run itself when it needs you.
   const steps = {
+    approve: run => approveStep({doc, run, reviewId: reviewId(), stop}), // background send queue only (automation-send-queue.js)
     async prepare(run) {
       const f = form(); if (!f) return stop('The application form is not on this page.');
       const jd = f.elements.namedItem('jobDescriptionText')?.value || '';
@@ -577,7 +579,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     prepare: ['#preferred-role-list', '#achievement-cv'], generate: ['.form-actions'], repeat: ['#repeat-application-warning'],
     contacts: ['[data-open-search-tabs]'], scenarios: ['[data-scenario-picker]'], polish: ['form[action="/cover-letter-refinement"]'],
     apply: ['#apply-refinement-form', '#proposed-cover-letter'], keywords: ['[data-keyword-check]'], save: ['#cover-letter-draft'],
-    queue: ['.available-imported-contacts-body', '.linked-imported-contacts-body'], draft: ['.queue-select-all'], review: ['.queue-select-all']
+    queue: ['.available-imported-contacts-body', '.linked-imported-contacts-body'], draft: ['.queue-select-all'], approve: ['[data-send-queue-panel]', '.queue-select-all'], review: ['.queue-select-all']
   };
   const showStep = id => {
     const el = (STEP_AREA[id] || []).map(sel => doc.querySelector(sel)).find(Boolean); if (!el) return;
@@ -625,7 +627,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     if (doc.__automationSentListener) return; doc.__automationSentListener = true;
     // Sending ends a run that has reached its drafts: finished, or waiting at the draft step (for example stopped
     // there, or paused) when you sent the emails yourself. A run still on an earlier step keeps going.
-    const finishedHere = () => { const run = read(); return run && (run.status === 'finished' || run.step === 'draft') && !(run.reviewId && reviewId() && run.reviewId !== reviewId()) ? run : null; };
+    const finishedHere = () => { const run = read(); return run && (run.status === 'finished' || run.step === 'draft' || run.step === 'approve') && !(run.reviewId && reviewId() && run.reviewId !== reviewId()) ? run : null; };
     const end = detail => { try { cues.play(sentCue(detail)); } catch {} write(null); };
     let checking = false;
     async function checkQueue() {
@@ -681,6 +683,7 @@ export function attachAutomation(doc = document, options) {
   const checkSent = automation.attachSentAnnouncement();
   try { const r = automation.read(); if (r && r.status !== 'running') checkSent?.(); } catch {}
   observePage(doc, automation);
+  attachApproveCompletion(doc, automation); watchSendQueue();
   automation.attachStart();
   automation.render();
   const run = automation.read();

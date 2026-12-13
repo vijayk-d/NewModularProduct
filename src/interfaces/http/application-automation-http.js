@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 const ASSETS = new Map([
   ['/application-automation.js', './application-automation.js'],
   ['/automation-sound.js', './automation-sound.js'],
+  ['/automation-send-queue.js', './automation-send-queue.js'],
   ['/domain/workflow/automation-run.js', '../../domain/workflow/automation-run.js']
 ]);
 

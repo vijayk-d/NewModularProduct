@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {AUTOMATION_STEPS, startRun, isLive, completeStep, stopRun, pauseRun, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, RUN_MAX_AGE_MS} from '../../src/domain/workflow/automation-run.js';
+import {AUTOMATION_STEPS, stepsFor, startRun, isLive, completeStep, stopRun, pauseRun, continueRun, skipStep, costAllowed, chooseCvs, contactsSettled, RUN_MAX_AGE_MS} from '../../src/domain/workflow/automation-run.js';
 
 test('a run walks the agreed steps in order and is complete once every email is a Gmail draft, never sending', () => {
-  assert.deepEqual(AUTOMATION_STEPS.map(s => s.id), ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply', 'keywords', 'save', 'queue', 'draft', 'review']);
+  assert.deepEqual(stepsFor(startRun({maxUsd: 0})).map(s => s.id), ['prepare', 'generate', 'repeat', 'contacts', 'scenarios', 'polish', 'apply', 'keywords', 'save', 'queue', 'draft', 'review']);
   assert.ok(!AUTOMATION_STEPS.some(s => /tailor/i.test(s.label)), 'no tailored CV step');
   assert.match(AUTOMATION_STEPS.at(-1).label, /^Complete: every email is a Gmail draft \(nothing is sent\)$/);
   let run = startRun({jobImportId: 'j1', maxUsd: '0.10', now: 0});
@@ -110,4 +110,19 @@ test('only the run’s own pages show the full panel and do its steps', async ()
   assert.equal(isRunPage(linked, {reviewId: 'r2'}), false, 'another application');
   assert.equal(isRunPage(linked, {jobImportId: 'j1'}), false, 'the form once the application exists');
   assert.equal(isRunPage(null, {reviewId: 'r1'}), false);
+});
+
+test('with the background send queue on, the run ends at Approve for sending; your Queue for sending click completes it', () => {
+  const on = startRun({maxUsd: 0, sendQueue: true, now: 0});
+  assert.deepEqual(stepsFor(on).map(s => s.id).slice(-3), ['draft', 'approve', 'review']);
+  assert.equal(stepsFor({...on, sendQueue: undefined}).some(s => s.id === 'approve'), false, 'older runs are unchanged');
+  let run = on;
+  for (const s of stepsFor(on).slice(0, -2)) run = completeStep(run, s.id, {now: 1});
+  assert.deepEqual([run.step, run.status], ['approve', 'running'], 'after the drafts comes the Approve step');
+  run = stopRun(run, 'Your decision is needed', {now: 2});
+  assert.equal(run.status, 'stopped');
+  run = completeStep(run, 'approve', {now: 3, queued: 4});
+  assert.deepEqual([run.step, run.status, run.queued], ['review', 'finished', 4]);
+  const off = completeStep({...startRun({maxUsd: 0, now: 0}), step: 'draft'}, 'draft', {now: 1});
+  assert.deepEqual([off.step, off.status, off.queued], ['review', 'finished', undefined], 'queue off: unchanged');
 });
