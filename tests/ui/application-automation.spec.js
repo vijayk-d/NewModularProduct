@@ -488,3 +488,16 @@ test('with the send queue on, the drafts step queues the drafts and the run fini
   expect(calls.filter(c => c.startsWith('POST'))).toEqual(['POST /api/send-queue/queue-drafts']);
   expect(drafted).toEqual([]);
 });
+
+test('a run resuming at the contacts step on page load opens the company People tabs', async ({page, app}) => {
+  // Record the tabs instead of opening LinkedIn; a returned object means the browser allowed the pop-up.
+  await page.addInitScript(() => { window.__opened = []; window.open = url => { window.__opened.push(String(url)); return {opener: null}; }; });
+  await page.route('**/api/recruiter-contacts/linking**', route => route.fulfill({json: {ok: true, linked: [], unlinked: []}}));
+  await page.route('**/api/recruiter-contacts/import-check**', route => route.fulfill({json: {ok: true, expectedDomain: 'example.test', shown: 0, receipts: []}}));
+  await seed(page, run('contacts', {maxUsd: 0, done: ['prepare', 'generate', 'repeat']}));
+  await page.goto(app.url + '/applications/r1');
+  // Only the company People tab is opened by Automate (the global people search stays for you to use).
+  await expect.poll(() => page.evaluate(() => window.__opened.length), {message: 'the company People tabs should open'}).toBe(4);
+  expect(await page.evaluate(() => window.__opened.every(u => /linkedin\.com\/company\/.+\/people/i.test(u)))).toBe(true);
+  await expect(page.locator('#automation-panel [data-automation-message]')).toContainText('LinkedIn tabs are open');
+});

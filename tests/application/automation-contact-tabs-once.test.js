@@ -11,7 +11,7 @@ class El {
 }
 function page(storage) {
   const company = Object.assign(new El('button'), {textContent: 'Company People tab', clicks: 0}), global = Object.assign(new El('button'), {textContent: 'LinkedIn people search', clicks: 0});
-  for (const b of [company, global]) { b.dataset.openSearchTabs = '[]'; b.click = () => { b.clicks++; b.dataset.openSearchTabsNext = '0'; b.dataset.openSearchTabsBlocked = String(b.blockNext === true); b.blockNext = false; }; }
+  for (const b of [company, global]) { b.dataset.openSearchTabs = '[]'; b.dataset.tabsAttached = 'true'; b.click = () => { b.clicks++; b.dataset.openSearchTabsNext = '0'; b.dataset.openSearchTabsBlocked = String(b.blockNext === true); b.blockNext = false; }; }
   const box = Object.assign(new El('input'), {checked: true});
   const doc = {
     body: new El('body'), createElement: t => new El(t), createTextNode: t => t,
@@ -93,4 +93,18 @@ test('a minimised panel opens again when the run stops and needs you, but not fo
   automation.write({...automation.read(), status: 'running', pausedByYou: false});
   automation.write(stopRun(automation.read(), 'The Keywords check did not finish.', {now: 2000}));
   assert.equal(JSON.parse(storage.getItem('jobapp.automation.panel')).minimised, false, 'a stop that needs you opens it');
+});
+
+test('buttons the page script has not connected yet are not clicked as if the tabs had opened', async () => {
+  const storage = memoryStorage();
+  storage.setItem(RUN_KEY, JSON.stringify({...startRun({maxUsd: 0.1, now: 1000}), step: 'contacts', reviewId: 'r1'}));
+  const {doc, company} = page(storage);
+  delete company.dataset.tabsAttached;
+  let t = 1000;
+  const automation = createAutomation(doc, {now: () => (t += 1000), fetchImpl: async () => ({ok: true, json: async () => ({ok: true})}), wait: async () => {}});
+  const outcome = await automation.steps.contacts(automation.read());
+  const run = JSON.parse(storage.getItem(RUN_KEY));
+  assert.equal(company.clicks, 0);
+  assert.equal(run.contactTabsOpenedAt, undefined, 'the tabs are not recorded as opened');
+  assert.match(run.message || String(outcome?.message || ''), /LinkedIn tab buttons were not ready on this page, so no tab was opened/);
 });

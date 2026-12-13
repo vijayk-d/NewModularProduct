@@ -359,6 +359,8 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
       // that click is yours, so the browser lets the tabs open.
       if (run.contactTabsBlocked || (run.acknowledged !== 'contacts' && !run.contactTabsOpenedAt)) {
         for (const box of doc.querySelectorAll('[data-auto-import-tabs]')) if (!box.checked) { box.checked = true; changed(box); }
+        // A run resuming on page load can get here before review-page.js connects the buttons; a click then opens nothing.
+        if (!await until(() => buttons.every(b => b.dataset.tabsAttached === 'true'), 10000)) return stop('The LinkedIn tab buttons were not ready on this page, so no tab was opened. Reload the page, then click Continue automation.');
         write({...read(), contactTabsOpenedAt: now(), contactTabsBlocked: false});
         for (const b of buttons) b.click();
         const blocked = buttons.filter(b => b.dataset.openSearchTabsBlocked === 'true');
