@@ -63,8 +63,12 @@ CREATE TABLE IF NOT EXISTS send_queue_events(id INTEGER PRIMARY KEY AUTOINCREMEN
       event(id, 'removed', `Removed from the send queue (${item.approval.recipient}); the Outreach queue row is unchanged.`);
       return true;
     },
-    clearFinished(before) {
-      return db.prepare("DELETE FROM send_queue_items WHERE state IN ('sent','failed','uncertain') AND updated_at < ?").run(before).changes;
+    // Tidy-up: sent emails (and events) older than the cut-off leave the queue. The outreach history and Gmail keep them.
+    // Emails that need you (held, not sent, check Gmail Sent) are never tidied away.
+    clearSentBefore(before) {
+      const removed = db.prepare("DELETE FROM send_queue_items WHERE state='sent' AND COALESCE(sent_at,updated_at) < ?").run(before).changes;
+      db.prepare('DELETE FROM send_queue_events WHERE at < ?').run(before);
+      return removed;
     },
     paused: () => meta('paused') === 'true',
     pauseReason: () => meta('pauseReason') || '',

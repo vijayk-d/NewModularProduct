@@ -75,9 +75,10 @@ test('two applications approved one after another are sent in order, one at a ti
   assert.deepEqual(f.commits, ['a1', 'a2', 'b1']);
   assert.deepEqual(f.sleeps, [3000, 3000, 3000]);
   const s = q.status();
-  assert.deepEqual(s.items.map(i => i.state), ['sent', 'sent', 'sent']);
+  assert.deepEqual(s.today.map(i => i.state), ['sent', 'sent', 'sent']);
+  assert.deepEqual(s.open, []);
   assert.equal(s.summary.sentToday, 3);
-  assert.equal(s.items[2].organisation, 'Org B');
+  assert.equal(s.today[2].organisation, 'Org B');
   assert.deepEqual(q.preview('A').items, [], 'sent emails are not offered again');
   assert.match(q.preview('A').skipped[0].reason, /Already sent/);
 });
@@ -90,7 +91,7 @@ test('an email edited after approval is held, the rest carry on, and Approve aga
   q.resume();
   await q.kick();
   assert.deepEqual(f.commits, ['a2']);
-  const held = q.status().items.find(i => i.queueId === 'a1');
+  const held = q.status().open.find(i => i.queueId === 'a1');
   assert.equal(held.state, 'held');
   assert.match(held.message, /changed after approval/);
   assert.throws(() => q.reapprove({id: held.id}), /Confirm/);
@@ -109,7 +110,7 @@ test('a failure pauses the queue with no retry; Resume continues with the next e
     const s = q.status();
     assert.equal(s.summary.paused, true);
     assert.match(s.summary.pauseReason, /two@a\.test/);
-    assert.equal(s.items[1].state, kind === 'not-attempted' ? 'failed' : 'uncertain');
+    assert.equal(s.open.find(i => i.queueId === 'a2').state, kind === 'not-attempted' ? 'failed' : 'uncertain');
     await q.kick();
     assert.deepEqual(f.commits, ['a1', 'a2'], 'paused: nothing more is sent');
     q.resume(); await q.kick();
@@ -123,11 +124,11 @@ test('Pause, Stop and Remove: nothing is sent while paused, Stop takes waiting e
   q.approve({reviewId: 'A', queueIds: ['a1', 'a2'], confirmed: true});
   await q.kick();
   assert.deepEqual(f.commits, []);
-  const [first] = q.status().items;
+  const [first] = q.status().open;
   q.remove({id: first.id});
-  assert.equal(q.status().items.length, 1);
+  assert.equal(q.status().open.length, 1);
   q.stop();
-  assert.equal(q.status().items.length, 0);
+  assert.equal(q.status().open.length, 0);
   assert.equal(f.queue.size, 3, 'the Outreach queue is untouched');
   assert.deepEqual(q.preview('A').items.map(i => i.queueId), ['a1', 'a2'], 'they can be approved again');
 });
@@ -138,7 +139,7 @@ test('approval needs confirmation, the toggle and current eligibility; repeat se
   f.queue.get('a2').blocked = true;
   assert.deepEqual(q.preview('A').skipped.map(s => s.reason), ['No email address']);
   assert.throws(() => q.approve({reviewId: 'A', queueIds: ['a1', 'a2'], confirmed: true}), /Nothing was queued/);
-  assert.equal(q.status().items.length, 0);
+  assert.equal(q.status().open.length, 0);
   q.approve({reviewId: 'A', queueIds: ['a1'], confirmed: true});
   assert.match(q.preview('A').items.length === 0 && q.preview('A').skipped.find(s => s.queueId === 'a1').reason, /Already in the send queue/);
   const off = fixture({enabled: false}).make();
@@ -163,7 +164,7 @@ test('after a restart an email left "sending" is marked Check Gmail Sent, never 
   f.store.update(f.store.list()[0].id, {state: 'sending'});
   const q = f.make();
   const s = q.status();
-  assert.deepEqual(s.items.map(i => i.state), ['uncertain', 'waiting']);
+  assert.deepEqual(s.open.map(i => i.state), ['uncertain', 'waiting']);
   assert.equal(s.summary.paused, true);
   await q.kick();
   assert.deepEqual(f.commits, []);
@@ -185,4 +186,30 @@ test('store: a foreign database is never overwritten', async () => {
   assert.equal(again.paused(), true, 'the pause survives a restart');
   again.close();
   rmSync(dir, {recursive: true, force: true});
+});
+
+test('Sending page data: earlier days are counted, load 50 at a time, and sent emails leave after 30 days', async () => {
+  const rows = Array.from({length: 60}, (_, n) => ({id: 'r' + n, reviewId: 'R', email: `p${n}@r.test`, firstname: 'P' + n, subject: 'Role R', v: 1}));
+  const f = fixture({rows}), q = f.make();
+  q.approve({reviewId: 'R', queueIds: rows.slice(0, 55).map(r => r.id), confirmed: true});
+  await q.kick();
+  f.advance(86400e3); // the next day
+  q.approve({reviewId: 'R', queueIds: ['r55'], confirmed: true});
+  await q.kick();
+  const s = q.status();
+  assert.equal(s.today.length, 1);
+  assert.equal(s.keepDays, 30);
+  assert.deepEqual(s.earlier, [{day: '2026-12-12', count: 55}]);
+  const first = q.day({day: '2026-12-12'});
+  assert.deepEqual([first.total, first.items.length, first.next], [55, 50, 50]);
+  const second = q.day({day: '2026-12-12', offset: first.next});
+  assert.deepEqual([second.items.length, second.next], [5, null]);
+  assert.throws(() => q.day({day: 'yesterday'}), /YYYY-MM-DD/);
+  // 31 days later the sent emails are tidied away; one that needs you stays.
+  f.store.add([{queueId: 'r59', reviewId: 'R', approval: {version: 'v1', mode: 'new', account: 'me@mail.test', recipient: 'p59@r.test'}}]);
+  f.store.update(f.store.list().at(-1).id, {state: 'uncertain', message: 'Check Gmail Sent'});
+  f.advance(31 * 86400e3);
+  const later = f.make().status();
+  assert.deepEqual([later.today.length, later.earlier.length], [0, 0]);
+  assert.deepEqual(later.open.map(i => i.state), ['uncertain']);
 });

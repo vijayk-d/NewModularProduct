@@ -6,6 +6,9 @@ export const STATES = Object.freeze(['waiting', 'sending', 'sent', 'held', 'fail
 export const ACTIVE = Object.freeze(['waiting', 'sending', 'held']);
 export const DEFAULT_DAILY_LIMIT = 100;
 export const DEFAULT_GAP_MS = 3000;
+// Sent emails stay on the Sending page this long; earlier days load this many at a time.
+export const SENT_KEEP_DAYS = 30;
+export const DAY_PAGE = 50;
 
 export const LABELS = Object.freeze({waiting: 'Waiting', sending: 'Sending', sent: 'Sent', held: 'Held for re-approval', failed: 'Not sent', uncertain: 'Check Gmail Sent'});
 
@@ -64,7 +67,7 @@ export function summary(items, {paused, pauseReason = '', dailyLimit = DEFAULT_D
   const state = canSend({items, paused, dailyLimit, now, timeZone});
   const waiting = count('waiting'), sending = count('sending');
   const line = sending ? `Sending: ${today} sent today, ${waiting} waiting.`
-    : state.reason === 'paused' ? `Paused${pauseReason ? ': ' + pauseReason : ''}. ${waiting} waiting.`
+    : state.reason === 'paused' ? `Paused${pauseReason ? ': ' + String(pauseReason).replace(/[.\s]+$/, '') : ''}. ${waiting} waiting.`
     : state.reason === 'daily-limit' ? `Daily limit of ${dailyLimit} reached; ${waiting} waiting continue tomorrow.`
     : waiting ? `Sending: ${today} sent today, ${waiting} waiting.` : `Nothing waiting. ${today} sent today.`;
   return {waiting, sending, sentToday: today, held: count('held'), failed: count('failed'), uncertain: count('uncertain'), paused: Boolean(paused), pauseReason, dailyLimit, reason: state.reason, line};

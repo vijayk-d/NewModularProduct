@@ -105,6 +105,7 @@ In a **Ticking rules** box under the contact summary on the application page; th
 - One email at a time with a 3-second gap. A failed or uncertain email pauses the queue, and nothing is retried. **Stop** pauses and takes the waiting emails off; the Outreach queue rows stay.
 - After a restart the queue is paused until you press **Resume**; an email that was mid-send is marked "Check Gmail Sent".
 - The daily limit is 100 (UK days). To change it, set `SEND_QUEUE_DAILY_LIMIT` (1 to 500) in `.env`. There is no page control for it yet.
+- **Sending page layout (13 December 2026):** **Sending** is in the Outreach menu when the toggle is on. The page has three parts: *Needs you or still to send* (always open, what needs you first), *Sent today* (one folded line per application) and *Earlier* (one folded line per day; a day's emails load when opened, 50 at a time). Sent emails leave the page after 30 days; they stay in the outreach history and Gmail Sent, and emails that need you are never tidied away. The page refreshes every 2 seconds while emails are going out, every 30 seconds otherwise, never while hidden, and at once when you approve emails in another tab.
 
 ## Tests
 

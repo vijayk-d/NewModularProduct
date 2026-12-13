@@ -18,3 +18,10 @@ test('server adds the shell to HTML pages, serves the CSS and leaves JSON alone'
  for(const p of ['/maintenance','/settings/features','/outreach-queue','/dashboard']){const r=await fetch(url+p);const html=await r.text();assert.equal(r.status,200,p);assert.equal((html.match(/data-nmp-shell=/g)||[]).length,1,p);assert.match(r.headers.get('content-security-policy')||"style-src 'self'",/style-src[^;]*'self'|default-src 'self'/,p);const len=r.headers.get('content-length');if(len)assert.equal(Number(len),Buffer.byteLength(html),p);}
  const css=await fetch(url+'/app-shell.css');assert.equal(css.status,200);assert.match(css.headers.get('content-type'),/text\/css/);assert.match(await css.text(),/data-nmp-env=production/);
  const json=await fetch(url+'/healthz');assert.equal((await json.json()).ok,true);});
+test('Sending is in the Outreach menu only when the background send queue is on',()=>{
+ assert.doesNotMatch(renderShell('/',{NMP_ENV:'production'}),/href="\/sending"/);
+ assert.doesNotMatch(renderShell('/',{NMP_ENV:'production',ENABLE_BACKGROUND_SEND_QUEUE:'false'}),/href="\/sending"/);
+ const on=renderShell('/sending',{NMP_ENV:'production',ENABLE_BACKGROUND_SEND_QUEUE:'true'});
+ assert.match(on,/href="\/sending"[^>]*aria-current="page"/);
+ assert.ok(NAV_GROUPS.find(g=>g.label==='Outreach').items.some(i=>i.href==='/sending'));
+});
