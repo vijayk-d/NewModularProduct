@@ -99,7 +99,7 @@ function startOutreachQueue() {
     }
   }
   function selectedIds(){reconcileSelection();return [...selected.keys()];}
-  let pageItems=[];
+  let pageItems=[],elsewhere=0;
   // Rows the bulk controls know about: this page plus rows ticked on other pages.
   function knownItems(){const onPage=new Set(pageItems.map(i=>i.id));return [...pageItems,...[...selected.values()].filter(i=>i&&!onPage.has(i.id))];}
   function renderPager(data){
@@ -110,7 +110,7 @@ function startOutreachQueue() {
     const first=view.total?view.offset+1:0,last=Math.min(view.total,view.offset+data.items.length);
     const filtered=Number.isSafeInteger(data.scopeTotal)&&data.scopeTotal!==view.total?` (filtered from ${data.scopeTotal})`:'';
     const offPage=selected.size-pageItems.filter(i=>selected.has(i.id)).length;
-    section.querySelector('[data-queue-page-info]').textContent=`Page ${page} of ${pages} · ${first}–${last} of ${view.total}${filtered}${offPage>0?` · ${offPage} ticked on other pages`:''}`;
+    section.querySelector('[data-queue-page-info]').textContent=`Page ${page} of ${pages} · ${first}–${last} of ${view.total}${filtered}${offPage>0?` · ${offPage} ticked on other pages`:''}${elsewhere>0?` · ${elsewhere} address(es) you just linked were already queued under another saved application for the same advert; open that application to draft or send them`:''}`;
     section.querySelector('[data-queue-page="prev"]').disabled=view.offset<=0;
     section.querySelector('[data-queue-page="next"]').disabled=view.offset+view.limit>=view.total;
     const statusSelect=section.querySelector('[data-queue-status-filter]');
@@ -118,7 +118,7 @@ function startOutreachQueue() {
   }
   async function refresh(select = []) {
     const generation=++refreshGeneration;
-    reconcileSelection();for(const id of select)if(!selected.has(String(id)))selected.set(String(id),null);
+    reconcileSelection();elsewhere=0;for(const id of select)if(!selected.has(String(id)))selected.set(String(id),null);
     const data = await request(pageUrl()),items=data.items;
     if(leaving||generation!==refreshGeneration||(!standalone&&document.querySelector('input[name="reviewId"]')?.value!==scopeReviewId))return 0;
     reconcileSelection();
@@ -127,7 +127,10 @@ function startOutreachQueue() {
     if(offPage.length){
       const fresh=await request('/api/outreach-queue/items',{ids:offPage});
       if(leaving||generation!==refreshGeneration)return 0;
-      const byId=new Map(fresh.items.map(i=>[i.id,i]));for(const id of offPage){if(byId.has(id))selected.set(id,byId.get(id));else selected.delete(id);}
+      // A row of another application (the same advert saved twice) is never ticked here: it is not in this list, so a tick
+      // would be invisible yet still counted by Delete drafts, Remove and Send. Say where it is instead.
+      const byId=new Map(fresh.items.map(i=>[i.id,i]));
+      for(const id of offPage){const item=byId.get(id);if(item&&(!scopeReviewId||!item.reviewId||item.reviewId===scopeReviewId))selected.set(id,item);else{selected.delete(id);if(item)elsewhere++;}}
     }
     for(const item of items)if(selected.has(item.id))selected.set(item.id,item);
     const previousSelection=new Set(selected.keys());

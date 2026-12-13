@@ -14,13 +14,15 @@ function makeItems() {
       letterGate: { allowed: true }, sendAction: { eligible: status !== 'sent', mode: status === 'sent' ? 'repeat' : status === 'drafted' ? 'draft' : 'new', label: 'Send' } };
   });
 }
-async function fixture(page, { oneClick = false } = {}) {
+async function fixture(page, { oneClick = false, scope = '' } = {}) {
   let items = makeItems();
+  // A row of another saved application for the same advert: never listed on r1's page.
+  if (scope) items.push({ ...items[0], id: 'other', reviewId: 'r2', contactId: 'c-other', email: 'shared@example.test', fullName: 'Shared Person', status: 'drafted' });
   const listRequests = [], deletes = [], itemReads = [], prepares = [];
   await page.route(ORIGIN + '/**', async route => {
     const url = new URL(route.request().url()), name = url.pathname.slice(1);
     if (url.pathname === '/outreach-queue') {
-      await route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><head><title>Outreach queue</title></head><body><main><h1>Outreach queue</h1></main><script type="module" src="/outreach-queue.js"></script></body></html>' });
+      await route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="en"><head><title>Outreach queue</title></head><body>${scope ? `<input type="hidden" name="reviewId" value="${scope}">` : ''}<main><h1>Outreach queue</h1></main><script type="module" src="/outreach-queue.js"></script></body></html>` });
       return;
     }
     if (name.endsWith('.js') || name.endsWith('.css')) {
@@ -32,7 +34,8 @@ async function fixture(page, { oneClick = false } = {}) {
     if (url.pathname === '/api/outreach-queue') {
       listRequests.push(url.searchParams);
       const query = parseQueuePageQuery(url.searchParams);
-      let matching = sortQueueItems(filterQueueItems(items, query), query.sort);
+      const scoped = items.filter(item => !url.searchParams.get('reviewId') || item.reviewId === url.searchParams.get('reviewId'));
+      let matching = sortQueueItems(filterQueueItems(scoped, query), query.sort);
       if (query.filter === 'schedulable') matching = matching.filter(isSchedulableQueueItem);
       const result = pageQueueItems(matching, query);
       body = { ok: true, ...result, scopeTotal: items.length, statuses: queueStatuses(items) };
@@ -170,4 +173,15 @@ test('one-click Send prepares just-queued rows that sit on pages never shown, in
   await expect.poll(() => state.prepares.map(p => p.queueId).sort()).toEqual(['q0', 'q120', 'q999']);
   expect(state.prepares.every(p => p.expectedVersion === 'a'.repeat(64))).toBe(true);
   await expect(page.locator('.outreach-queue-status')).not.toContainText('changed around the Send click');
+});
+
+test('a row already queued under another saved application for the same advert is not ticked here, and the page says where it is', async ({ page }) => {
+  const state = await fixture(page, { scope: 'r1' });
+  await expect(rows(page).first()).toContainText('Person 0000');
+  // Linking a contact already queued under the other application returns that application's row as a duplicate.
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('outreach-queue-changed', { detail: { reviewId: 'r1', queuedIds: ['other'] } })));
+  await expect(info(page)).toContainText('1 address(es) you just linked were already queued under another saved application for the same advert');
+  await expect(info(page)).not.toContainText('ticked on other pages');
+  await expect(page.locator('[data-queue-action="delete"]')).toHaveText('Remove (0)');
+  expect(state.itemReads.at(-1)).toEqual(['other']);
 });
