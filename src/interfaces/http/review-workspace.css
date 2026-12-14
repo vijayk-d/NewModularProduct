@@ -11,7 +11,8 @@ html.review-workspace{color-scheme:light;background:var(--ui-bg);color:var(--ui-
 .review-workspace .panel--current{border-top:3px solid #187c75}.review-workspace .panel--decision{border-top:3px solid var(--ui-accent)}
 .review-workspace .notice,.review-workspace .rich-editor-notice{padding:9px 12px;margin:12px 0;background:#f5f8fc;border-left:3px solid #b7c7db;color:var(--ui-muted);font-size:.9rem}
 .review-workspace .status--success{padding:8px 12px;margin:10px 0;background:#edf8f1;border-left:3px solid #277846;color:#23583a;font-size:.9rem}
-.review-workspace button,.review-workspace input[type=submit]{box-sizing:border-box;min-height:36px;width:auto;max-width:100%;padding:7px 13px;margin:3px 5px 3px 0;border:1px solid #b8c5d6;border-radius:6px;background:#fff;color:#263b55;font:600 .9rem/1.35 system-ui;cursor:pointer;box-shadow:none;white-space:normal}
+/* The shared top bar styles its own buttons. */
+.review-workspace button:not(.nmp-shell *),.review-workspace input[type=submit]{box-sizing:border-box;min-height:36px;width:auto;max-width:100%;padding:7px 13px;margin:3px 5px 3px 0;border:1px solid #b8c5d6;border-radius:6px;background:#fff;color:#263b55;font:600 .9rem/1.35 system-ui;cursor:pointer;box-shadow:none;white-space:normal}
 .review-workspace button[data-ui-action=primary]{background:#2456bf;border-color:#2456bf;color:#fff}
 .review-workspace button[data-ui-action=api]{background:#fff8e9;border-color:#a86b08;color:#744600}
 .review-workspace button[data-ui-action=email]{background:#ecf8f7;border-color:#19766f;color:#155e58}
@@ -326,3 +327,6 @@ html.review-workspace #polishing-model[data-workspace-choice-carrier],html.revie
 .organisation-contact-details[open]>summary::before{transform:rotate(90deg)}
 .organisation-contact-details>summary h2{display:inline;margin:0}
 .organisation-contact-count{font-weight:400;color:#475569}
+
+/* UI layout phase 5a: application heading and section group headings. */
+.review-workspace .application-heading__label{margin:0 0 .15rem;color:#526474;font-size:.8rem;font-weight:650;text-transform:uppercase;letter-spacing:.05em}
