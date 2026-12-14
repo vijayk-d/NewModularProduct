@@ -2,19 +2,15 @@ import { readFile } from 'node:fs/promises';
 import { describeFeatures, setFeature, featureFilePath } from '../../config/feature-toggles.js';
 
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Feature toggles</title>
-<style>body{font:16px system-ui,sans-serif;background:#f5f7fb;color:#172033;margin:0}main{max-width:980px;margin:auto;padding:24px}
-section{background:#fff;border:1px solid #ccd6e2;border-radius:8px;padding:18px;margin:16px 0}h1{margin:.2em 0}
-.env{display:inline-block;padding:4px 10px;border-radius:999px;font-weight:600;background:#e7eefb}.env.production{background:#fde8e8;color:#8a1c1c}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid #e3e8ef;vertical-align:top}
+<style>.env{display:inline-block;padding:4px 10px;border-radius:999px;font-weight:600;background:#e7eefb}.env.production{background:#fde8e8;color:#8a1c1c}
 td small{display:block;color:#4a5568;margin-top:3px}.state{font-weight:600}.on{color:#1b6b34}.off{color:#6b7280}.warn{color:#8a4b00;font-weight:600}
-button{font:inherit;padding:7px 14px;white-space:nowrap;border-radius:6px;border:1px solid #9aa9bd;background:#fff;cursor:pointer}button:disabled{opacity:.5;cursor:default}
 [role=status]{min-height:1.4em;font-weight:600}a{color:#1d4ed8}</style></head>
-<body><main><h1>Feature toggles</h1>
-<p>Environment: <span id="env" class="env">loading</span> · Release <code id="release"></code></p>
+<body class="nmp-page"><main class="nmp-main"><header class="nmp-page-header"><div class="nmp-page-header__text"><h1>Feature toggles</h1>
+<p class="nmp-page-header__lead">Environment: <span id="env" class="env">loading</span> · Release <code id="release"></code></p></div></header>
 <p id="note">Changes are saved straight away and take effect after a restart. Production: press Ctrl+C in the production window, then run Start-Production.ps1.</p>
 <p role="status" aria-live="polite" id="status"></p>
-<section><h2>Switchable features</h2><table><thead><tr><th>Feature</th><th>Saved</th><th>Running now</th><th></th></tr></thead><tbody id="features"></tbody></table></section>
-<section><h2>Development only</h2><p>These are limited to development on port 3000 in the code, so they can't be switched on here.</p><ul id="dev-only"></ul></section>
+<section class="nmp-card"><h2>Switchable features</h2><div class="nmp-table-wrap"><table class="nmp-table nmp-table--stack"><thead><tr><th scope="col">Feature</th><th scope="col">Saved</th><th scope="col">Running now</th><th scope="col"><span class="nmp-visually-hidden">Action</span></th></tr></thead><tbody id="features"></tbody></table></div></section>
+<section class="nmp-card"><h2>Development only</h2><p>These are limited to development on port 3000 in the code, so they can't be switched on here.</p><ul id="dev-only"></ul></section>
 <p><small>File: <code id="file"></code></small></p></main><script src="/feature-toggles-client.js"></script></body></html>`;
 
 export function createFeatureTogglesHandler({ env = process.env, file } = {}) {

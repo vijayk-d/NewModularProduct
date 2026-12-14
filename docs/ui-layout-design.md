@@ -40,6 +40,13 @@ Survey of the 20 menu pages in `NAV_GROUPS`, from the code (`rendering.js`, `rev
 - **Page kit:** `page-kit.css` and `page-kit.js` are in place. No page uses them yet. The kit is appended to the `/app-shell.css` response, so it needs no second request, route or policy change.
 - The layout spec now expects the bar to fit on every page, the heading to sit below the bar, and checks the menus and skip link.
 
+### Phase 2 result (14 December 2026)
+
+- **Sending, Next steps, Job Scout, System check and Feature toggles** use the page kit: one frame and width (1200 px), a page header with the lead and the page's main buttons, cards, kit buttons (primary for the main action, red outline for Stop) and kit status messages. Their own `body`/`main`/card/button styles are gone; page-specific styles (state pills, score badges, filter chips) stay.
+- **Tables on phones:** the Sending, System check and Feature toggles tables show each row as a labelled card below 640 px. Feature toggles no longer scrolls sideways.
+- Every id, `data-` hook and existing class used by scripts and specs is kept. The System check Re-authorise button keeps its own markup (its Node test checks it exactly).
+- The Sending spec now serves the page with the shell, as the real server does, and checks the phone layout with queued emails.
+
 ## 3. Proposal: a shared layout kit
 
 ### 3.1 Files

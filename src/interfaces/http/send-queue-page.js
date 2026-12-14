@@ -31,14 +31,16 @@ function el(tag, props = {}, ...children) { const n = Object.assign(document.cre
 function cell(tr, content) { const td = tr.insertCell(); if (content instanceof Node) td.append(content); else td.textContent = content ?? ''; return td; }
 
 function button(label, action, help = '') {
-  const b = el('button', {type: 'button', textContent: label, title: help});
+  const b = el('button', {type: 'button', className: 'nmp-button', textContent: label, title: help});
   b.addEventListener('click', async () => { b.disabled = true; try { render(await action(), true); } catch (e) { showError(e); } finally { b.disabled = false; } });
   return b;
 }
 
 function table(items, {withApplication = false} = {}) {
-  const t = el('table'), head = t.createTHead().insertRow();
-  for (const h of [...(withApplication ? ['Application'] : []), 'Recipient', 'Subject', 'State', 'Details', 'Time', '']) head.append(el('th', {textContent: h}));
+  // Page kit table: scrolls inside its card; on a phone each row shows as a small card with labels.
+  const t = el('table', {className: 'nmp-table nmp-table--stack'}), head = t.createTHead().insertRow();
+  const headings = [...(withApplication ? ['Application'] : []), 'Recipient', 'Subject', 'State', 'Details', 'Time', ''];
+  for (const h of headings) head.append(el('th', {textContent: h, scope: 'col'}));
   const body = t.createTBody();
   for (const i of items) {
     const tr = body.insertRow(); tr.dataset.sendQueueItem = i.id; tr.dataset.state = i.state;
@@ -51,8 +53,9 @@ function table(items, {withApplication = false} = {}) {
     const actions = cell(tr, '');
     if (i.state === 'held') actions.append(button('Approve again', () => api('/api/send-queue/reapprove', {id: i.id, confirmed: true}), 'Send it as it is now'), ' ');
     if (!['sending', 'sent', 'drafted'].includes(i.state)) actions.append(button('Remove', () => api('/api/send-queue/remove', {id: i.id}), 'Take it off the send queue; the Outreach queue row stays'));
+    [...tr.cells].forEach((td, n) => { td.dataset.label = headings[n]; });
   }
-  return t;
+  return el('div', {className: 'nmp-table-wrap'}, t);
 }
 
 function byApplication(items) {
@@ -128,7 +131,7 @@ function fillDay(day, body) {
   if (!data) { body.replaceChildren(el('p', {className: 'muted', textContent: 'Loading…'})); loadDay(day, body); return; }
   body.replaceChildren(table(data.items, {withApplication: true}));
   if (data.next != null) {
-    const more = el('button', {type: 'button', className: 'more', textContent: `Show more (${data.items.length} of ${data.total})`});
+    const more = el('button', {type: 'button', className: 'nmp-button more', textContent: `Show more (${data.items.length} of ${data.total})`});
     more.addEventListener('click', () => { more.disabled = true; loadDay(day, body, data.next); });
     body.append(more);
   }
