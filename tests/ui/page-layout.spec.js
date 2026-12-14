@@ -62,6 +62,7 @@ async function layoutProblems(page) {
     const doc = document.documentElement;
     if (doc.scrollWidth > doc.clientWidth + 1) problems.push('scrolls sideways');
     const bar = document.querySelector('header.nmp-shell');
+    if (!bar) problems.push('no top bar');
     if (bar && (bar.scrollWidth > bar.clientWidth + 1 || bar.querySelector('.nmp-shell__right').getBoundingClientRect().right > doc.clientWidth + 1)) problems.push('top bar cut off');
     const nameless = [...document.querySelectorAll('button, [role="button"], input[type="submit"], input[type="button"]')].filter(visible).filter(b => {
       const labelled = (b.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.textContent || '').join('');
