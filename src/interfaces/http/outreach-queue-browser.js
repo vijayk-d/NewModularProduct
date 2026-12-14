@@ -23,7 +23,7 @@ function startOutreachQueue() {
   const main = document.querySelector('main');
   if (!main) return;
   const section = document.createElement('section');
-  section.className = 'review-section outreach-queue-section';
+  section.className = 'review-section outreach-queue-section nmp-card';
   section.innerHTML = `<h2>Outreach queue</h2>
     <p>Queued messages are snapshots. Later cover-letter edits do not change them.
     Draft and Send use separate controls. Sending starts disabled until explicitly configured. <a href="/outreach-queue">Open standalone queue</a></p>

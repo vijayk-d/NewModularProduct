@@ -15,8 +15,6 @@ import {reviewFixture} from '../fixtures/cv-tailoring-fixtures.js';
 // A screenshot of each page is attached to the report for review; nothing is compared pixel by pixel.
 // KNOWN lists what fails today. A later phase that fixes a page removes its entry; a new failure fails the spec.
 const KNOWN = {
-  '/outreach-scheduling @phone': ['scrolls sideways'],
-  '/cover-letter-library @phone': ['scrolls sideways'],
 };
 const expected = key => KNOWN[key] || [];
 
@@ -64,12 +62,15 @@ async function layoutProblems(page) {
     const doc = document.documentElement;
     if (doc.scrollWidth > doc.clientWidth + 1) problems.push('scrolls sideways');
     const bar = document.querySelector('header.nmp-shell');
+    if (!bar) problems.push('no top bar');
     if (bar && (bar.scrollWidth > bar.clientWidth + 1 || bar.querySelector('.nmp-shell__right').getBoundingClientRect().right > doc.clientWidth + 1)) problems.push('top bar cut off');
     const nameless = [...document.querySelectorAll('button, [role="button"], input[type="submit"], input[type="button"]')].filter(visible).filter(b => {
       const labelled = (b.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.textContent || '').join('');
       return !(b.textContent.trim() || b.value?.trim?.() || b.getAttribute('aria-label')?.trim() || labelled.trim() || b.getAttribute('title')?.trim());
     });
     if (nameless.length) problems.push(`buttons without a name ${nameless.length}`);
+    const shownHidden = [...document.querySelectorAll('[hidden]')].filter(visible);
+    if (shownHidden.length) problems.push(`hidden elements shown ${shownHidden.length}`);
     return problems;
   });
 }
