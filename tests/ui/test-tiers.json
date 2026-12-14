@@ -8,7 +8,8 @@
     "application-outcome.spec.js",
     "job-scout.spec.js",
     "cv-library.spec.js",
-    "assignment-evidence-library.spec.js"
+    "assignment-evidence-library.spec.js",
+    "page-layout.spec.js"
   ],
   "fullTriggers": [
     "package.json",
