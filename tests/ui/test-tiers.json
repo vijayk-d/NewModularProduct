@@ -22,6 +22,7 @@
     "tests/ui/test-tiers",
     "src/config/deployment-runtime.js",
     "src/interfaces/http/app-shell.css",
+    "src/interfaces/http/page-kit.css",
     "tools/deploy/playwright.release.config.mjs",
     "tools/deploy/local_delivery.py",
     "tools/deploy/requirements.lock.txt"
@@ -75,7 +76,11 @@
     ],
     "src/interfaces/http/app-shell-client.js": [
       "next-steps.spec.js",
-      "dashboard.spec.js"
+      "dashboard.spec.js",
+      "page-layout.spec.js"
+    ],
+    "src/interfaces/http/page-kit.js": [
+      "page-layout.spec.js"
     ],
     "src/interfaces/http/run-local-server.js": [
       "application-preparation.spec.js"

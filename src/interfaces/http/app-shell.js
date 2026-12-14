@@ -72,7 +72,8 @@ const link = (item, path, cls) => `<a class="${cls}" href="${item.href}" title="
 
 // The top bar carries navigation only. Status (activity and next steps) is shown on the review page's floating
 // section rail instead (see app-shell-client.js), so the bar never grows.
-export function renderShell(pathname = '/', env = process.env) {
+// skipTo: the id of the page's main content; when given, a "Skip to content" link comes first for keyboard users.
+export function renderShell(pathname = '/', env = process.env, { skipTo = '' } = {}) {
   const e = shellEnvironment(env);
   const other = e.id === 'production' ? { label: 'Development', url: 'http://127.0.0.1:3000' + pathname } : e.id === 'development' ? { label: 'Production', url: 'http://127.0.0.1:3100' + pathname } : null;
   const groups = NAV_GROUPS.map(g => ({ ...g, items: g.items.filter(i => !i.feature || featureEnabled(i.feature, env)) })).map((g) => {
@@ -82,7 +83,8 @@ export function renderShell(pathname = '/', env = process.env) {
   }).join('');
   const badge = `<span class="nmp-shell__env" title="${esc(e.label)} environment on port ${esc(e.port)}${e.release ? ', release ' + esc(e.release) : ''}"><strong class="nmp-shell__env-long">${esc(e.label)}</strong><strong class="nmp-shell__env-short">${esc(e.short)}</strong><span class="nmp-shell__env-port"> · ${esc(e.port)}</span></span>`;
   const switcher = other ? `<a class="nmp-shell__switch" href="${esc(other.url)}" title="Open the same page in ${esc(other.label)}">${esc(other.label)} ↗</a>` : '';
-  return `<header class="nmp-shell" data-nmp-shell="v1"><nav class="nmp-shell__nav" aria-label="Main">${groups}</nav><div class="nmp-shell__right">${badge}${switcher}</div></header><div class="nmp-shell-spacer" aria-hidden="true"></div>`;
+  const skip = skipTo ? `<a class="nmp-skip" href="#${esc(skipTo)}">Skip to content</a>` : '';
+  return `${skip}<header class="nmp-shell" data-nmp-shell="v1"><nav class="nmp-shell__nav" aria-label="Main">${groups}</nav><div class="nmp-shell__right">${badge}${switcher}</div></header><div class="nmp-shell-spacer" aria-hidden="true"></div>`;
 }
 
 // extras.script ({nonce} or null): the status script is added only where the page's own policy allows it.
@@ -93,7 +95,15 @@ export function injectShell(html, pathname, env = process.env, extras = {}) {
   if (!/<html[\s>]/i.test(html)) out = out.replace(/<head(?=[\s>])/i, `<head data-nmp-env="${e.id}"`);
   if (e.id === 'production') out = out.replace(/<title>/i, '<title>PRODUCTION · ');
   out = out.replace(/<\/head>/i, '<link rel="stylesheet" href="/app-shell.css"></head>');
-  out = out.replace(/<body([^>]*)>/i, (m, attrs) => `<body${attrs.includes('data-nmp-env') ? attrs : attrs + ` data-nmp-env="${e.id}"`}>${renderShell(pathname, env)}`);
+  // The skip link targets the page's first <main>: its own id, or nmp-main added with tabindex="-1" so it takes focus.
+  let skipTo = '';
+  out = out.replace(/<main(?=[\s>])([^>]*)>/i, (m, attrs) => {
+    const id = /\sid=["']([^"']+)["']/i.exec(attrs);
+    if (id) { skipTo = id[1]; return m; }
+    skipTo = 'nmp-main';
+    return `<main id="nmp-main"${/\stabindex=/i.test(attrs) ? '' : ' tabindex="-1"'}${attrs}>`;
+  });
+  out = out.replace(/<body([^>]*)>/i, (m, attrs) => `<body${attrs.includes('data-nmp-env') ? attrs : attrs + ` data-nmp-env="${e.id}"`}>${renderShell(pathname, env, { skipTo })}`);
   if (extras.script) out = out.replace(/<\/body>/i, `<script src="/app-shell.js" defer${extras.script.nonce ? ` nonce="${esc(extras.script.nonce)}"` : ''}></script></body>`);
   return out;
 }

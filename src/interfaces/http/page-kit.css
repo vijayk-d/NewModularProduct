@@ -1,0 +1,69 @@
+/* Page kit (docs/ui-layout-design.md): shared page frame, header, cards, buttons, status messages and tables.
+   Served with app-shell.css on every page. Every rule is scoped to an nmp- class or body.nmp-page, so nothing changes
+   on a page until it opts in by adding the classes. */
+:root{--nmp-ink:#172033;--nmp-muted:#526276;--nmp-line:#d5dde8;--nmp-surface:#fff;--nmp-accent:#1d4ed8;--nmp-accent-soft:#e0ecff;
+  --nmp-danger:#b91c1c;--nmp-danger-soft:#fdecec;--nmp-success:#15803d;--nmp-success-soft:#eaf7ee;--nmp-warning:#b45309;--nmp-warning-soft:#fff6e5;
+  --nmp-info:#1d4ed8;--nmp-info-soft:#eef4ff;--nmp-radius:10px;--nmp-s1:4px;--nmp-s2:8px;--nmp-s3:12px;--nmp-s4:16px;--nmp-s5:24px;--nmp-s6:32px;
+  --nmp-width:1200px;--nmp-width-wide:1400px}
+
+/* Frame */
+body.nmp-page{margin:0;color:var(--nmp-ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.nmp-main{box-sizing:border-box;width:100%;max-width:var(--nmp-width);margin:0 auto;padding:var(--nmp-s5)}
+.nmp-main--wide{max-width:var(--nmp-width-wide)}
+.nmp-main h1{font-size:1.75rem;line-height:1.25;margin:0}
+.nmp-main h2{font-size:1.2rem;line-height:1.35;margin:0 0 var(--nmp-s3)}
+
+/* Page header: title, one-line lead, actions on the right (under the title on narrow screens) */
+.nmp-page-header{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:var(--nmp-s3) var(--nmp-s5);margin:0 0 var(--nmp-s5)}
+.nmp-page-header__text{flex:1 1 20rem;min-width:0}
+.nmp-page-header__lead{margin:var(--nmp-s2) 0 0;color:var(--nmp-muted)}
+.nmp-page-header__actions{display:flex;flex-wrap:wrap;gap:var(--nmp-s2);align-items:center}
+
+/* Cards; a folding card is a <details> whose <summary> is its heading */
+.nmp-card{box-sizing:border-box;background:var(--nmp-surface);border:1px solid var(--nmp-line);border-radius:var(--nmp-radius);padding:var(--nmp-s4) var(--nmp-s5);margin:0 0 var(--nmp-s4);min-width:0}
+.nmp-card>:last-child{margin-bottom:0}
+.nmp-card--fold>summary{cursor:pointer;font-weight:650;font-size:1.1rem;list-style-position:outside;margin:calc(-1 * var(--nmp-s1)) 0}
+.nmp-card--fold[open]>summary{margin-bottom:var(--nmp-s3)}
+.nmp-card--fold>summary:focus-visible{outline:3px solid #2563eb;outline-offset:2px;border-radius:4px}
+
+/* Buttons (links styled as buttons look the same) */
+.nmp-button{display:inline-flex;align-items:center;justify-content:center;gap:var(--nmp-s2);box-sizing:border-box;min-height:40px;padding:8px 16px;border-radius:8px;border:1px solid var(--nmp-line);background:var(--nmp-surface);color:var(--nmp-ink);font-family:inherit;font-weight:600;font-size:15px;line-height:1.2;text-decoration:none;cursor:pointer;white-space:nowrap}
+.nmp-button:hover{background:#f1f5f9}
+.nmp-button:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+.nmp-button:disabled,.nmp-button[aria-disabled="true"]{opacity:.55;cursor:not-allowed}
+.nmp-button--primary{background:var(--nmp-accent);border-color:var(--nmp-accent);color:#fff}
+.nmp-button--primary:hover{background:#1e40af}
+.nmp-button--danger{border-color:var(--nmp-danger);color:var(--nmp-danger)}
+.nmp-button--danger:hover{background:var(--nmp-danger-soft)}
+
+/* Status messages: icon and text, never colour alone */
+.nmp-status{display:flex;gap:var(--nmp-s2);align-items:flex-start;box-sizing:border-box;margin:var(--nmp-s3) 0;padding:var(--nmp-s3) var(--nmp-s4);border-radius:8px;border:1px solid var(--nmp-line);border-left-width:5px;background:var(--nmp-surface)}
+.nmp-status:empty{display:none}
+.nmp-status__icon{flex:none;font-weight:700}
+.nmp-status--info{border-color:var(--nmp-info);background:var(--nmp-info-soft)}
+.nmp-status--success{border-color:var(--nmp-success);background:var(--nmp-success-soft)}
+.nmp-status--warning{border-color:var(--nmp-warning);background:var(--nmp-warning-soft)}
+.nmp-status--error{border-color:var(--nmp-danger);background:var(--nmp-danger-soft)}
+
+/* Tables scroll sideways inside their card, never the page */
+.nmp-table-wrap{max-width:100%;overflow-x:auto}
+.nmp-table{width:100%;border-collapse:collapse;font-size:.95rem}
+.nmp-table caption{text-align:left;font-weight:650;padding:0 0 var(--nmp-s2)}
+.nmp-table th,.nmp-table td{padding:var(--nmp-s2) var(--nmp-s3);border-bottom:1px solid var(--nmp-line);text-align:left;vertical-align:top}
+.nmp-table thead th{position:sticky;top:0;background:#f8fafc;font-weight:650}
+.nmp-table tbody tr:nth-child(even){background:#fafbfd}
+.nmp-table .nmp-num{text-align:right;font-variant-numeric:tabular-nums}
+
+@media (max-width:640px){
+  .nmp-main{padding:var(--nmp-s3)}
+  .nmp-card{padding:var(--nmp-s3) var(--nmp-s4)}
+  .nmp-main h1{font-size:1.5rem}
+  .nmp-table--stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .nmp-table--stack tr{display:block;border-bottom:1px solid var(--nmp-line);padding:var(--nmp-s2) 0}
+  .nmp-table--stack td{display:grid;grid-template-columns:minmax(7rem,40%) 1fr;gap:var(--nmp-s2);border:0;padding:var(--nmp-s1) 0}
+  .nmp-table--stack td::before{content:attr(data-label);font-weight:600;color:var(--nmp-muted)}
+}
+
+/* Helpers */
+.nmp-muted{color:var(--nmp-muted)}
+.nmp-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

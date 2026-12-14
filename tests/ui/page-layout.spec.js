@@ -20,10 +20,7 @@ const KNOWN = {
   '/settings/features @phone': ['scrolls sideways'],
   '/maintenance @phone': ['scrolls sideways'],
 };
-// The top bar is cut off at phone width on every page that carries it (the System menu and the environment badge sit
-// off-screen). Phase 1 fixes the bar and sets this to false.
-const TOP_BAR_CUT_OFF_ON_PHONE = true;
-const expected = (key, phone, hasBar) => [...(KNOWN[key] || []), ...(phone && hasBar && TOP_BAR_CUT_OFF_ON_PHONE ? ['top bar cut off'] : [])];
+const expected = key => KNOWN[key] || [];
 
 const WIDTHS = [{name: 'desktop', width: 1280, height: 900}, {name: 'phone', width: 390, height: 844}];
 const NOT_PAGES = new Set(['/healthz']);
@@ -88,8 +85,46 @@ for (const pagePath of PAGES) {
       expect(response.status(), `${pagePath} should load`).toBe(200);
       await page.waitForLoadState('networkidle').catch(() => {});
       await testInfo.attach(`${key}.png`, {body: await page.screenshot({fullPage: true}), contentType: 'image/png'});
-      const hasBar = await page.locator('header.nmp-shell').count() > 0;
-      expect(await layoutProblems(page), `layout problems on ${key}`).toEqual(expected(key, size.name === 'phone', hasBar));
+      expect(await layoutProblems(page), `layout problems on ${key}`).toEqual(expected(key));
+      // The floating bar never covers the page heading.
+      const bar = await page.locator('header.nmp-shell').count() ? await page.locator('header.nmp-shell').boundingBox() : null;
+      if (bar && await page.locator('h1').first().isVisible()) expect((await page.locator('h1').first().boundingBox()).y, `heading under the bar on ${key}`).toBeGreaterThanOrEqual(bar.y + bar.height);
     });
   }
 }
+
+test('top-bar menus: click opens, Escape closes and returns focus, aria-expanded follows', async ({page, app}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto(app.url + '/next-steps');
+  const bar = page.locator('header.nmp-shell');
+  await expect(bar).toHaveClass(/js-menus/);
+  const system = bar.getByRole('button', {name: 'System'});
+  await expect(system).toHaveAttribute('aria-expanded', 'false');
+  await expect(bar.getByRole('link', {name: 'System check'})).toBeHidden();
+  await system.click();
+  await page.mouse.move(200, 800); // a tap leaves no hover behind
+  await expect(system).toHaveAttribute('aria-expanded', 'true');
+  const item = bar.getByRole('link', {name: 'System check'});
+  await expect(item).toBeVisible();
+  const box = await item.boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  await item.focus();
+  await page.keyboard.press('Escape');
+  await expect(system).toHaveAttribute('aria-expanded', 'false');
+  await expect(system).toBeFocused();
+  await expect(item).toBeHidden();
+  await system.click();
+  await page.mouse.click(200, 800); // tapping the page outside the bar closes the menu
+  await expect(system).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('skip link: first Tab shows it, Enter moves focus to the main content', async ({page, app}) => {
+  await page.goto(app.url + '/sending');
+  await page.keyboard.press('Tab');
+  const skip = page.getByRole('link', {name: 'Skip to content'});
+  await expect(skip).toBeFocused();
+  await expect(skip).toBeInViewport();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main')).toBeFocused();
+});

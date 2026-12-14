@@ -27,11 +27,22 @@ html[data-nmp-env] body{border-top:5px solid var(--nmp-env);min-height:100vh;box
 @media (max-width:1640px){.nmp-shell__group .nmp-shell__link:not([aria-current]) span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 @media (max-width:640px){.nmp-shell__switch{display:none}}
 @media print{.nmp-shell{display:none}html[data-nmp-env] body{border-top:0}}
-html[data-nmp-env]{scroll-padding-top:84px}
-.nmp-shell-spacer{height:66px}
+/* --nmp-shell-h: the space the floating bar takes at the top of the page (one row; two rows on a phone). */
+html[data-nmp-env]{--nmp-shell-h:66px;scroll-padding-top:calc(var(--nmp-shell-h) + 18px)}
+.nmp-shell-spacer{height:var(--nmp-shell-h)}
 @media (max-width:1100px){.nmp-shell__menu-button span,.nmp-shell__group .nmp-shell__link span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.nmp-shell__group{padding-right:2px;margin-right:2px}}
 @media (max-width:640px){.nmp-shell__env-long,.nmp-shell__env-port{display:none}.nmp-shell__env-short{display:inline!important}.nmp-shell{padding:5px 6px}.nmp-shell__link{padding:6px 7px}}
-@media (max-width:1100px){html[data-nmp-env] .workspace-section-nav{top:72px;z-index:900}}
+@media (max-width:1100px){html[data-nmp-env] .workspace-section-nav{top:calc(var(--nmp-shell-h) + 6px);z-index:900}}
+/* Phone width: the menu wraps onto a second row so every item and the environment badge stay on screen. */
+@media (max-width:560px){html[data-nmp-env]{--nmp-shell-h:100px}}
+@media (max-width:640px){.nmp-shell{align-items:flex-start}.nmp-shell__nav{flex:1 1 auto;min-width:0;flex-wrap:wrap;row-gap:2px}.nmp-shell__right{padding-top:2px}
+.nmp-shell__menu{position:static}.nmp-shell__dropdown{left:6px;right:6px;top:calc(100% + 4px);min-width:0}}
+/* Skip link: hidden until it has keyboard focus. */
+.nmp-skip{position:fixed;left:12px;top:-80px;z-index:1100;padding:10px 14px;border-radius:8px;background:#1d4ed8;color:#fff;font:600 15px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;text-decoration:none}
+.nmp-skip:focus{top:12px;outline:3px solid #f59e0b;outline-offset:2px}
+/* With the shell script, a menu opens on click or hover and closes with Escape; without it, hover and focus still open it. */
+.nmp-shell.js-menus .nmp-shell__menu:not(.is-open):not(:hover)>.nmp-shell__dropdown{display:none}
+.nmp-shell.js-menus .nmp-shell__menu.is-open>.nmp-shell__dropdown{display:flex;flex-direction:column;gap:2px}
 @media print{.nmp-shell-spacer{display:none}}
 /* Status lights on the review page's floating section rail (set by app-shell-client.js): a dot on a section's icon
    while a task for this application runs (pulsing amber), has finished (green) or failed (red), and on the section
@@ -54,3 +65,4 @@ html[data-nmp-env]{scroll-padding-top:84px}
 .nmp-next-list .nmp-next-name{font-weight:600}
 .nmp-next-list .nmp-next-why{color:#475569;font-size:13px;width:100%;padding-left:18px}
 .nmp-next-list a{margin-left:auto;font-weight:600}
+#nmp-main:focus{outline:none}

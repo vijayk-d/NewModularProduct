@@ -33,6 +33,13 @@ Survey of the 20 menu pages in `NAV_GROUPS`, from the code (`rendering.js`, `rev
 - **The top bar is cut off at phone width on every page:** the System menu and the environment badge sit off-screen. Phase 1 fixes the bar.
 - **Four pages scroll sideways at phone width:** Email scheduling, Cover-letter library, Feature toggles and Maintenance library (wide tables). Phases 2 to 4 fix them.
 
+### Phase 1 result (14 December 2026)
+
+- **Top bar on phones:** below 640 px the menu wraps onto a second row, so every item and the environment badge stay on screen; dropdowns open full width under the bar. The bar's height is one variable (`--nmp-shell-h`), used by the spacer, the scroll padding and the application page's section rail.
+- **Keyboard and screen readers:** a "Skip to content" link comes first on every page with a `<main>` (it gets `id="nmp-main"` and `tabindex="-1"` unless it has its own id). With the shell script, menus open on click or Enter, close with Escape or when you leave them, and carry `aria-expanded`. Pages whose policy blocks scripts (System check) keep the hover and focus behaviour.
+- **Page kit:** `page-kit.css` and `page-kit.js` are in place. No page uses them yet. The kit is appended to the `/app-shell.css` response, so it needs no second request, route or policy change.
+- The layout spec now expects the bar to fit on every page, the heading to sit below the bar, and checks the menus and skip link.
+
 ## 3. Proposal: a shared layout kit
 
 ### 3.1 Files
@@ -41,10 +48,10 @@ Survey of the 20 menu pages in `NAV_GROUPS`, from the code (`rendering.js`, `rev
 |---|---|---|
 | `src/interfaces/http/page-kit.css` (new) | design tokens (colours, spacing, radius, widths) and opt-in classes, all prefixed `nmp-` | about 150 lines |
 | `src/interfaces/http/page-kit.js` (new) | pure string helpers: `renderPageHeader({title, lead, actions})`, `renderStatus({level, text, live})`, `renderCard({title, body, folded})`, `renderTable({caption, columns, rows})`. Escapes all text. | under 150 lines |
-| `app-shell.js` | `injectShell` links `/page-kit.css` after `/app-shell.css`; skip link; `aria-expanded` on menu buttons | a few lines |
-| `create-local-server.js` | read `page-kit.css` and serve `/page-kit.css`, copying the two `/app-shell.css` lines (wiring only) | 2 lines |
+| `app-shell.js`, `app-shell-client.js` | skip link; `aria-expanded`, click and Escape on menu buttons | a few lines |
+| `create-local-server.js` | append `page-kit.css` to the `/app-shell.css` response (wiring only) | 1 line |
 
-**Opt-in, no surprises:** every rule in `page-kit.css` is scoped to an `nmp-` class or to `body.nmp-page`. Linking it on every page changes nothing until a page adds the classes. That is why the kit needs no feature toggle.
+**Opt-in, no surprises:** apart from its `:root` variables, every rule in `page-kit.css` is scoped to an `nmp-` class or to `body.nmp-page`. Linking it on every page changes nothing until a page adds the classes. That is why the kit needs no feature toggle.
 
 ### 3.2 Pieces
 
