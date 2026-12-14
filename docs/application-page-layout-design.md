@@ -1,7 +1,17 @@
 # Application page layout (UI layout Phase 5): design note
 
-**Status:** draft for Vijay to confirm, 14 December 2026. Nothing is built yet.
+**Status:** confirmed by Vijay on 14 December 2026 (questions 1 to 3 answered yes). 5a built; 5b not started.
 **Read with:** [UI layout design](ui-layout-design.md) (Phase 5), [design rules](design-rules.md) sections 3 and 6.
+
+## 5a result (14 December 2026)
+
+- **Top bar:** the application page's stylesheet no longer restyles the top bar's buttons. The layout spec now fails any page that gives them a border or margin; it failed on the New application form, the application page and the Outreach queue before the fix.
+- **Heading:** names the application, for example "Delivery Manager · Example Ltd", with "Application review" as a small label above it and in the browser tab ("Delivery Manager · Example Ltd — Application review"). With no role or organisation it stays "Application review". Built in `application-summary-view.js`.
+- **Group headings: not built.** The page's sections are not in group order (Outcome and the current letter come before CV selection; Polishing comes after Research), so headings would repeat the same group up to eight times. Grouping the page needs the sections reordered first; that is Vijay's call, raised as a question below.
+- **Saved applications** is a kit page: the search sits in the page header, the table stacks into cards on a phone, and Resume and Delete are kit buttons. It no longer loads the application page's stylesheet and script.
+- **New application form:** kit page header; its 187 lines of inline styles moved from `rendering.js` to `application-form.css` (served by the application review handler), so the frozen file is smaller. It keeps the application page's frame, because the two share `review-workspace.js`.
+
+**New question:** should the application page's sections be reordered into the rail's groups (Role, Prepare, Letter, Outreach), so the page reads top to bottom in the same order as the rail? It changes where things sit on the page, so it would go behind the 5b toggle.
 
 ## 1. Purpose
 
@@ -75,7 +85,7 @@ Automate clicks controls inside these sections. While an Automate run is active 
 
 - **Order:** 5a first (one branch; small and visible), then 5b (one branch, behind the toggle). You switch the toggle on in development, try it, then in production.
 - **Risk, existing specs:** many specs find controls on this page by label or id. Nothing is renamed or removed; folding only hides, and only with the toggle on.
-- **Risk, h1 change:** no test checks the heading text today; specs that find the page by heading use its role. Bookmarks and Automate do not use it.
+- **Risk, h1 change:** four tests checked the heading or tab title text and were updated. Automate does not use it.
 - **Data, schema, cost:** none. No new store, no external call, no change to letter or scenario wording.
 
 ## 7. Questions for Vijay
