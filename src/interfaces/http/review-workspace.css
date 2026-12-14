@@ -1,7 +1,8 @@
 /* review-ui-v1: layout and semantic presentation only */
-:root{--ui-ink:#172b40;--ui-muted:#526276;--ui-line:#d9e1eb;--ui-accent:#2456bf;--ui-surface:#fff;--ui-bg:#f3f6fa}
-html.review-workspace{color-scheme:light;background:var(--ui-bg);color:var(--ui-ink)}
-.review-workspace body{font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--ui-bg);margin:0;padding:20px 16px}
+/* The application pages' colours come from the shared page kit (page-kit.css); the page background from the top bar's environment colour. */
+:root{--ui-ink:var(--nmp-ink,#172033);--ui-muted:var(--nmp-muted,#526276);--ui-line:var(--nmp-line,#d5dde8);--ui-accent:var(--nmp-accent,#1d4ed8);--ui-surface:var(--nmp-surface,#fff)}
+html.review-workspace{color-scheme:light;color:var(--ui-ink)}
+.review-workspace body{font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;padding:20px 16px}
 .review-workspace main,.review-workspace body>main{box-sizing:border-box;width:100%;max-width:1360px;margin:0 auto;padding:24px;background:var(--ui-surface);border:1px solid var(--ui-line);border-radius:12px}
 .workspace-nav{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;margin:0 0 24px;padding:0 0 14px;border-bottom:1px solid var(--ui-line)}
 .workspace-nav a{font-weight:600;color:var(--ui-muted);padding:5px 0;text-decoration:none}.workspace-nav a[aria-current=page]{color:var(--ui-accent);text-decoration:underline;text-underline-offset:7px}

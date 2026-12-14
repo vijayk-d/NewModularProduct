@@ -1149,7 +1149,6 @@ export function renderApplicationReview({
     :root {
       color-scheme: light;
       font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-      background: #f5f7fb;
       color: #152033;
     }
 
