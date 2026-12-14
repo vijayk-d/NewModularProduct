@@ -123,6 +123,12 @@ test('Sending and drafting: queued drafts are made in the background, nothing is
   const ready = page.locator('[data-send-queue-ready="rA"]');
   await expect(ready).toContainText('Alpha – Delivery Manager: 2 draft(s) made.');
   await expect(ready.getByRole('link', {name: 'Approve sending'})).toHaveAttribute('href', '/applications/rA?approve=sending');
+  // The drafts themselves are listed under the application, folded until you open them; a made draft has no Remove.
+  await ready.getByText('Show the 2 draft(s)').click();
+  await expect(ready.locator('tbody tr')).toHaveCount(2);
+  await expect(ready.locator('tbody')).toContainText('person1@alpha.test');
+  await expect(ready.locator('tbody')).toContainText('Draft made');
+  await expect(ready.getByRole('button', {name: 'Remove'})).toHaveCount(0);
   expect(app.drafts.made.sort()).toEqual([ids['person1@alpha.test'], ids['person2@alpha.test']].sort());
   expect(app.sender.commits).toEqual([]);
   await expect(page.locator('[data-send-queue-line]')).toHaveText(/Nothing waiting\. 0 sent today\./);

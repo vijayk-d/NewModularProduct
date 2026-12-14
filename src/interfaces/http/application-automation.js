@@ -250,13 +250,13 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     autoCvLabel.title = autoCv.title = 'Unticked (default): automation uses the CV for evidence and attachment, and the role codes, that you chose on this form. Ticked: automation compares your CVs with the advert and chooses them.';
     box.append(label, limit, autoCv, autoCvLabel, automate);
     actions.append(box); actions.after(status);
-    start.addEventListener('click', () => {
+    start.addEventListener('click', async () => {
       const jobImportId = f.elements.namedItem('jobImportId')?.value || '';
       if (!jobImportId || f.dataset.pendingReviewedAdvert) { status.textContent = 'Choose an imported advert first, and wait until its details are applied to the form.'; return; }
       try {
         // A recruiter's emailed advert (internal link on recruiter-email.invalid): the recruiter is the contact, no LinkedIn search.
         let emailAdvert = false; try { emailAdvert = new URL(f.elements.namedItem('jobAdvertLink')?.value || '').hostname === 'recruiter-email.invalid'; } catch {}
-        const run = {...startRun({jobImportId, jobTitle: f.elements.namedItem('jobTitle')?.value || '', maxUsd: limit.value, sendQueue: sendQueueOn(), now: now()}), emailAdvert, autoCv: autoCv.checked === true};
+        const run = {...startRun({jobImportId, jobTitle: f.elements.namedItem('jobTitle')?.value || '', maxUsd: limit.value, sendQueue: await sendQueueOn(), now: now()}), emailAdvert, autoCv: autoCv.checked === true};
         try { store.setItem(DEFAULT_LIMIT_KEY, String(limit.value)); } catch {}
         status.textContent = ''; write(run); go();
       } catch (e) { status.textContent = e.message; }

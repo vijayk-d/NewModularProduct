@@ -6,10 +6,11 @@ import {completeStep, logEvent} from '../../domain/workflow/automation-run.js';
 
 export const APPROVE_REASON = 'Your decision is needed: check the recipients in the Approve list (each has a Gmail draft), untick anyone you do not want, then click Queue for sending. Nothing is sent until you do. To send the drafts yourself instead, End automation.';
 
-let known = false;
-// Read when the page loads, so a run started from the form knows whether it ends with the Approve step.
-export function watchSendQueue() { sendQueueEnabled().then(on => { known = on; }); }
-export const sendQueueOn = () => known;
+let known = null;
+// Asked when the page loads. A run started from the form awaits the answer, so a click straight after the page opens
+// still queues its drafts when the queue is on (it no longer starts as if the queue were off).
+export function watchSendQueue() { known = sendQueueEnabled(); }
+export const sendQueueOn = () => known || (known = sendQueueEnabled());
 
 // The Outreach queue loads after the page, so the step waits for it (up to 15 seconds).
 async function queueSection(doc, ms = 15000) {

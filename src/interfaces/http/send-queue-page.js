@@ -50,7 +50,7 @@ function table(items, {withApplication = false} = {}) {
     cell(tr, when(i.sentAt || i.updatedAt));
     const actions = cell(tr, '');
     if (i.state === 'held') actions.append(button('Approve again', () => api('/api/send-queue/reapprove', {id: i.id, confirmed: true}), 'Send it as it is now'), ' ');
-    if (i.state !== 'sending' && i.state !== 'sent') actions.append(button('Remove', () => api('/api/send-queue/remove', {id: i.id}), 'Take it off the send queue; the Outreach queue row stays'));
+    if (!['sending', 'sent', 'drafted'].includes(i.state)) actions.append(button('Remove', () => api('/api/send-queue/remove', {id: i.id}), 'Take it off the send queue; the Outreach queue row stays'));
   }
   return t;
 }
@@ -92,10 +92,13 @@ function renderReady(groups) {
   if (!host) return;
   section.hidden = !groups.length;
   host.replaceChildren(...groups.map(g => {
-    const row = el('p'); row.dataset.sendQueueReady = g.reviewId;
+    const row = el('div'); row.dataset.sendQueueReady = g.reviewId;
     const link = el('a', {href: '/applications/' + encodeURIComponent(g.reviewId) + '?approve=sending', textContent: 'Approve sending', className: 'more'});
     link.title = 'Opens the application with its Approve list, where you check and queue the emails for sending';
-    row.append(el('strong', {textContent: title(g)}), `: ${g.count} draft(s) made. `, link);
+    // Each draft of the application, folded like Sent today: who it is for, its subject and when it was made.
+    const list = g.items || [];
+    row.append(el('p', {}, el('strong', {textContent: title(g)}), `: ${g.count} draft(s) made. `, link),
+      folded('ready:' + g.reviewId, `Show the ${list.length} draft(s)`, body => body.append(table(list))));
     return row;
   }));
 }
