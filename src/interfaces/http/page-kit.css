@@ -69,3 +69,14 @@ body.nmp-page{margin:0;color:var(--nmp-ink);font:16px/1.5 system-ui,-apple-syste
 .nmp-muted{color:var(--nmp-muted)}
 .nmp-main code{overflow-wrap:anywhere}
 .nmp-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* Forms: full-width fields that never push the page sideways */
+.nmp-form fieldset{border:0;padding:0;margin:0;min-inline-size:0}
+.nmp-form label{display:block;margin:0 0 var(--nmp-s3);font-weight:600}
+.nmp-form label:has(> input[type=checkbox]),.nmp-form label:has(> input[type=radio]){font-weight:400}
+.nmp-form input:not([type=checkbox]):not([type=radio]),.nmp-form select,.nmp-form textarea{display:block;width:100%;max-width:100%;box-sizing:border-box;margin-top:var(--nmp-s1);padding:8px 10px;border:1px solid var(--nmp-line);border-radius:6px;font:inherit;font-weight:400}
+.nmp-form textarea{resize:vertical}
+.nmp-actions{display:flex;flex-wrap:wrap;gap:var(--nmp-s2);align-items:center;margin:var(--nmp-s3) 0}
+
+/* The hidden attribute always wins over kit display rules */
+[class*="nmp-"][hidden]{display:none!important}
