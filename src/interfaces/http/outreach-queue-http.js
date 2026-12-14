@@ -103,9 +103,9 @@ export function createOutreachHttpHandler({ repository, contactStore, getReview,
           'content-security-policy': "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
           'x-content-type-options': 'nosniff'
         });
-        response.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Outreach queue</title></head>
-          <body><main><h1>Outreach queue</h1>
-          <p>Draft and Send are separate actions. Sending requires explicit enablement and confirmation.</p></main>
+        response.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Outreach queue</title></head>
+          <body class="nmp-page"><main class="nmp-main nmp-main--wide"><header class="nmp-page-header"><div class="nmp-page-header__text"><h1>Outreach queue</h1>
+          <p class="nmp-page-header__lead">Draft and Send are separate actions. Sending requires explicit enablement and confirmation.</p></div></header></main>
           <script type="module" src="/outreach-queue.js"></script></body></html>`);
         return true;
       }
