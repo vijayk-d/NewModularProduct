@@ -63,6 +63,13 @@ Survey of the 20 menu pages in `NAV_GROUPS`, from the code (`rendering.js`, `rev
 - **Layout spec:** also fails a page with no top bar or with a hidden element on show.
 - **Moved to Phase 5:** Saved applications and the New application form share the application page's `review-workspace.css` and script, which restyle the whole page. They move with the application page so the two styling systems are not mixed.
 
+### Phase 6 result (14 December 2026): layout work finished
+
+- **One palette:** the application pages' `--ui-*` colours now come from the kit tokens (`--nmp-ink`, `--nmp-muted`, `--nmp-line`, `--nmp-accent`, `--nmp-surface`); `--ui-bg` is gone.
+- **Dead styles removed:** the shared top bar sets every page's background (by environment colour), so the application page's, the New application form's and the review workspace's own background rules never applied. They are removed.
+- **Phase 0 known failures:** all fixed; the layout spec's known list has been empty since Phase 4, and the spec now also checks the top bar is present, keeps its own button style and that hidden elements stay hidden.
+- **Where it ended:** every menu page and the application page use the shared top bar and page kit; on a 390 px phone none scrolls sideways. The shorter application page is behind the **Shorter application page** toggle (off by default). Open question for Vijay: reorder the application page's sections into the rail's groups (see the application page layout design note).
+
 ## 3. Proposal: a shared layout kit
 
 ### 3.1 Files
