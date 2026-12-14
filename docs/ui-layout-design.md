@@ -54,6 +54,15 @@ Survey of the 20 menu pages in `NAV_GROUPS`, from the code (`rendering.js`, `rev
 - **Kit fix:** table cells wrap long values without breaking ordinary words; only the stacked phone layout breaks anywhere.
 - Dashboard sections are not folded: they stay open as before. Folding them would change what you see on opening, so it is left for a later decision.
 
+### Phase 4 result (14 December 2026)
+
+- **Email scheduling, Cover-letter library, Outreach queue, CV library and Evidence library** use the page kit, one commit each. Email scheduling and the Cover-letter library no longer scroll sideways on a phone, so the layout spec's known list is now empty.
+- **CV library** now shows the shared top bar: it was served before the shell was added and had no menu.
+- **Outreach queue:** frame, header and the queue section as a card only; the queue's own controls are unchanged (they have their own detailed specs).
+- **Kit additions:** opt-in form styles (`.nmp-form`, `.nmp-actions`) for pages whose policy blocks inline styles, and the `hidden` attribute now always wins over kit display rules. This fixes a Phase 2 slip: the Next steps "Turn on desktop notifications" button showed when it should have been hidden.
+- **Layout spec:** also fails a page with no top bar or with a hidden element on show.
+- **Moved to Phase 5:** Saved applications and the New application form share the application page's `review-workspace.css` and script, which restyle the whole page. They move with the application page so the two styling systems are not mixed.
+
 ## 3. Proposal: a shared layout kit
 
 ### 3.1 Files
@@ -91,8 +100,8 @@ Each phase is one `feat/` or `fix/` branch, delivered and shipped on its own.
 | **1. Kit and shell** | `page-kit.css`, `page-kit.js`, the skip link, `aria-expanded` and Escape on the top-bar menus (the small `app-shell-client.js` already exists; menus still work without it). One shell-height variable instead of the hard-coded 66 and 84 px. | none adopt yet | none |
 | **2. Small pages** | Adopt frame, header, card, button and status on the self-contained pages: Sending, Job Scout, System check, Next steps, Feature toggles. Delete their inline `body`/`main` styles. | 5 | none |
 | **3. Insights and data pages** | Insights, Insights data, Evidence learning, Tone outcomes, Tone tuning, Dashboard, Maintenance library. Tables move to `.nmp-table`. Dashboard sections fold with `.nmp-card--fold`, open by default. | 7 | none |
-| **4. Outreach and libraries** | Outreach queue, Email scheduling, Cover-letter library, CV library, Evidence library, Saved applications, New application form. One page per commit, so each is easy to review and revert. | 7 | none |
-| **5. Application page** | (a) a slim sticky summary strip under the top bar: role, employer, status, next step; (b) the four section groups as headings, matching the rail; (c) finished sections fold, so the page opens near your next step; (d) on narrow screens the rail becomes a horizontal chip bar. Built in `review-workspace.css`, `workspace-review-v2.js` and a new `application-summary-view.js`. | 1 | (a), (b), (d) none; (c) **`application-section-folding`, off by default**, because it changes what is visible when the page opens |
+| **4. Outreach and libraries** | Outreach queue, Email scheduling, Cover-letter library, CV library, Evidence library. One page per commit, so each is easy to review and revert. | 5 | none |
+| **5. Application page** | (a) a slim sticky summary strip under the top bar: role, employer, status, next step; (b) the four section groups as headings, matching the rail; (c) finished sections fold, so the page opens near your next step; (d) on narrow screens the rail becomes a horizontal chip bar. Built in `review-workspace.css`, `workspace-review-v2.js` and a new `application-summary-view.js`. Saved applications and the New application form, which share `review-workspace.css`, move to the kit in the same phase. | 3 | (a), (b), (d) none; (c) **`application-section-folding`, off by default**, because it changes what is visible when the page opens |
 | **6. Finish** | Remove the dead per-page background styles, map `--ui-*` onto the kit tokens, mark all Phase 0 known failures fixed, and update the plan-status document. | all | none |
 
 Phases 2 to 4 can run in any order after Phase 1. Phase 5 is the largest and is worth its own short follow-up note once Phases 1 and 2 have settled the kit.
