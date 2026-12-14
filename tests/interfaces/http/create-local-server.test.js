@@ -195,8 +195,8 @@ test('prepares and renders a local application review from form data', async (t)
       'Improved stakeholder reporting'
     ]
   });
-  assert.match(response.text, /<title>Application review<\/title>/);
-  assert.match(response.text, /<h1>Application review<\/h1>/);
+  assert.match(response.text, /<title>(?:[^<]+ — )?Application review<\/title>/);
+  assert.match(response.text, /Application review<\/(?:h1|p)>/);
   assert.match(response.text, /Recommended CV:<\/strong> Project Manager/);
   assert.match(response.text, /Alternative CV:<\/strong> Agile Delivery Lead/);
   assert.match(response.text, /ATS score:<\/strong> 82/);
@@ -556,8 +556,8 @@ test('re-renders an application review with inline organisation research', async
     jobDescriptionSummary: 'Programme Manager',
     forceRefresh: false
   }]);
-  assert.match(response.text, /<title>Application review<\/title>/);
-  assert.match(response.text, /<h1>Application review<\/h1>/);
+  assert.match(response.text, /<title>(?:[^<]+ — )?Application review<\/title>/);
+  assert.match(response.text, /Application review<\/(?:h1|p)>/);
   assert.match(response.text, /<summary>Research result<\/summary>/);
   assert.match(response.text, /Provider:<\/strong> fake-research/);
   assert.match(response.text, /Example Ltd values delivery excellence\./);
@@ -668,8 +668,8 @@ test('renders an inline error when organisation research is disabled', async (t)
   });
 
   assert.equal(response.status, 503);
-  assert.match(response.text, /<title>Application review<\/title>/);
-  assert.match(response.text, /<h1>Application review<\/h1>/);
+  assert.match(response.text, /<title>(?:[^<]+ — )?Application review<\/title>/);
+  assert.match(response.text, /Application review<\/(?:h1|p)>/);
   assert.match(
     response.text,
     /Organisation research is disabled\. Set ENABLE_PERPLEXITY_RESEARCH=true and restart the local server\./
@@ -697,7 +697,7 @@ test('retains the review and shows an inline error when research throws', async 
   });
 
   assert.equal(response.status, 200);
-  assert.match(response.text, /<title>Application review<\/title>/);
+  assert.match(response.text, /<title>(?:[^<]+ — )?Application review<\/title>/);
   assert.match(response.text, /<summary>Research result<\/summary>/);
   assert.match(response.text, /Provider connection failed/);
   assert.match(response.text, /Dear Hiring Manager,/);

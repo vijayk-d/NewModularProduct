@@ -13,6 +13,7 @@ import { currentReviewSubject, MAX_SUBJECT_LENGTH } from '../../application/revi
 import { POLISHING_MODELS, DEFAULT_POLISHING_MODEL, PRICING_CHECKED_AT, normalizePolishingModel } from '../../application/polishing-model-catalog.js';
 import { renderCoverLetterHtml } from './cover-letter-html.js';
 import {normaliseGeneratedListHtml} from './generated-letter-lists.js';
+import {applicationPageTitle,renderApplicationHeading} from './application-summary-view.js';
 
 export function escapeHtml(value = '') {
   return String(value)
@@ -70,203 +71,15 @@ export function renderApplicationForm({
   <title>Application preparation</title>
 <link rel="stylesheet" href="/achievement-preparation.css">
 <script type="module" src="/achievement-preparation.js" nonce="__SCRIPT_NONCE__"></script>
-  <style>
-    :root {
-      color-scheme: light;
-      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-      background: #f5f7fb;
-      color: #152033;
-    }
-
-    body {
-      margin: 0;
-      padding: 2rem 1rem;
-    }
-
-    main {
-      max-width: 52rem;
-      margin: 0 auto;
-      padding: 2rem;
-      background: #ffffff;
-      border: 1px solid #d7deea;
-      border-radius: 0.75rem;
-      box-shadow: 0 0.5rem 1.5rem rgb(21 32 51 / 8%);
-    }
-
-    h1,
-    h2 {
-      margin-top: 0;
-    }
-
-    .intro,
-    .notice {
-      color: #475569;
-      line-height: 1.5;
-    }
-
-    .notice {
-      padding: 1rem;
-      border-left: 0.25rem solid #2563eb;
-      background: #eff6ff;
-    }
-
-    .errors {
-      padding: 1rem;
-      border-left: 0.25rem solid #b91c1c;
-      background: #fef2f2;
-      color: #7f1d1d;
-    }
-
-    form {
-      display: grid;
-      gap: 1rem;
-    }
-
-    label {
-      display: grid;
-      gap: 0.4rem;
-      font-weight: 600;
-    }
-
-    input,
-    textarea,
-    button {
-      font: inherit;
-    }
-
-    input,
-    textarea {
-      box-sizing: border-box;
-      width: 100%;
-      padding: 0.65rem;
-      border: 1px solid #94a3b8;
-      border-radius: 0.4rem;
-      background: #ffffff;
-    }
-
-    textarea {
-      min-height: 8rem;
-      resize: vertical;
-    }
-
-    button {
-      justify-self: start;
-      padding: 0.7rem 1rem;
-      border: 0;
-      border-radius: 0.4rem;
-      background: #2563eb;
-      color: #ffffff;
-      cursor: pointer;
-    }
-
-    .form-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.75rem;
-      align-items: center;
-    }
-
-    .secondary-button {
-      background: #475569;
-    }
-
-    pre {
-      overflow-wrap: anywhere;
-      white-space: pre-wrap;
-      padding: 1rem;
-      border: 1px solid #d7deea;
-      border-radius: 0.4rem;
-      background: #f8fafc;
-    }
-
-/* research-result-style-v1: scoped presentation only */
-.research-panel > details {
-  box-sizing: border-box;
-  min-width: 0;
-  padding: 1.25rem;
-  border: 1px solid #dbe3ec;
-  border-radius: .75rem;
-  background: #fff;
-  color: #172033;
-  box-shadow: 0 2px 8px rgb(15 23 42 / 4%);
-}
-.research-panel > details > summary {
-  font-size: 1.1rem;
-  font-weight: 700;
-  cursor: pointer;
-  margin-bottom: .75rem;
-}
-.research-panel > details > p {
-  display: inline-block;
-  margin: .25rem .5rem .5rem 0;
-  padding: .35rem .6rem;
-  border-radius: .4rem;
-  background: #f1f5f9;
-  color: #475569;
-  font-size: .875rem;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.research-panel > details h3 {
-  margin: 1.2rem 0 .5rem;
-  font-size: 1rem;
-  color: #26364b;
-}
-.research-panel > details .research-summary {
-  box-sizing: border-box;
-  max-width: 100%;
-  margin: .5rem 0;
-  padding: .9rem 1rem;
-  border: 1px solid #e2e8f0;
-  border-radius: .5rem;
-  background: #f8fafc;
-  font-family: inherit;
-  font-size: .95rem;
-  line-height: 1.65;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  word-break: normal;
-}
-.research-panel > details ul {
-  padding-left: 1.25rem;
-  line-height: 1.65;
-  margin: .5rem 0;
-}
-.research-panel > details li { margin: .35rem 0; }
-.research-panel > details a {
-  color: #2455be;
-  overflow-wrap: anywhere;
-  text-underline-offset: .15em;
-}
-.research-panel > details > details {
-  margin-top: 1rem;
-  padding-top: .75rem;
-  border-top: 1px solid #e2e8f0;
-}
-.research-panel > details > details > summary {
-  cursor: pointer;
-  font-weight: 600;
-  color: #475569;
-}
-.research-panel > details summary:focus-visible,
-.research-panel > details a:focus-visible {
-  outline: 3px solid #93b4ef;
-  outline-offset: 3px;
-}
-@media (max-width: 640px) {
-  .research-panel > details { padding: .9rem; }
-  .research-panel > details > p { display: block; margin-right: 0; }
-}
-
-</style>
+<link rel="stylesheet" href="/application-form.css">
 <link rel="stylesheet" href="/review-workspace.css"><script type="module" src="/review-workspace.js" nonce="__SCRIPT_NONCE__"></script>
 <script type="module" src="/job-import-controls.js" nonce="__SCRIPT_NONCE__"></script>
 <script type="module" src="/saved-application-delete.js" nonce="__SCRIPT_NONCE__"></script>
 </head>
 <body>
   <main>
-    <h1>Application preparation</h1><p><a id="cv-library-front-link" href="/cv-library" hidden>CV Library</a></p>
-    <p class="intro">Prepare and review a local application draft before manually sending it.</p>
+    <header class="nmp-page-header"><div class="nmp-page-header__text"><h1>Application preparation</h1>
+    <p class="intro nmp-page-header__lead">Prepare and review a local application draft before manually sending it.</p></div><p class="nmp-page-header__actions"><a id="cv-library-front-link" class="nmp-button" href="/cv-library" hidden>CV Library</a></p></header>
 ${errorSummary}    <form id="application-form" method="post" action="/applications" autocomplete="on">
 <div class="form-draft-tools"><button id="clear-saved-form" type="button" class="secondary-button">Clear saved test data</button></div>
 ${renderField('jobAdvertLink', 'Job advert URL', values.jobAdvertLink, { type: 'url' })}
@@ -1330,7 +1143,7 @@ export function renderApplicationReview({
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Application review</title>
+  <title>${escapeHtml(applicationPageTitle({role, organisation: formData.organisationName}))}</title>
 <link rel="stylesheet" href="/achievement-preparation.css">
   <style>
     :root {
@@ -1846,7 +1659,7 @@ export function renderApplicationReview({
 <body>
   <main>
 
-    <h1>Application review</h1>
+    ${renderApplicationHeading({role, organisation: formData.organisationName})}
     <p>Review the prepared local draft before you send anything manually.</p>
 
     <section class="panel panel--vacancy">

@@ -64,6 +64,9 @@ async function layoutProblems(page) {
     const bar = document.querySelector('header.nmp-shell');
     if (!bar) problems.push('no top bar');
     if (bar && (bar.scrollWidth > bar.clientWidth + 1 || bar.querySelector('.nmp-shell__right').getBoundingClientRect().right > doc.clientWidth + 1)) problems.push('top bar cut off');
+    // The top bar styles its own buttons; a page's stylesheet must not give them borders or margins.
+    const restyled = bar ? [...bar.querySelectorAll('button')].filter(b => { const cs = getComputedStyle(b); return cs.borderTopWidth !== '0px' || cs.marginTop !== '0px'; }) : [];
+    if (restyled.length) problems.push(`top bar buttons restyled by the page ${restyled.length}`);
     const nameless = [...document.querySelectorAll('button, [role="button"], input[type="submit"], input[type="button"]')].filter(visible).filter(b => {
       const labelled = (b.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.textContent || '').join('');
       return !(b.textContent.trim() || b.value?.trim?.() || b.getAttribute('aria-label')?.trim() || labelled.trim() || b.getAttribute('title')?.trim());

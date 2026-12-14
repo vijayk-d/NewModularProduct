@@ -12,7 +12,7 @@ async function render(options) {
   await handler({method: 'GET', headers: {host: 'localhost'}}, {}, new URL('http://localhost/applications'));
   return html;
 }
-const cellFor = (html, id) => html.split('<tr>').find(r => r.includes('data-delete-saved-review="' + id + '"')).match(/<td data-completion-cell>.*?<\/td>/)[0];
+const cellFor = (html, id) => html.split('<tr>').find(r => r.includes('data-delete-saved-review="' + id + '"')).match(/<td data-label="Status" data-completion-cell>.*?<\/td>/)[0];
 
 test('status column marks each application from outcome, export and mail signals', async () => {
   const html = await render({
@@ -24,7 +24,7 @@ test('status column marks each application from outcome, export and mail signals
   assert.match(cellFor(html, 'a2'), />Complete<.*application pack exported/);
   assert.match(cellFor(html, 'a3'), />Complete<.*Gmail draft created/);
   assert.match(cellFor(html, 'a4'), /completion-in-progress.*>In progress</);
-  assert.match(cellFor(html, 'a4'), /class="visually-hidden"/);
+  assert.match(cellFor(html, 'a4'), /class="nmp-visually-hidden"/);
 });
 
 test('status column still renders when signals are unavailable', async () => {

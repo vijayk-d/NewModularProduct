@@ -94,13 +94,10 @@ test('reviews vacancy details and provides local cover-letter copying', async ({
     name: 'Generate application'
   }).click();
 
-  await expect(page).toHaveTitle('Application review');
-
-  await expect(
-    page.getByRole('heading', {
-      name: 'Application review'
-    })
-  ).toBeVisible();
+  // The heading names the application; "Application review" stays in the tab title and as a label.
+  await expect(page).toHaveTitle(/— Application review$/);
+  await expect(page.locator('.application-heading__label')).toHaveText('Application review');
+  await expect(page.getByRole('heading', {level: 1})).toBeVisible();
 
   await expect(
     page.getByRole('heading', {

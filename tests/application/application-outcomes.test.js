@@ -74,7 +74,7 @@ test('record, read and remove through the local server; the saved list shows the
   assert.equal((await post(api, {outcome: 'interview', occurredOn: '2099-01-01'})).status, 400);
   const saved = await (await post(api, {outcome: 'interview', occurredOn: '2026-11-17', note: 'Panel'})).json();
   assert.equal(saved.current.label, 'Interview');
-  assert.match(await (await fetch(base + '/applications')).text(), /<td data-outcome-cell>Interview \(2026-11-17\)<\/td>/);
+  assert.match(await (await fetch(base + '/applications')).text(), /<td data-label="Outcome" data-outcome-cell>Interview \(2026-11-17\)<\/td>/);
   const removed = await (await post(api + '/' + saved.current.id + '/remove', {})).json();
   assert.equal(removed.current, null);
   assert.equal((await fetch(base + '/api/reviews/unknown/outcomes')).status, 404);
