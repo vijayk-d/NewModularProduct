@@ -17,7 +17,6 @@ import {reviewFixture} from '../fixtures/cv-tailoring-fixtures.js';
 const KNOWN = {
   '/outreach-scheduling @phone': ['scrolls sideways'],
   '/cover-letter-library @phone': ['scrolls sideways'],
-  '/maintenance @phone': ['scrolls sideways'],
 };
 const expected = key => KNOWN[key] || [];
 
