@@ -5,6 +5,26 @@
 // - The link's tooltip and accessible name say the status, so colour is never the only signal.
 // - Checks every 3 seconds while a task runs, every 15 seconds otherwise, and at once when you come back to the tab.
 // - Desktop notification (turned on from the Next steps page) when a task finishes while the app is in the background.
+// Top-bar menus: click (or Enter/Space) opens and closes a menu, Escape closes it and returns focus to its button,
+// and leaving the menu closes it. aria-expanded tells screen readers whether it is open. Without this script the
+// menus still open on hover and keyboard focus (app-shell.css).
+(() => {
+  const bar = document.querySelector('header.nmp-shell');
+  if (!bar) return;
+  const menus = [...bar.querySelectorAll('.nmp-shell__menu')];
+  const set = (menu, open) => { menu.classList.toggle('is-open', open); menu.querySelector('.nmp-shell__menu-button')?.setAttribute('aria-expanded', String(open)); };
+  for (const menu of menus) {
+    const button = menu.querySelector('.nmp-shell__menu-button');
+    if (!button) continue;
+    button.setAttribute('aria-expanded', 'false');
+    button.addEventListener('click', () => { const open = !menu.classList.contains('is-open'); for (const m of menus) set(m, false); set(menu, open); });
+    menu.addEventListener('focusout', e => { if (!menu.contains(e.relatedTarget)) set(menu, false); });
+    menu.addEventListener('keydown', e => { if (e.key === 'Escape' && menu.classList.contains('is-open')) { set(menu, false); button.focus(); } });
+  }
+  document.addEventListener('click', e => { if (!bar.contains(e.target)) for (const m of menus) set(m, false); });
+  bar.classList.add('js-menus');
+})();
+
 (() => {
   const ACTIVITY_SECTION = {polish: 'polishing', domain: 'email', contacts: 'contacts', keywords: 'letter', reply: 'reply'};
   const reviewId = document.querySelector('input[name="reviewId"]')?.value || '';

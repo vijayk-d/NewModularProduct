@@ -122,7 +122,7 @@ import { createNextStepsService } from "../../application/next-steps.js";
 import { createActivityLog } from "../../application/activity-log.js";
 import { createActivityHandler } from "./activity-http.js";
 import { createNextStepsHandler } from "./next-steps-http.js";
-const APP_SHELL_CSS = readShellFile(new URL('./app-shell.css', import.meta.url), 'utf8');
+const APP_SHELL_CSS = readShellFile(new URL('./app-shell.css', import.meta.url), 'utf8') + '\n' + readShellFile(new URL('./page-kit.css', import.meta.url), 'utf8');
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { acceptRefinedCoverLetter } from '../../application/accept-refined-cover-letter.js';
 import { attachReviewPageListeners } from './review-page.js';
