@@ -1,5 +1,7 @@
 import {test as base, expect} from '@playwright/test';
 import {createServer} from 'node:http';
+import {readFileSync} from 'node:fs';
+import {attachShell} from '../../src/interfaces/http/app-shell.js';
 import {once} from 'node:events';
 import {createOutreachRepository} from '../../src/infrastructure/outreach/sqlite-outreach-repository.js';
 import {createSendQueueStore} from '../../src/infrastructure/send-queue/sqlite-send-queue-store.js';
@@ -36,7 +38,14 @@ const test = base.extend({app: async ({}, use) => {
   const sendQueueStore = createSendQueueStore({filePath: ':memory:'});
   const handler = createOutreachHttpHandler({repository: repo, contactStore: {}, getReview: id => reviews[id], gmailSendPort: sender, gmailDraftCreationPort: drafts,
     sendQueueStore, sendQueueEnabled: () => true, sendQueueOptions: {gapMs: 0}});
-  const server = createServer((req, res) => { handler(req, res, new URL(req.url, 'http://localhost')).then(done => { if (!done) { res.writeHead(404); res.end(); } }); });
+  // The shared shell and its stylesheet (with the page kit), as the real server adds them to every page.
+  const shellCss = ['app-shell.css', 'page-kit.css'].map(f => readFileSync(new URL('../../src/interfaces/http/' + f, import.meta.url), 'utf8')).join('\n');
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/app-shell.css') { res.writeHead(200, {'content-type': 'text/css'}); res.end(shellCss); return; }
+    attachShell(res, url.pathname, {NMP_ENV: 'verification'});
+    handler(req, res, url).then(done => { if (!done) { res.writeHead(404); res.end(); } });
+  });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   try { await use({url: 'http://127.0.0.1:' + server.address().port, repository, sender, drafts}); }
   finally { server.closeAllConnections(); await new Promise(r => server.close(r)); sendQueueStore.close(); repository.close(); }
@@ -66,6 +75,11 @@ test('Sending page: two applications queued, an email edited after approval is h
   await expect(page.locator('[data-send-queue-line]')).toHaveText(/Paused.*3 waiting/);
   await expect(page.locator('[data-send-queue-open] [data-send-queue-group]')).toHaveCount(2);
   await expect(page.locator('[data-send-queue-today]')).toHaveText('Nothing sent today yet.');
+  // On a phone the queued emails show as labelled cards; the page never scrolls sideways.
+  await page.setViewportSize({width: 390, height: 844});
+  await expect(page.locator('[data-send-queue-item] td[data-label="Recipient"]').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+  await page.setViewportSize({width: 1280, height: 900});
   const edited = app.repository.getById(ids['person2@alpha.test']);
   app.repository.updatePendingMessage({queueId: edited.id, expectedVersion: messageEditVersion(edited), bodyPlainText: edited.bodyPlainText + '\nP.S. edited', bodyHtml: '<p>Synthetic letter, edited.</p>'});
   expect(app.sender.commits).toEqual([]);

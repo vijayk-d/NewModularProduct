@@ -18,9 +18,10 @@ function render(data) {
     if (f.saved && !f.effective) { const w = document.createElement('small'); w.className = 'warn'; w.textContent = 'Stays off until its required features are on.'; saved.append(w); }
     const running = cell(f.running ? 'On' : 'Off', 'state ' + (f.running ? 'on' : 'off'));
     if (f.restartNeeded) { const w = document.createElement('small'); w.className = 'warn'; w.textContent = 'Restart needed'; running.append(w); }
-    const action = document.createElement('td'); const button = document.createElement('button'); button.type = 'button';
+    const action = document.createElement('td'); const button = document.createElement('button'); button.type = 'button'; button.className = 'nmp-button';
     button.textContent = f.saved ? 'Turn off' : 'Turn on'; button.setAttribute('aria-label', button.textContent + ' ' + f.label); button.disabled = busy;
     button.addEventListener('click', () => toggle(f, !f.saved)); action.append(button);
+    name.dataset.label = 'Feature'; saved.dataset.label = 'Saved'; running.dataset.label = 'Running now'; action.dataset.label = '';
     tr.append(name, saved, running, action); body.append(tr);
   }
   const list = $('dev-only'); list.replaceChildren();
