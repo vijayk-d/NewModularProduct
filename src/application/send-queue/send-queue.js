@@ -167,8 +167,8 @@ export function createSendQueue({store, sends, drafts = null, getItem, listForRe
     for (const i of items) {
       if (kindOf(i) !== 'draft' || i.state !== 'drafted' || stillDrafting.has(i.reviewId) || active.has(i.queueId)) continue;
       if (getItem(i.queueId)?.status !== 'drafted') continue; // sent or removed since
-      if (!groups.has(i.reviewId)) groups.set(i.reviewId, {reviewId: i.reviewId, organisation: i.organisation, jobTitle: i.jobTitle, count: 0});
-      groups.get(i.reviewId).count++;
+      if (!groups.has(i.reviewId)) groups.set(i.reviewId, {reviewId: i.reviewId, organisation: i.organisation, jobTitle: i.jobTitle, count: 0, items: []});
+      const g = groups.get(i.reviewId); g.count++; g.items.push(view(i)); // each draft, for the page's folded list
     }
     return [...groups.values()];
   }

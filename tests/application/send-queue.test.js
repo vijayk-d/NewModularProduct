@@ -234,7 +234,9 @@ test('drafting: queued drafts are made one at a time with draftOne and nothing i
   assert.deepEqual([f.commits, f.prepares], [[], []], 'a draft item never sends');
   const s = q.status();
   assert.deepEqual(s.open, []);
-  assert.deepEqual(s.ready, [{reviewId: 'A', organisation: 'Org A', jobTitle: 'Job A', count: 2}]);
+  assert.deepEqual(s.ready.map(({items, ...g}) => g), [{reviewId: 'A', organisation: 'Org A', jobTitle: 'Job A', count: 2}]);
+  // Each made draft is listed under its application, for the page's folded list.
+  assert.deepEqual(s.ready[0].items.map(i => [i.kind, i.state, i.queueId]).sort(), [['draft', 'drafted', 'a1'], ['draft', 'drafted', 'a2']]);
   assert.match(q.draftPreview('A').skipped[0].reason, /Already has a Gmail draft/);
   // Approving the drafted rows for sending is your separate step; once queued for sending, A is no longer "ready".
   q.pause();

@@ -501,3 +501,19 @@ test('a run resuming at the contacts step on page load opens the company People 
   expect(await page.evaluate(() => window.__opened.every(u => /linkedin\.com\/company\/.+\/people/i.test(u)))).toBe(true);
   await expect(page.locator('#automation-panel [data-automation-message]')).toContainText('LinkedIn tabs are open');
 });
+
+test('Automate clicked before the page has heard whether the send queue is on still starts a run that queues its drafts', async ({page, app}) => {
+  // The answer to "is the send queue on?" arrives late; the click comes first.
+  await page.route('**/api/send-queue', async route => { await new Promise(r => setTimeout(r, 1500)); await route.fulfill({json: {ok: true, enabled: true, drafting: true, summary: {}}}); });
+  await page.goto(app.url + '/');
+  await page.evaluate(() => {
+    const f = document.querySelector('[data-automation-start]').closest('form');
+    let id = f.elements.namedItem('jobImportId');
+    if (!id) { id = Object.assign(document.createElement('input'), {type: 'hidden', name: 'jobImportId'}); f.append(id); }
+    id.value = 'j1'; delete f.dataset.pendingReviewedAdvert;
+  });
+  await page.locator('[data-automation-approval]').getByRole('button', {name: 'Automate', exact: true}).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('jobapp.automation.run') || 'null')), {timeout: 10000}).not.toBeNull();
+  const run = await page.evaluate(() => JSON.parse(localStorage.getItem('jobapp.automation.run')));
+  expect([run.sendQueue, run.draftQueue]).toEqual([true, true]);
+});
