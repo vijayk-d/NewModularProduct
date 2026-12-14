@@ -47,6 +47,13 @@ Survey of the 20 menu pages in `NAV_GROUPS`, from the code (`rendering.js`, `rev
 - Every id, `data-` hook and existing class used by scripts and specs is kept. The System check Re-authorise button keeps its own markup (its Node test checks it exactly).
 - The Sending spec now serves the page with the shell, as the real server does, and checks the phone layout with queued emails.
 
+### Phase 3 result (14 December 2026)
+
+- **Insights, Insights data, Evidence learning, Tone outcomes, Tone tuning, Dashboard and Maintenance library** use the page kit: frame (Insights data and Dashboard at the wide 1400 px), page header, cards, kit tables and buttons, and the explanatory notes as kit information boxes. Insights data has Rebuild now and JSON in its header.
+- **Maintenance library** no longer scrolls sideways on a phone (the utility cards and long links now fit). Two pages are left on the known list: Email scheduling and Cover-letter library (Phase 4).
+- **Kit fix:** table cells wrap long values without breaking ordinary words; only the stacked phone layout breaks anywhere.
+- Dashboard sections are not folded: they stay open as before. Folding them would change what you see on opening, so it is left for a later decision.
+
 ## 3. Proposal: a shared layout kit
 
 ### 3.1 Files
