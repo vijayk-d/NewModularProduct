@@ -1,6 +1,6 @@
 # Application page layout (UI layout Phase 5): design note
 
-**Status:** confirmed by Vijay on 14 December 2026 (questions 1 to 3 answered yes). 5a built; 5b not started.
+**Status:** confirmed by Vijay on 14 December 2026 (questions 1 to 3 answered yes). 5a merged (ba7486a); 5b built behind the toggle, off by default.
 **Read with:** [UI layout design](ui-layout-design.md) (Phase 5), [design rules](design-rules.md) sections 3 and 6.
 
 ## 5a result (14 December 2026)
@@ -12,6 +12,18 @@
 - **New application form:** kit page header; its 187 lines of inline styles moved from `rendering.js` to `application-form.css` (served by the application review handler), so the frozen file is smaller. It keeps the application page's frame, because the two share `review-workspace.js`.
 
 **New question:** should the application page's sections be reordered into the rail's groups (Role, Prepare, Letter, Outreach), so the page reads top to bottom in the same order as the rail? It changes where things sit on the page, so it would go behind the 5b toggle.
+
+## 5b result (14 December 2026)
+
+Behind the toggle **Shorter application page** (`application-page-compact`, `ENABLE_APPLICATION_PAGE_COMPACT`), off by default. The shared shell lists page features on `<html data-nmp-features>`; `application-compact.js` does the rest in the browser.
+
+- **Folding:** Vacancy details (unless the role title needs confirming), Email domain (once it has a domain), CV selection (once a CV is chosen) and Tailored CV (once a version exists) show a one-line summary with **Show details**. Polishing shows its settings in one line with **Change settings**, and the **Polish cover letter** button stays visible; the settings stay open until the first polish, or while the form shows a warning.
+- **Nothing is removed:** folding only hides. The rail, a link to a section and the Next step open a folded section before moving there. Your Show/Hide choice holds until the page reloads.
+- **Automate:** while the Automate panel is on the page, CSS shows everything and hides the summaries, so a run never meets a hidden control. Automate's specs pass with the toggle on.
+- **Next step:** a slim line under the top bar with this application's next step and a Go link, from `/api/next-steps`. It shows only when a step is red or amber.
+- **Measured on the test application after a polish:** Polishing from about 3,100 px to about 200 px; the page from about 9,000 px to about 5,700 px on a desktop.
+- **Not done:** reordering the sections into the rail's groups, still open as the 5a question.
+- **With the toggle on,** two `review-workspace-v2.spec.js` tests that check the full Vacancy details fail, as expected; CI runs with the toggle off.
 
 ## 1. Purpose
 

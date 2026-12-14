@@ -20,3 +20,24 @@ export function renderApplicationHeading(values = {}) {
   if (!name) return `<h1>${PAGE_LABEL}</h1>`;
   return `<p class="application-heading__label">${PAGE_LABEL}</p><h1 class="application-heading">${escapeHtml(name)}</h1>`;
 }
+
+// One-line summaries for the shorter application page (toggle application-page-compact). Plain text: the page
+// script sets them with textContent. Missing values are left out rather than guessed.
+const join = parts => parts.map(known).filter(Boolean).join(' · ');
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+export function polishingSettingsSummary({relationship = '', length = '', model = '', tone = '', scenarios = 0, references = 0, webSearch = false} = {}) {
+  const extra = [];
+  if (scenarios > 0) extra.push(plural(scenarios, 'scenario', 'scenarios'));
+  if (references > 0) extra.push(plural(references, 'reference example', 'reference examples'));
+  if (webSearch) extra.push('web search on');
+  return join([relationship, length, model.split(' — ')[0], tone && `${clean(tone)} tone`, ...extra]) || 'Default settings';
+}
+
+export function finishedSectionSummary(key, values = {}) {
+  if (key === 'vacancy') return join([values.role, values.organisation, values.location]);
+  if (key === 'email') return known(values.domain) ? `Email domain: ${clean(values.domain)}` : '';
+  if (key === 'cv') return known(values.cv) ? `CV: ${clean(values.cv)}` : '';
+  if (key === 'tailored') return known(values.version) ? `Tailored CV: ${clean(values.version)}` : '';
+  return '';
+}

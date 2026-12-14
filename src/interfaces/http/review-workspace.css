@@ -330,3 +330,13 @@ html.review-workspace #polishing-model[data-workspace-choice-carrier],html.revie
 
 /* UI layout phase 5a: application heading and section group headings. */
 .review-workspace .application-heading__label{margin:0 0 .15rem;color:#526474;font-size:.8rem;font-weight:650;text-transform:uppercase;letter-spacing:.05em}
+
+/* Shorter application page (toggle application-page-compact; application-compact.js). Folding only hides, and never
+   while the Automate panel is on the page. */
+.review-workspace .compact-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;margin:0 0 10px;padding:8px 12px;background:#f6f8fb;border:1px solid var(--ui-line,#d8e0ea);border-radius:8px}
+.review-workspace .compact-summary__text{color:#334155;overflow-wrap:anywhere;min-width:0}
+.review-workspace:not(:has(#automation-panel)) [data-compact-fold="folded"] [data-compact-setting]{display:none!important}
+.review-workspace:has(#automation-panel) .compact-summary{display:none}
+.review-workspace .compact-next{position:sticky;top:calc(var(--nmp-shell-h,0px) + 4px);z-index:5;margin:0 0 14px;padding:8px 12px;border-radius:8px;background:#eef4ff;border:1px solid #bfd3f5;box-shadow:0 2px 6px rgb(15 23 42 / 6%)}
+.review-workspace .compact-next[data-level="red"]{background:#fff1f2;border-color:#f1b5bd}
+.review-workspace .compact-next[data-level="amber"]{background:#fff8e6;border-color:#ecd08a}

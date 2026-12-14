@@ -1,3 +1,4 @@
+import {enhanceCompactPage} from './application-compact.js';
 // workspace-v2: presentation and local UI preferences only; no API calls, submits or application-record/credential writes.
 const labels=[['vacancy','Vacancy details'],['email','Email domain'],['cv','CV selection'],['tailored','Tailored CV'],['questions','Application questions'],['achievements','Achievements'],['research','Research'],['polishing','Polishing'],['proposal','Proposal'],['letter','Current letter'],['contacts','Linked/imported contacts'],['organisation','Organisation contacts'],['queue','Outreach queue'],['history','Sent history'],['outcome','Outcome'],['reply','Reply assistant'],['import','Imported advert']];
 const pathFor={reply:'M4 5h16v11H9l-5 4z M10 8l-3 3 3 3 M7 11h8',questions:'M4 5h16v11H9l-5 4z M8 9h8 M8 12h5',outcome:'M5 21V4 M5 4h11l-2 4 2 4H5',vacancy:'M4 6h16v14H4z M8 6V3h8v3',email:'M3 5h18v14H3z M3 6l9 7 9-7',cv:'M6 3h9l4 4v14H6z M9 12h7 M9 16h7',tailored:'M6 3h9l4 4v14H6z M9 17l5-5 2 2-5 5H9z',achievements:'M12 3l3 6 6 1-4 5 1 6-6-3-6 3 1-6-4-5 6-1z',research:'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14 M15 15l6 6',polishing:'M4 20l5-1L20 8l-4-4L5 15z M14 6l4 4',proposal:'M5 3h14v18H5z M8 8h8 M8 12h8 M8 16h5',letter:'M4 4h16v16H4z M7 8h10 M7 12h10 M7 16h7',contacts:'M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M2 21v-3a7 7 0 0 1 14 0v3 M18 7a3 3 0 0 1 0 6 M19 16a5 5 0 0 1 3 5',organisation:'M4 21V3h16v18 M8 7h2 M14 7h2 M8 11h2 M14 11h2 M10 21v-5h4v5',queue:'M5 5h16 M5 12h16 M5 19h16 M2 5h0 M2 12h0 M2 19h0',history:'M3 12a9 9 0 1 0 3-7 M3 3v6h6 M12 7v6l4 2',import:'M12 3v12 M7 10l5 5 5-5 M4 15v6h16v-6'};
@@ -153,5 +154,7 @@ export function enhanceWorkspaceV2(doc=document){
  sectionNav(doc);
  // Sections and sub-sections added later (Tailored CV steps, Outcome, Application questions) join the rail.
  const main=doc.querySelector('main'),win=doc.defaultView;
+ // Shorter application page, when its toggle is on (application-compact.js).
+ if(!doc.__compactPage){doc.__compactPage=true;try{enhanceCompactPage(doc);}catch(error){console.error('Shorter application page failed; the full page stays.',error);}}
  if(main&&win?.MutationObserver&&!doc.__workspaceRailObserver){let timer=0;doc.__workspaceRailObserver=new win.MutationObserver(()=>{win.clearTimeout(timer);timer=win.setTimeout(()=>{try{sectionNav(doc);}catch{}},150);});doc.__workspaceRailObserver.observe(main,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});}
 }
