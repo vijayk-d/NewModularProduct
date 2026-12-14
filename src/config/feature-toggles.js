@@ -28,10 +28,14 @@ export const FEATURES = Object.freeze([
   { id: 'tone-similarity', env: 'ENABLE_TONE_SIMILARITY', label: 'Tone advisor: adverts like this one', description: 'Adds one more signal to the tone suggestion: the tone you chose for the most similar adverts among your earlier applications (word matching on this PC; no download, no provider call, no cost). Needs at least 20 earlier applications with a recorded tone. Tone tuning shows how often it would have matched your choices. Advice only: it never changes your Letter tone.', risk: 'local' },
   { id: 'background-send-queue', env: 'ENABLE_BACKGROUND_SEND_QUEUE', requires: ['gmail-sending'], label: 'Background send queue', description: 'Adds Approve and queue for sending to each application\'s Outreach queue and a Sending page. You approve an application\'s emails once; JobApp sends them one at a time in the background while you move on. No retries: a problem pauses the queue; an email changed after approval is held for you. At most 100 a day.', risk: 'sends-email' },
   { id: 'outreach-targeting', env: 'ENABLE_OUTREACH_TARGETING', label: 'Targeted contact ticks', description: 'Ticks fewer, better contacts for you: the job poster, up to 5 recruiters or talent people and up to 10 decision-makers in your areas (delivery, programme, PMO, change, transformation, digital, technology), closest to the advert first. Others are listed but not ticked, and anyone emailed in the last 14 days is shown but not ticked. Nothing is blocked; your own ticks always win.' },
+  { id: 'application-page-compact', env: 'ENABLE_APPLICATION_PAGE_COMPACT', label: 'Shorter application page', description: 'On the application page, finished sections (Vacancy details, Email domain, CV selection, Tailored CV) and the polishing settings fold to one-line summaries, and the next step shows at the top. Nothing is removed: every control is one click away, and the rail opens the section you choose. Folding pauses while Automate runs.', risk: 'local' },
   { id: 'job-scout-ai', env: 'ENABLE_JOB_SCOUT_AI', requires: ['job-scout'], label: 'Job Scout AI second opinion', description: 'Lets a manual Job Scout run ask Perplexity about the top ten adverts, within the spending limit you set for that run (paid API call, shown as an estimate first, never retried).', risk: 'paid-api' }
 ]);
 
 // Features that the code currently limits to development on port 3000. Shown on the page, not switchable.
+// Features the page script needs to know about. The shared shell lists the enabled ones on <html data-nmp-features>.
+export const PAGE_FEATURES = Object.freeze(['application-page-compact']);
+
 export const DEVELOPMENT_ONLY = Object.freeze([
   { id: 'template-cover-letter', env: null, label: 'Template cover letter', description: 'Local template-based cover-letter documents.' }
 ]);

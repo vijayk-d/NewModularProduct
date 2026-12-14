@@ -1,6 +1,6 @@
 // Shared application shell: one floating top navigation bar and a clear environment marker
 // (colour, badge, production tab title) on every HTML page. Pure HTML/CSS, no client script.
-import { featureEnabled } from '../../config/feature-toggles.js';
+import { featureEnabled, PAGE_FEATURES } from '../../config/feature-toggles.js';
 
 const icon = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${d}"/></svg>`;
 const I = Object.freeze({
@@ -91,7 +91,8 @@ export function renderShell(pathname = '/', env = process.env, { skipTo = '' } =
 export function injectShell(html, pathname, env = process.env, extras = {}) {
   if (typeof html !== 'string' || html.includes('data-nmp-shell=') || !/<body[\s>]/i.test(html) || !/<\/head>/i.test(html)) return html;
   const e = shellEnvironment(env);
-  let out = html.replace(/<html(?=[\s>])/i, `<html data-nmp-env="${e.id}"`);
+  const pageFeatures = PAGE_FEATURES.filter(id => featureEnabled(id, env)).join(' ');
+  let out = html.replace(/<html(?=[\s>])/i, `<html data-nmp-env="${e.id}"${pageFeatures ? ` data-nmp-features="${pageFeatures}"` : ''}`);
   if (!/<html[\s>]/i.test(html)) out = out.replace(/<head(?=[\s>])/i, `<head data-nmp-env="${e.id}"`);
   if (e.id === 'production') out = out.replace(/<title>/i, '<title>PRODUCTION · ');
   out = out.replace(/<\/head>/i, '<link rel="stylesheet" href="/app-shell.css"></head>');

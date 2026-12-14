@@ -90,6 +90,12 @@
     ],
     "src/config/feature-toggles.js": [
       "next-steps.spec.js"
+    ],
+    "src/interfaces/http/application-compact.js": [
+      "application-compact.spec.js"
+    ],
+    "src/interfaces/http/application-summary-view.js": [
+      "application-compact.spec.js"
     ]
   },
   "ignoreRoutes": [

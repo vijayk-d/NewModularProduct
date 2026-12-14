@@ -18,3 +18,20 @@ test('missing or "Not specified" values fall back to the plain heading', () => {
 test('names are escaped', () => {
   assert.match(renderApplicationHeading({role: '<script>x</script>', organisation: 'A & B'}), /&lt;script&gt;x&lt;\/script&gt; · A &amp; B/);
 });
+
+test('polishing settings summary names each setting and leaves out empty ones', async () => {
+  const {polishingSettingsSummary} = await import('../../../src/interfaces/http/application-summary-view.js');
+  assert.equal(polishingSettingsSummary({relationship: 'Agency', length: 'Standard senior', model: 'Claude Haiku 5.5 (Anthropic) — $0.004 token subtotal', tone: 'Professional and evidence-led', scenarios: 2, references: 1, webSearch: true}),
+    'Agency · Standard senior · Claude Haiku 5.5 (Anthropic) · Professional and evidence-led tone · 2 scenarios · 1 reference example · web search on');
+  assert.equal(polishingSettingsSummary({}), 'Default settings');
+});
+
+test('finished-section summaries say what was chosen, and nothing when it is missing', async () => {
+  const {finishedSectionSummary} = await import('../../../src/interfaces/http/application-summary-view.js');
+  assert.equal(finishedSectionSummary('vacancy', {role: 'Delivery Manager', organisation: 'Example Ltd', location: 'Not specified'}), 'Delivery Manager · Example Ltd');
+  assert.equal(finishedSectionSummary('email', {domain: 'example.com'}), 'Email domain: example.com');
+  assert.equal(finishedSectionSummary('email', {domain: ' '}), '');
+  assert.equal(finishedSectionSummary('cv', {cv: 'Project Manager'}), 'CV: Project Manager');
+  assert.equal(finishedSectionSummary('tailored', {version: 'Version 2, built 14 Dec 2026'}), 'Tailored CV: Version 2, built 14 Dec 2026');
+  assert.equal(finishedSectionSummary('other', {}), '');
+});
