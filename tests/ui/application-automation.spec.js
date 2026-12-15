@@ -517,3 +517,31 @@ test('Automate clicked before the page has heard whether the send queue is on st
   const run = await page.evaluate(() => JSON.parse(localStorage.getItem('jobapp.automation.run')));
   expect([run.sendQueue, run.draftQueue]).toEqual([true, true]);
 });
+
+test('a slow Generate application (over 15 seconds) is not reported as "did not start"', async ({page, app}) => {
+  test.setTimeout(60000);
+  const posts = [];
+  await page.route('**/applications', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    posts.push(1); await new Promise(r => setTimeout(r, 18000));
+    return route.fulfill({contentType: 'text/html', body: '<!doctype html><title>Generated</title><p>Generated</p>'});
+  });
+  await seed(page, run('generate', {status: 'stopped', reviewId: '', done: ['prepare']}));
+  await page.goto(app.url + '/');
+  // Fill every required field, then continue the run, as you would after a stop.
+  await page.evaluate(() => { for (const e of document.querySelectorAll('#application-form :invalid')) e.value = e.type === 'url' ? 'https://example.test/job' : 'Example'; });
+  await page.locator('#automation-panel').getByRole('button', {name: 'Continue automation'}).click();
+  await expect.poll(() => posts.length, {timeout: 10000}).toBe(1);
+  await page.waitForTimeout(16500); // past the old 15-second check, with the server still working
+  const state = await page.evaluate(() => JSON.parse(localStorage.getItem('jobapp.automation.run') || '{}'));
+  expect(state.status).toBe('running');
+  expect(state.message || '').not.toMatch(/did not start/);
+  await expect(page).toHaveTitle('Generated', {timeout: 10000});
+  expect(posts.length).toBe(1);
+});
+
+test('Generate application with an empty required field stops and names the field', async ({page, app}) => {
+  await seed(page, run('generate', {reviewId: '', done: ['prepare']}));
+  await page.goto(app.url + '/');
+  await expect(page.locator('#automation-panel [data-automation-message]')).toHaveText(/did not start: Job title needs attention/, {timeout: 25000});
+});

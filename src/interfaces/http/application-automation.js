@@ -328,10 +328,10 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
         if (run.generateSubmittedAt) return stop('Generate application did not complete. Check the form, then press Generate application yourself, or End automation.');
         const submit = f.querySelector('button[type="submit"]');
         write({...read(), generateSubmittedAt: now(), message: 'Generating the application. This page will reload.'});
-        f.requestSubmit(submit);
-        // A real submit leaves this page; still here after 15 seconds means the form refused it (for example evidence still loading).
-        await wait(15000);
-        if (doc.getElementById('application-form') === f) { const why = [doc.getElementById('achievement-status')?.textContent, f.querySelector('.stored-advert-pending-notice:not([hidden])')?.textContent].filter(Boolean).join(' '); write({...read(), generateSubmittedAt: 0}); return stop('Generate application did not start. ' + (why ? 'The form says: ' + why.slice(0, 200) + ' ' : '') + 'Check the form, then Continue automation.'); }
+        // Generating can take well over 15 seconds (organisation research), so judge the submit itself: once the browser sends the form, the next page carries on.
+        let sent = null; const onSubmit = e => win.setTimeout(() => { sent = !e.defaultPrevented; }, 0); doc.addEventListener('submit', onSubmit); f.requestSubmit(submit);
+        await until(() => sent !== null, 15000); doc.removeEventListener('submit', onSubmit); if (sent) return 'navigating';
+        if (doc.getElementById('application-form') === f) { const bad = f.querySelector(':invalid'); if (bad) { write({...read(), generateSubmittedAt: 0}); return stop('Generate application did not start: ' + ((bad.labels?.[0]?.textContent || bad.name || 'a field').replace(/\s+/g, ' ').trim().slice(0, 80)) + ' needs attention (' + bad.validationMessage + '). Fix it, then Continue automation.'); } const why = [doc.getElementById('achievement-status')?.textContent, f.querySelector('.stored-advert-pending-notice:not([hidden])')?.textContent].filter(Boolean).join(' '); write({...read(), generateSubmittedAt: 0}); return stop('Generate application did not start. ' + (why ? 'The form says: ' + why.slice(0, 200) + ' ' : '') + 'Check the form, then Continue automation.'); }
         return 'navigating';
       }
       if (!reviewId()) return stop('The application page did not load after Generate application.');
