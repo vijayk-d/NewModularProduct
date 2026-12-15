@@ -82,3 +82,30 @@ test('the rail and the Automate panel open folded sections', async ({page, app})
   await expect(page.locator('#workspace-section-cv')).toHaveAttribute('data-compact-fold', 'open');
   await expect(page.locator('.cv-active-summary')).toBeVisible();
 });
+
+// 5c: the long lists (docs/application-page-compact-lists-design.md).
+test('long lists: sent history folds once loaded, unfinished contacts stay open, the queue starts at 10 rows', async ({page, app}) => {
+  process.env[KEY] = 'true';
+  await page.route('**/api/outreach-queue/send-history**', route => route.fulfill({json: {ok: true, items: [{fullName: 'Test Person', email: 'test@example.com', subject: 'Hello', action: 'send', sentAt: '2026-12-14T10:00:00Z'}], total: 3, page: 1, pages: 1}}));
+  await page.goto(app.url + '/applications/r1');
+  const history = page.locator('section:has(.sent-history-table)');
+  await expect(history).toHaveAttribute('data-compact-fold', 'folded');
+  await expect(history.locator('.compact-summary')).toContainText('Sent history: 3 recorded sends');
+  await expect(history.locator('.sent-history-table')).toBeHidden();
+  await history.getByRole('button', {name: 'Show details'}).click();
+  await expect(history.locator('.sent-history-table')).toBeVisible();
+  // No contact is linked yet, so the contacts section stays open, and linking one does not fold it under your hands.
+  const contacts = page.locator('section:has(form[action="/recruiter-contacts/link"])');
+  await expect(contacts.locator('form[action="/recruiter-contacts/link"]')).toBeVisible();
+  await contacts.evaluate(s => { const t = document.createElement('table'); t.className = 'contact-editor-table'; t.innerHTML = '<tbody><tr data-contact-id="c1"><td>x</td></tr></tbody>'; s.append(t); });
+  await page.waitForTimeout(400);
+  await expect(contacts.locator('form[action="/recruiter-contacts/link"]')).toBeVisible();
+  await expect(page.locator('[data-queue-page-size]')).toHaveValue('10');
+});
+
+test('long lists: toggle off keeps the queue at its usual 50 rows and folds nothing', async ({page, app}) => {
+  process.env[KEY] = 'false';
+  await page.goto(app.url + '/applications/r1');
+  await expect(page.locator('[data-queue-page-size]')).toHaveValue('50');
+  await expect(page.locator('[data-compact-fold]')).toHaveCount(0);
+});

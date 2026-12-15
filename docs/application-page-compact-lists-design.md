@@ -1,7 +1,16 @@
 # Shorter application page, part 2 (5c): design note
 
-**Status:** draft for Vijay to confirm (15 December 2026). Nothing built yet.
+**Status:** confirmed by Vijay on 15 December 2026 (proposals and questions 1 to 3 accepted as written). Built on feat/ui-layout-phase5c, behind the same toggle, off by default.
 **Read with:** [application page layout design](application-page-layout-design.md) (5b result), [design rules](design-rules.md).
+
+## 5c result (15 December 2026)
+
+- Built as proposed, in `application-compact.js` (new `FOLDS` entries and the widened Polishing rule), `application-summary-view.js` (summary text) and `outreach-queue-browser.js` (10 rows per page).
+- **Change from the note:** Organisation contacts folds through the same summary bar as the other sections, so `organisation-contacts-collapse.js` is unchanged.
+- **Sticky open:** a long-list section that is unfinished when the page loads (for example, no contact linked yet) stays open until the page reloads, so it never folds while you work in it. Sent history is judged once its list has loaded.
+- **The queue's usual size was 50 rows, not 25** as the note first said; the toggle-off default stays 50.
+- **Tests:** unit tests for the new summaries; `application-compact.spec.js` now has 6 tests. With the toggle on, Automate's and the Outreach queue's specs pass (38 tests). `test:changed` passed (172 tests).
+- **Not measured on a real application:** the development app was stopped. Try it on the Costa Coffee application; the expected result is about 8,000 px, down from 29,000.
 
 ## 1. Why
 
@@ -32,7 +41,7 @@ Everything stays behind the same toggle (`application-page-compact`), off by def
 | Polishing (5b rule widened) | Once the letter has been polished at least once, that is, a proposal **or** a previous polishing attempt is on the page, and the form shows no warning | Same settings line as 5b | **Polish cover letter** button |
 | Linked/imported contacts | Once at least one contact is linked | "38 linked contacts · 12 imported, not linked" | Nothing else |
 | Organisation contacts | Always folded on load when it has contacts (the panel's own open-when-it-has-contacts rule is skipped in compact mode) | Its existing heading, for example "Organisation contacts (23)" | Nothing else |
-| Outreach queue | Never folds: it is where outreach happens | Not applicable | Everything. In compact mode the table starts at **10 rows per page** instead of 25 (10 is added to Rows per page). A page size you pick yourself still wins, as today. |
+| Outreach queue | Never folds: it is where outreach happens | Not applicable | Everything. In compact mode the table starts at **10 rows per page** instead of 50 (10 is added to Rows per page). A page size you pick yourself still wins, as today. |
 | Sent history | Once it has at least one sent email | "10 sent emails · latest 14 Dec" | Nothing else |
 | Selected achievement evidence | Once a cover letter draft exists | "12 achievements selected" | Nothing else |
 | Imported LinkedIn advert | Always, once imported | "Imported advert: Lead Agile Delivery Manager" | Nothing else |
@@ -58,7 +67,7 @@ Everything stays behind the same toggle (`application-page-compact`), off by def
   - the contacts, organisation and history sections fold with the right summary, and Show details opens them;
   - a rail link opens a folded contacts section;
   - with the Automate panel present, everything shows;
-  - the queue starts at 10 rows in compact mode and at 25 with the toggle off.
+  - the queue starts at 10 rows in compact mode and at 50 with the toggle off.
 - With the toggle off, every existing spec still passes. Automate's specs also pass with the toggle on, as in 5b.
 
 ## 5. Risks

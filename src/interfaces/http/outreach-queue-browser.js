@@ -14,8 +14,10 @@ function startOutreachQueue() {
   const queueListUrl='/api/outreach-queue'+(scopeReviewId?'?reviewId='+encodeURIComponent(scopeReviewId):'');
   let refreshGeneration=0,leaving=false;
   // Server-side paging: the table shows one page; filters and sorting run on the server before paging.
-  const pageSizes=[25,50,100,200],storedSize=Number(globalThis.localStorage?.getItem?.('outreachQueuePageSize'));
-  const view={offset:0,limit:pageSizes.includes(storedSize)?storedSize:50,q:'',status:'',sort:'queued',total:0};
+  // Shorter application page (application-page-compact, 5c): the application's queue starts at 10 rows; a size you picked wins.
+  const pageSizes=[10,25,50,100,200],storedSize=Number(globalThis.localStorage?.getItem?.('outreachQueuePageSize'));
+  const compactQueue=!standalone&&String(document.documentElement?.dataset?.nmpFeatures||'').split(/\s+/).includes('application-page-compact');
+  const view={offset:0,limit:pageSizes.includes(storedSize)?storedSize:compactQueue?10:50,q:'',status:'',sort:'queued',total:0};
   // Ticked rows by id, kept across pages; values are the latest copy of the row (null until loaded).
   const selected=new Map();
   if (document.__outreachQueueAttached) return;
@@ -37,7 +39,7 @@ function startOutreachQueue() {
     <button type="button" data-queue-search-go aria-label="Run queue search">Search</button>
     <label>Status <select data-queue-status-filter aria-label="Filter by status"><option value="">All statuses</option></select></label>
     <label>Sort <select data-queue-sort aria-label="Sort queue"><option value="queued">Queue order (oldest first)</option><option value="newest">Newest first</option><option value="name">Name</option><option value="status">Status</option><option value="organisation">Organisation</option></select></label>
-    <label>Rows per page <select data-queue-page-size aria-label="Rows per page"><option>25</option><option>50</option><option>100</option><option>200</option></select></label>
+    <label>Rows per page <select data-queue-page-size aria-label="Rows per page"><option>10</option><option>25</option><option>50</option><option>100</option><option>200</option></select></label>
     <button type="button" data-queue-page="prev" aria-label="Previous page">Previous</button>
     <span data-queue-page-info aria-live="polite"></span>
     <button type="button" data-queue-page="next" aria-label="Next page">Next</button>

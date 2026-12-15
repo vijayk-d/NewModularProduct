@@ -35,3 +35,18 @@ test('finished-section summaries say what was chosen, and nothing when it is mis
   assert.equal(finishedSectionSummary('tailored', {version: 'Version 2, built 14 Dec 2026'}), 'Tailored CV: Version 2, built 14 Dec 2026');
   assert.equal(finishedSectionSummary('other', {}), '');
 });
+
+test('long-list summaries (5c) count what is there and say nothing when it is empty', async () => {
+  const {finishedSectionSummary: s} = await import('../../../src/interfaces/http/application-summary-view.js');
+  assert.equal(s('contacts', {linked: 38, available: 12}), '38 linked contacts · 12 imported, not linked');
+  assert.equal(s('contacts', {linked: 1, available: 0}), '1 linked contact');
+  assert.equal(s('contacts', {linked: 0, available: 5}), '');
+  assert.equal(s('organisation', {heading: 'Organisation contacts (23)'}), 'Organisation contacts (23)');
+  assert.equal(s('history', {status: '1130 recorded sends'}), 'Sent history: 1130 recorded sends');
+  assert.equal(s('history', {status: ''}), '');
+  assert.equal(s('achievements', {count: 12}), '12 achievements selected');
+  assert.equal(s('achievements', {count: 1}), '1 achievement selected');
+  assert.equal(s('achievements', {count: 0}), '');
+  assert.equal(s('import', {job: 'Lead Agile Delivery Manager'}), 'Imported advert: Lead Agile Delivery Manager');
+  assert.equal(s('import', {}), 'Imported advert');
+});

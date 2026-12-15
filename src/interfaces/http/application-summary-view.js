@@ -39,5 +39,14 @@ export function finishedSectionSummary(key, values = {}) {
   if (key === 'email') return known(values.domain) ? `Email domain: ${clean(values.domain)}` : '';
   if (key === 'cv') return known(values.cv) ? `CV: ${clean(values.cv)}` : '';
   if (key === 'tailored') return known(values.version) ? `Tailored CV: ${clean(values.version)}` : '';
+  if (key === 'contacts') {
+    const linked = Math.max(0, Number(values.linked) || 0), available = Math.max(0, Number(values.available) || 0);
+    if (!linked) return '';
+    return [plural(linked, 'linked contact', 'linked contacts'), available ? `${available} imported, not linked` : ''].filter(Boolean).join(' · ');
+  }
+  if (key === 'organisation') return known(values.heading);
+  if (key === 'history') return known(values.status) ? `Sent history: ${clean(values.status)}` : '';
+  if (key === 'achievements') { const n = Math.max(0, Number(values.count) || 0); return n ? `${plural(n, 'achievement', 'achievements')} selected` : ''; }
+  if (key === 'import') return known(values.job) ? `Imported advert: ${clean(values.job)}` : 'Imported advert';
   return '';
 }

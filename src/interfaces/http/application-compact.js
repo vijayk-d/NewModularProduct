@@ -38,14 +38,40 @@ export const FOLDS = Object.freeze([
     summary: s => finishedSectionSummary('tailored', {version: text(versionOption(s))})},
   {key: 'polishing', find: doc => doc.querySelector('.refinement-panel'), label: ['Change settings', 'Hide settings'],
     keep: s => s.querySelector('form button[type="submit"]'),
-    // Settings stay open until the first polish, and whenever the form shows a warning.
-    finished: s => Boolean(s.ownerDocument.querySelector('.refinement-proposal')) && !s.querySelector('form [role="alert"]:not(:empty), form [aria-invalid="true"]'),
+    // Settings stay open until the first polish (a proposal or an earlier attempt is on the page), and whenever the form shows a warning.
+    finished: s => Boolean(s.ownerDocument.querySelector('.refinement-proposal, .polishing-attempt-summary')) && !s.querySelector('form [role="alert"]:not(:empty), form [aria-invalid="true"]'),
     summary: s => { const f = s.querySelector('form'); if (!f) return '';
       const option = name => text(f.querySelector(`select[name="${name}"]`)?.selectedOptions?.[0]);
       return polishingSettingsSummary({relationship: choiceLabel(f, 'advertiserRelationship'), length: choiceLabel(f, 'letterLengthMode'), model: option('polishingModel'), tone: option('letterTone'),
         scenarios: count(f.querySelector('input[name="scenarioSelections"]')), references: count(f.querySelector('input[name="writingReferenceSelections"]')),
-        webSearch: Boolean(f.querySelector('input[type="checkbox"][name="webSearchEnabled"]')?.checked)}); }}
+        webSearch: Boolean(f.querySelector('input[type="checkbox"][name="webSearchEnabled"]')?.checked)}); }},
+  // 5c: the long lists. "sticky": a section open at page load because it was not finished stays open until the page
+  // reloads, so linking the first contact (for example) does not fold the section under your hands.
+  {key: 'contacts', sticky: true, find: doc => doc.querySelector('form[action="/recruiter-contacts/link"]')?.closest('section'),
+    finished: s => linkedContacts(s) > 0,
+    summary: s => finishedSectionSummary('contacts', {linked: linkedContacts(s), available: people(s.querySelectorAll('form[action="/recruiter-contacts/link"] tbody tr'))})},
+  {key: 'organisation', sticky: true, find: doc => doc.querySelector('.organisation-contact-summary'),
+    finished: s => Number(s.querySelector('details.organisation-contact-details')?.dataset.contactCount || 0) > 0,
+    summary: s => finishedSectionSummary('organisation', {heading: text(s.querySelector('h2'))})},
+  // History loads after the page, so it is judged once its status line is filled in.
+  {key: 'history', sticky: true, ready: s => Boolean(text(s.querySelector('[data-history-status]'))), find: doc => doc.querySelector('.sent-history-table')?.closest('section'),
+    finished: s => Boolean(s.querySelector('.sent-history-table tbody tr')),
+    // With no rows the status line may be an error message, which is no summary.
+    summary: s => s.querySelector('.sent-history-table tbody tr') ? finishedSectionSummary('history', {status: text(s.querySelector('[data-history-status]')).split(' · ')[0]}) : ''},
+  {key: 'achievements', sticky: true, find: doc => doc.querySelector('.achievement-selection-summary'),
+    finished: s => Boolean(text(s.ownerDocument.getElementById('cover-letter-draft'))),
+    summary: s => finishedSectionSummary('achievements', {count: s.querySelectorAll(':scope > details').length})},
+  {key: 'import', sticky: true, find: doc => doc.getElementById('workspace-section-import') || [...doc.querySelectorAll('main section')].find(x => /^Imported.*advert/.test(text(x.querySelector(':scope > h2')))),
+    finished: () => true,
+    summary: s => finishedSectionSummary('import', {job: detail(s, 'Job')})}
 ]);
+// Counts people, not rows: one contact can have a row for each email candidate.
+function people(rows) {
+  const seen = new Set();
+  [...rows].forEach((row, i) => seen.add(row.dataset.contactId || row.dataset.clientKey || row.dataset.candidateKey || 'row:' + i));
+  return seen.size;
+}
+const linkedContacts = s => people([...s.querySelectorAll('table.contact-editor-table')].filter(t => !t.closest('form')).flatMap(t => [...(t.tBodies[0]?.rows || [])]));
 function versionOption(section) {
   const select = [...section.querySelectorAll('select')].find(s => [...s.options].some(o => /^Version \d/.test(o.text)));
   const usable = select ? [...select.options].filter(o => !o.disabled && /^Version \d/.test(o.text)) : [];
@@ -64,6 +90,7 @@ function markSettings(container, keep) {
 export function enhanceCompactPage(doc = document) {
   if (!compactEnabled(doc) || !doc.querySelector('.refinement-panel, .panel--vacancy')) return null;
   const chosen = new Map(); // key -> true (open) / false (folded) once you click; your choice wins until the page reloads
+  const seen = new Set(), stayOpen = new Set(); // sticky folds that were unfinished when first seen stay open
   const hash = () => String(doc.defaultView?.location?.hash || '').slice(1);
   const initialTarget = hash();
   function bar(section, fold) {
@@ -83,7 +110,8 @@ export function enhanceCompactPage(doc = document) {
     for (const fold of FOLDS) {
       const section = fold.find(doc);
       if (!section || section.hidden) continue;
-      const finished = fold.finished(section);
+      let finished = fold.finished(section);
+      if (fold.sticky) { if (!seen.has(fold.key) && (!fold.ready || fold.ready(section))) { seen.add(fold.key); if (!finished) stayOpen.add(fold.key); } if (stayOpen.has(fold.key)) finished = false; }
       const targeted = initialTarget && (section.id === initialTarget || section.querySelector(`[id="${CSS.escape(initialTarget)}"]`));
       const open = chosen.has(fold.key) ? chosen.get(fold.key) : !finished || Boolean(targeted);
       const summary = fold.summary(section) || '';
