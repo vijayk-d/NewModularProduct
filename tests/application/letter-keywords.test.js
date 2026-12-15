@@ -153,3 +153,20 @@ test('names not to highlight: the advertiser, and capitalised names the advert d
   assert.ok(names.some(n => /Arabia Insurance/.test(n)));
   assert.ok(!names.some(n => /Scaled Agile Framework/.test(n)), 'a phrase the advert uses stays highlightable');
 });
+
+test('the built-in reader understands client-facing and solutions adverts, and their "Nice to have, but not required" list', async () => {
+  const {localAdvertRequirements} = await import('../../src/domain/keywords/advert-requirements.js');
+  const advert = ['Your Role', 'As a Client Delivery Lead, you are the bridge between customer needs and technical execution in enterprise deals.',
+    'What You Will Be Doing', 'Running and delivering high quality POCs in a timely manner', 'Leading and owning the full implementation cycle from kick-off to go-live',
+    'Architecting, building, and deploying bespoke AI agents', 'Acting as a trusted advisor for your portfolio comprised of multiple clients',
+    'What You Bring', 'Experience in a client-facing technical role, such as Solutions Engineering or Technical Account Management',
+    'Technical fluency (APIs, Javascript etc) and understanding of data systems', 'Advanced analytical and problem-solving skills',
+    'Nice to have, but not required:', 'Familiarity with RevOps workflows and systems, including CRMs',
+    'What We Offer', '24 days holiday per year + bank holidays'].join('\n');
+  const found = Object.fromEntries(localAdvertRequirements(advert, {organisationName: 'Kernel'}).map(r => [r.term, r.priority]));
+  for (const term of ['Proof of concept', 'Implementation', 'AI agents', 'Trusted advisor', 'Client-facing delivery', 'Solutions engineering', 'Technical account management', 'APIs', 'JavaScript', 'Data systems', 'Problem-solving'])
+    assert.equal(found[term], 'essential', term);
+  assert.equal(found.RevOps, 'desirable');
+  assert.equal(found.CRM, 'desirable');
+  assert.equal(found['Financial services'], undefined, 'bank holidays are not banking');
+});
