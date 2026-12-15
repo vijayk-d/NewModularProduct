@@ -90,6 +90,33 @@ const VOCABULARY = [
   ['Continuous improvement', 'skill', ['process improvement']],
   ['Dependency management', 'skill', ['dependencies']],
   ['Cross-functional delivery', 'skill', ['cross-functional teams', 'cross functional teams', 'multidisciplinary teams', 'multi-disciplinary teams']],
+  // Client-facing, solutions and technical delivery roles (added 15 Dec 2026: adverts like "Client Delivery Lead" gave the
+  // built-in reader almost nothing when the AI reading had failed).
+  ['Client-facing delivery', 'skill', ['client-facing', 'client facing', 'customer-facing', 'customer facing', 'client delivery', 'customer delivery']],
+  ['Proof of concept', 'skill', ['proofs of concept', 'POC', 'POCs', 'PoC', 'PoCs', 'pilots']],
+  ['Implementation', 'skill', ['implementations', 'implementation cycle', 'implementation projects', 'go-live', 'go live', 'kick-off to go-live', 'deployment']],
+  ['Solutions engineering', 'skill', ['solutions engineer', 'solution design', 'solution architecture', 'solutions architecture', 'technical solutions', 'solutioning']],
+  ['Technical account management', 'skill', ['technical account manager', 'account management', 'key account management']],
+  ['Pre-sales', 'skill', ['presales', 'pre sales', 'sales cycles', 'late-stage cycles', 'account executives', 'sales engineering']],
+  ['Consulting', 'skill', ['consultancy', 'advisory']],
+  ['Trusted advisor', 'skill', ['trusted adviser', 'trusted customer relationships', 'trusted relationships']],
+  ['Customer relationships', 'skill', ['client relationships', 'customer relationship', 'client relationship', 'relationship management', 'customer success', 'client success']],
+  ['Customer discovery', 'skill', ['discovery', 'customer needs', 'client needs', 'customer requirements', 'client requirements']],
+  ['Product feedback', 'skill', ['feedback to the product team', 'feedback to product', 'product sensibility', 'product thinking', 'product mindset']],
+  ['Managing multiple clients', 'skill', ['multiple clients', 'multiple projects', 'multiple accounts', 'portfolio of clients']],
+  ['Problem-solving', 'skill', ['problem solving', 'troubleshoot', 'troubleshooting', 'solving technical challenges']],
+  ['Analytical skills', 'skill', ['analytical', 'data analysis', 'analytics']],
+  ['Communication skills', 'skill', ['communication', 'communicator', 'presentation skills']],
+  ['Working with ambiguity', 'skill', ['ambiguity', 'ambiguous']],
+  ['Startup experience', 'skill', ['startup', 'startups', 'start-up', 'start-ups', 'scale-up', 'scaleup', 'scale-ups']],
+  ['AI agents', 'skill', ['AI agent', 'agentic', 'AI products', 'AI solutions', 'AI use cases', 'generative AI', 'GenAI', 'LLM', 'LLMs', 'machine learning']],
+  ['APIs', 'tool', ['API', 'REST', 'REST APIs', 'integrations', 'system integration']],
+  ['Data systems', 'tool', ['data platforms', 'data pipelines', 'data integration', 'data engineering']],
+  ['JavaScript', 'tool', ['Javascript', 'TypeScript', 'Node.js']],
+  ['Python', 'tool', []],
+  ['SQL', 'tool', []],
+  ['CRM', 'tool', ['CRMs', 'CRM systems', 'HubSpot', 'Dynamics 365']],
+  ['RevOps', 'method', ['revenue operations', 'RevOps workflows']],
   // Sectors
   ['Financial services', 'sector', ['banking', 'bank', 'insurance', 'fintech', 'capital markets', 'asset management', 'wealth management', 'payments']],
   ['Public sector', 'sector', ['government', 'central government', 'local government', 'civil service', 'public services']],
@@ -241,8 +268,8 @@ export function advertSegments(text) {
   let mode = 'essential';
   const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
   for (const line of lines) {
-    // "Essential: ..., Desirable: ..." on one line is split so each part keeps its label.
-    for (const part of line.split(/(?=\b(?:Essential|Desirable|Nice to have|Preferred|Required|Bonus)\s*(?:skills|experience|criteria)?\s*[:–-])/i)) {
+    // "Essential: ..., Desirable: ..." on one line is split so each part keeps its label ("Nice to have, but not required:" is one label).
+    for (const part of line.split(/(?<!\bnot\s+)(?=\b(?:Essential|Desirable|Nice to have|Preferred|Required|Bonus)\s*(?:skills|experience|criteria)?\s*[:–-])/i)) {
       const t = part.replace(/^[\s*•●▪-]+/, '').trim();
       if (!t) continue;
       const heading = t.length <= 60 && !/[.;]$/.test(t);
@@ -280,7 +307,8 @@ export function normaliseRequirements(list, jobDescriptionText, {source = 'ai'} 
     let aliases = (Array.isArray(raw?.aliases) ? raw.aliases : []).map(a => clean(a, 60)).filter(a => a && !isNoiseTerm(a));
     let category = CATEGORIES.includes(raw?.category) ? raw.category : 'skill';
     if (known) { aliases = [...new Set([...(term === known[0] ? [] : [term]), ...aliases, ...known[2]])]; term = known[0]; category = known[1]; }
-    aliases = [...new Set(aliases.filter(a => a.toLowerCase() !== term.toLowerCase()))].slice(0, 12);
+    // Case matters for camel-case names: "JavaScript" needs "Javascript" kept as a spelling the advert may use.
+    aliases = [...new Set(aliases.filter(a => a.toLowerCase() !== term.toLowerCase() || (a !== term && /[A-Z]/.test(term.slice(1)))))].slice(0, 12);
     const requirement = {term, category, aliases};
     if (!findRequirement(requirement, advert)) continue; // never keep a term the advert does not contain
     const existing = out.find(r => r.term.toLowerCase() === term.toLowerCase());
@@ -299,6 +327,8 @@ export function rankRequirements(list) {
 const JOB_TITLE = /\b(manager|director|lead|officer|head|consultant|analyst|owner|specialist)$/i;
 // --- Local reading (free; also the fallback when the AI reading is unavailable) -------------------------------------
 export function localAdvertRequirements(jobDescriptionText, {organisationName = ''} = {}) {
+  // "24 days holiday + bank holidays" is a benefit, not a banking (Financial services) requirement.
+  jobDescriptionText = String(jobDescriptionText || '').replace(/\bbank holidays?\b/gi, 'public holidays');
   const advert = textIndex(jobDescriptionText);
   const found = [];
   for (const [name, category, aliases] of VOCABULARY) {
