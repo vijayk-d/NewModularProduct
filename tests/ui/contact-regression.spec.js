@@ -695,8 +695,48 @@ test("with targeted ticks on: the poster, recruiters and decision-makers in your
     for (const id of ["sales", "fin", "eng"]) await expect(box(id)).not.toBeChecked();
     await expect(page.locator('.available-imported-contacts-body tr[data-contact-id="sales"] [data-targeting-note]')).toHaveText("Not ticked: leader outside your areas. Tick to include.");
     await expect(page.locator(".contact-suggestion-note")).toContainText("Ticked for you: the job poster, 1 of 1 recruiter or talent contact (limit 5), 1 of 1 decision-maker in your areas (limit 10).");
-    await expect(page.locator("[data-targeting-rules] summary")).toHaveText("Ticking rules");
+    await expect(page.locator("[data-targeting-rules] summary")).toHaveText("Ticking rules: up to 5 recruiters, 10 decision-makers; skip anyone emailed in the last 14 days");
     await expect(page.getByRole("button", {name: /^Link and add selected to queue/})).toHaveText("Link and add selected to queue (3)");
+  } finally { targetingOn = false; }
+});
+
+test("with targeted ticks on: saving new ticking rules re-ticks the contacts ticked for you, and keeps your own ticks", async ({ page, app }) => {
+  targetingOn = true;
+  try {
+    await prepare(page, app);
+    const contact = (id, role) => ({id, fullName: "Test " + id, firstName: "Test", lastName: id, role, selectedEmail: `test.${id}@twinstream.com`, emailCandidates: [], linkedApplicationReviewIds: []});
+    const unlinked = ["t1", "t2", "t3", "t4"].map(id => contact(id, "Talent Acquisition Partner")).concat(contact("eng", "Software Engineer"));
+    await page.route("**/api/recruiter-contacts/linking?*", route => route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({ok: true, unlinked, linked: []})}));
+    // This test server has no owner preferences, so the saved rules are kept here.
+    let settings = {recruiters: 5, decisionMakers: 10, areas: ["delivery", "programme", "pmo", "change", "transformation", "digital", "technology"], recentDays: 14};
+    const json = body => ({status: 200, contentType: "application/json", body: JSON.stringify(body)});
+    await page.route("**/api/outreach-targeting/settings", route => { const b = route.request().postDataJSON(); settings = {...settings, ...b, recruiters: Number(b.recruiters), decisionMakers: Number(b.decisionMakers), recentDays: Number(b.recentDays)}; return route.fulfill(json({ok: true, settings})); });
+    await page.route("**/api/outreach-targeting/data", route => route.fulfill(json({ok: true, enabled: true, settings, jobTitle: "Delivery Manager", history: {}})));
+    await page.evaluate(() => document.querySelector(".refresh-imported-contacts-button")?.click());
+    const box = id => page.locator(`.available-imported-contacts-body tr[data-contact-id="${id}"] input[type=checkbox]`).first();
+    const rules = page.locator("[data-targeting-rules]");
+    await expect(rules).toBeVisible();
+    await rules.locator("summary").click();
+    const save = async (recruiters) => {
+      await rules.locator('input[name="recruiters"]').fill(String(recruiters));
+      await rules.getByRole("button", {name: "Save ticking rules"}).click();
+      await expect(rules.getByRole("status")).toContainText("Saved.");
+    };
+    await save(1);
+    await expect(page.getByRole("button", {name: /^Link and add selected to queue/})).toHaveText("Link and add selected to queue (1)");
+    await box("eng").check(); // your own tick
+    await save(3);
+    await expect(page.getByRole("button", {name: /^Link and add selected to queue/})).toHaveText("Link and add selected to queue (4)");
+    for (const id of ["t1", "t2", "t3", "eng"]) await expect(box(id)).toBeChecked();
+    await expect(box("t4")).not.toBeChecked();
+    await expect(page.locator(".contact-suggestion-note")).toContainText("3 of 4 recruiter or talent contacts (limit 3)");
+    await save(2);
+    await expect(box("t3")).not.toBeChecked();
+    await expect(box("eng")).toBeChecked();
+    await expect(rules).toHaveAttribute("open", "");
+    // The rules fit their area: the form does not overflow the contacts section.
+    const fits = await rules.evaluate(el => el.scrollWidth <= el.clientWidth + 1);
+    expect(fits).toBe(true);
   } finally { targetingOn = false; }
 });
 
