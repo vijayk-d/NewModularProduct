@@ -32,26 +32,37 @@ export function noteFor(entry) {
 
 export function summaryFor(result) { return summaryText(result.summary); }
 
+export function rulesSummary(s) {
+  return `Ticking rules: up to ${s.recruiters} recruiter${s.recruiters === 1 ? '' : 's'}, ${s.decisionMakers} decision-maker${s.decisionMakers === 1 ? '' : 's'}; skip anyone emailed in the last ${s.recentDays} day${s.recentDays === 1 ? '' : 's'}`;
+}
+
 // A small editor for the ticking rules, shown beside the summary. Saving applies to every application.
+// Compact: the three numbers sit side by side and wrap on narrow screens; nothing is wider than the contacts section.
 export function rulesEditor(doc, settings, {onSaved, fetchImpl = (...a) => fetch(...a)}) {
   const box = doc.createElement('details'); box.className = 'targeting-rules'; box.dataset.targetingRules = '';
-  const summary = doc.createElement('summary'); summary.textContent = 'Ticking rules'; box.append(summary);
+  Object.assign(box.style, {border: '1px solid #d0d7de', borderRadius: '6px', padding: '6px 10px', margin: '6px 0 10px', maxWidth: '100%', boxSizing: 'border-box'});
+  const summary = doc.createElement('summary'); summary.textContent = rulesSummary(settings); summary.style.cursor = 'pointer'; box.append(summary);
   const field = (label, name, value, max) => {
-    const l = doc.createElement('label'); l.textContent = label + ' ';
-    const input = doc.createElement('input'); input.type = 'number'; input.min = '0'; input.max = String(max); input.name = name; input.value = String(value); input.style.width = '4.5em';
-    l.append(input); return l;
+    const l = doc.createElement('label'); Object.assign(l.style, {display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '0'});
+    const text = doc.createElement('span'); text.textContent = label; text.style.fontSize = '0.9em';
+    const input = doc.createElement('input'); input.type = 'number'; input.min = '0'; input.max = String(max); input.name = name; input.value = String(value); input.style.width = '5em';
+    l.append(text, input); return l;
   };
-  const areas = doc.createElement('fieldset'); const legend = doc.createElement('legend'); legend.textContent = 'Your areas'; areas.append(legend);
+  const numbers = doc.createElement('div');
+  Object.assign(numbers.style, {display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(12em, 1fr))', gap: '8px 16px'});
+  numbers.append(field('Recruiters or talent', 'recruiters', settings.recruiters, 50), field('Decision-makers', 'decisionMakers', settings.decisionMakers, 50),
+    field('Skip if emailed within (days)', 'recentDays', settings.recentDays, 365));
+  const areas = doc.createElement('fieldset'); Object.assign(areas.style, {display: 'flex', flexWrap: 'wrap', gap: '4px 12px', margin: '0', padding: '4px 8px', minWidth: '0'});
+  const legend = doc.createElement('legend'); legend.textContent = 'Your areas'; legend.style.fontSize = '0.9em'; areas.append(legend);
   for (const area of Object.keys(AREAS)) {
     const l = doc.createElement('label'), box2 = doc.createElement('input'); box2.type = 'checkbox'; box2.name = 'area'; box2.value = area; box2.checked = settings.areas.includes(area);
-    l.append(box2, ' ' + (area === 'pmo' ? 'PMO' : area)); l.style.marginRight = '10px'; areas.append(l);
+    l.append(box2, ' ' + (area === 'pmo' ? 'PMO' : area)); l.style.whiteSpace = 'nowrap'; areas.append(l);
   }
-  const save = doc.createElement('button'); save.type = 'button'; save.textContent = 'Save ticking rules';
-  const status = doc.createElement('span'); status.setAttribute('role', 'status'); status.style.marginLeft = '8px';
-  const fields = [field('Recruiters or talent ticked per application', 'recruiters', settings.recruiters, 50), field('Decision-makers ticked per application', 'decisionMakers', settings.decisionMakers, 50),
-    field('Not ticked if emailed within (days)', 'recentDays', settings.recentDays, 365)];
-  const wrap = doc.createElement('div'); wrap.style.display = 'grid'; wrap.style.gap = '6px'; wrap.append(...fields, areas, save);
-  wrap.lastElementChild.after(status);
+  const note = doc.createElement('small'); note.textContent = 'Limits per application; they apply to every application. Raise them to reach more people in the organisation.';
+  const save = doc.createElement('button'); save.type = 'button'; save.textContent = 'Save ticking rules'; save.style.width = 'auto';
+  const status = doc.createElement('span'); status.setAttribute('role', 'status');
+  const actions = doc.createElement('div'); Object.assign(actions.style, {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 10px'}); actions.append(save, status);
+  const wrap = doc.createElement('div'); Object.assign(wrap.style, {display: 'grid', gap: '8px', marginTop: '6px', minWidth: '0'}); wrap.append(numbers, areas, note, actions);
   box.append(wrap);
   save.addEventListener('click', async () => {
     const value = name => box.querySelector(`input[name="${name}"]`).value;
@@ -62,6 +73,7 @@ export function rulesEditor(doc, settings, {onSaved, fetchImpl = (...a) => fetch
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.error || 'The ticking rules were not saved.');
       status.textContent = 'Saved. Contacts ticked for you are worked out again; your own ticks are kept.';
+      if (data.settings) summary.textContent = rulesSummary(data.settings);
       onSaved?.(data.settings);
     } catch (e) { status.textContent = e.message; } finally { save.disabled = false; }
   });

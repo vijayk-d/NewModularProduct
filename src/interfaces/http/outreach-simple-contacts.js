@@ -25,7 +25,7 @@ export function attachSimpleContacts(){
  const submit=form.querySelector('[type="submit"]'),edits=new Map(),manual=[];let busy=false;
  const suggestion=document.createElement('p');suggestion.className='contact-suggestion-note';suggestion.setAttribute('role','status');let suggestedNow=null;
  // Targeted contact ticks (when switched on): who is ticked for you, why, and each person's send history.
- let targeting=null,plan=null,rulesBox=null;const noted=new Set();
+ let targeting=null,plan=null,rulesBox=null;const noted=new Set(),autoTicked=new Set();// rows ticked for you, not by you: new ticking rules may change them
  const hint=document.createElement('p');hint.textContent='Queueing applies each selected contact’s name and the configured candidate signoff, keeping the experience text and formatting. Existing attempts are not overwritten.';form.prepend(hint);hint.after(suggestion);
  const status=document.createElement('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.className='simple-contact-status';if(submit?.parentNode)submit.after(status);else form.appendChild(status);// beside the button, so a refusal (for example an unpolished letter) is seen where you clicked
  // A refusal or error is shown under the button; when the button sits at the bottom of the window, scroll just enough to show it.
@@ -40,7 +40,7 @@ export function attachSimpleContacts(){
  function values(row){return {contactId:row.dataset.contactId||undefined,clientKey:row.dataset.clientKey||undefined,
   firstName:row.querySelector('.candidate-first').value,lastName:row.querySelector('.candidate-last').value,email:row.querySelector('.candidate-email').value,emailSource:row.querySelector('small')?.textContent,role:row.querySelector('.candidate-role').value};}
  function rowKey(body,key){return (body===organisation?'organisation':body===linked?'linked':'available')+':'+key;}
- function remember(row){edits.set(row.dataset.candidateKey,{...values(row),checked:row.querySelector('[type="checkbox"]').checked});}
+ function remember(row,auto=false){edits.set(row.dataset.candidateKey,{...values(row),checked:row.querySelector('[type="checkbox"]').checked});if(auto)autoTicked.add(row.dataset.candidateKey);else autoTicked.delete(row.dataset.candidateKey);}
  function count(){if(submit)submit.textContent=`Link and add selected to queue (${available?.querySelectorAll('[type="checkbox"]:checked').length||0})`;const q=document.querySelector('[data-org-queue]');if(q)q.textContent=`Queue organisation contacts (${organisation?.querySelectorAll('[type="checkbox"]:checked').length||0})`;}
  function row(body,data,isLinked){
   const tr=body.insertRow(),value=resolveEmailRow(data,edits.get(rowKey(body,data.key)),document.getElementById('email-domain-input')?.value||'');tr.dataset.candidateKey=rowKey(body,data.key);tr.dataset.contactId=data.contactId||'';tr.dataset.clientKey=data.clientKey||'';tr.dataset.emailVerified=value.verified?'true':'false';
@@ -65,7 +65,7 @@ export function attachSimpleContacts(){
    });
   }
   applyEmailSourcePresentation(tr);
-  if(tr.dataset.suggestedContact==='true')remember(tr);
+  if(tr.dataset.suggestedContact==='true')remember(tr,true);
   const cells=[...tr.cells];cells[1].className='candidate-person';const names=document.createElement('div');names.className='candidate-name-fields';names.append(cells[1].firstElementChild,cells[2].firstElementChild);cells[1].replaceChildren(names);cells[2].remove();
   for(const [i,label] of ['Select','Person','Email candidate','Role'].entries())tr.cells[i].dataset.label=label;
   const actionCell=tr.insertCell();actionCell.dataset.label='Actions';const actions=document.createElement('div');actions.className='contact-row-actions';actionCell.appendChild(actions);
@@ -88,7 +88,7 @@ export function attachSimpleContacts(){
   const resolved=resolveEmailRows(emailCandidateRows(contacts),document.getElementById('email-domain-input')?.value||'',edits,v=>rowKey(body,v.key));
   if(body===available){suggestedNow=new Set();noted.clear();plan=targeting?planForRows(resolved,targeting):null;}
   body.replaceChildren();for(const data of resolved)row(body,data,isLinked);if(!isLinked)for(const data of manual)row(body,data,false);
-  if(body===available&&plan){suggestedNow=null;suggestion.textContent=summaryFor(plan);suggestion.dataset.targetingSummary='';if(!rulesBox){rulesBox=rulesEditor(document,plan.summary.settings,{onSaved:()=>refreshImportedContacts(reviewId).catch(e=>{status.textContent=e.message;})});suggestion.after(rulesBox);}plan=null;}
+  if(body===available&&plan){suggestedNow=null;suggestion.textContent=summaryFor(plan);suggestion.dataset.targetingSummary='';if(!rulesBox){rulesBox=rulesEditor(document,plan.summary.settings,{onSaved:()=>{for(const key of autoTicked)edits.delete(key);autoTicked.clear();return refreshImportedContacts(reviewId).catch(e=>{status.textContent=e.message;});}});suggestion.after(rulesBox);}plan=null;}
   else if(body===available){rulesBox?.remove();rulesBox=null;delete suggestion.dataset.targetingSummary;const n=suggestedNow.size;suggestedNow=null;if(n)suggestion.textContent=`${n} contact${n===1?'':'s'} with a director, head, talent or recruiter role ${n===1?'is':'are'} ticked for you. Untick anyone you do not want, then link and add.`;else if(!available.querySelector('[data-suggested-contact]'))suggestion.textContent='';}
   count();
  }
