@@ -64,8 +64,26 @@ test('a found address ranks before one guessed from the company pattern; no addr
   assert.equal(plan.get('n').reason, 'No email address yet.');
 });
 
+test('with a limit for others, the most senior of everyone else is ticked; interns and former staff never are', () => {
+  const contacts = [person('rec', 'Recruiter'), person('sales', 'Head of Sales'), person('vp', 'VP Sales'), person('se', 'Solutions Engineer'),
+    person('ae', 'Account Executive'), person('blank', ''), person('intern', 'Sales Intern'), person('ex', 'Former Head of Delivery'), person('none', 'Engineer', {email: ''})];
+  const off = targetingPlan(contacts, {jobTitle: 'Delivery Manager', now: NOW});
+  assert.deepEqual(contacts.filter(c => off.plan.get(c.contactId).tick).map(c => c.contactId), ['rec'], 'off by default: others are listed only');
+  assert.match(off.plan.get('sales').reason, /outside your areas/);
+  assert.equal(off.plan.get('se').reason, '');
+  const {plan, summary} = targetingPlan(contacts, {jobTitle: 'Delivery Manager', settings: {...DEFAULT_SETTINGS, others: 3}, now: NOW});
+  assert.deepEqual(contacts.filter(c => plan.get(c.contactId).tick).map(c => c.contactId), ['rec', 'sales', 'vp', 'se']);
+  assert.ok(plan.get('vp').tick && plan.get('sales').tick, 'the most senior first');
+  assert.equal([...plan.values()].filter(e => e.tick && e.group !== 'recruiter').length, 3);
+  assert.equal(plan.get('blank').tick, false, 'a blank role ranks after a titled one');
+  for (const id of ['intern', 'ex']) assert.equal(plan.get(id).tick, false, id);
+  assert.equal(plan.get('none').reason, 'No email address yet.');
+  assert.match(plan.get('blank').reason, /limit of 3 other contacts/);
+  assert.match(summaryText(summary), /0 of 0 decision-makers in your areas \(limit 10\), 3 of 6 other contacts \(limit 3\)\. Closest to this advert: delivery\. 5 other contacts listed but not ticked\./);
+});
+
 test('settings are kept within sensible bounds', () => {
-  assert.deepEqual(normaliseSettings({recruiters: '3', decisionMakers: -1, areas: ['delivery', 'nonsense'], recentDays: 999}), {recruiters: 3, decisionMakers: 10, areas: ['delivery'], recentDays: 14});
+  assert.deepEqual(normaliseSettings({recruiters: '3', decisionMakers: -1, areas: ['delivery', 'nonsense'], recentDays: 999}), {recruiters: 3, decisionMakers: 10, others: 0, areas: ['delivery'], recentDays: 14});
   assert.deepEqual(normaliseSettings({areas: []}).areas, DEFAULT_SETTINGS.areas);
   assert.equal(contactHistory([], {now: NOW}), null);
   assert.match(contactHistory([{at: NOW - DAY}, {at: NOW - 30 * DAY}], {now: NOW}).text, /\(2 emails in total\)$/);
@@ -81,7 +99,7 @@ test('the server gives history only for the addresses on the page, and saves the
   assert.equal(data.jobTitle, 'Delivery Manager');
   assert.deepEqual(Object.keys(data.history), ['a@acme.test']);
   assert.deepEqual(data.history['a@acme.test'], [{at: Date.parse('2026-12-01T10:00:00Z'), jobTitle: 'PMO Lead', outcome: 'Interview', sameApplication: false}]);
-  assert.deepEqual(targeting.saveSettings({recruiters: 3, decisionMakers: 8, areas: ['delivery'], recentDays: 7}), {recruiters: 3, decisionMakers: 8, areas: ['delivery'], recentDays: 7});
+  assert.deepEqual(targeting.saveSettings({recruiters: 3, decisionMakers: 8, others: 4, areas: ['delivery'], recentDays: 7}), {recruiters: 3, decisionMakers: 8, others: 4, areas: ['delivery'], recentDays: 7});
   assert.equal(targeting.settings().decisionMakers, 8);
   assert.equal(createOutreachTargeting({}).forReview('r1', []).enabled, false);
 });
@@ -102,7 +120,7 @@ test('the endpoints serve the page module, refuse other sites, and save the rule
   const post = (path, body, origin = base) => fetch(base + path, {method: 'POST', headers: {'content-type': 'application/json', origin}, body: JSON.stringify(body)});
   assert.equal((await post('/api/outreach-targeting/settings', {recruiters: 2}, 'https://evil.example')).status, 403);
   const saved = await (await post('/api/outreach-targeting/settings', {recruiters: 2, decisionMakers: 6, areas: ['delivery', 'change'], recentDays: 30})).json();
-  assert.deepEqual(saved.settings, {recruiters: 2, decisionMakers: 6, areas: ['delivery', 'change'], recentDays: 30});
+  assert.deepEqual(saved.settings, {recruiters: 2, decisionMakers: 6, others: 0, areas: ['delivery', 'change'], recentDays: 30});
   assert.deepEqual((await (await fetch(base + '/api/outreach-targeting/settings')).json()).settings, saved.settings);
   assert.equal((await post('/api/outreach-targeting/data', {})).status, 400);
 });

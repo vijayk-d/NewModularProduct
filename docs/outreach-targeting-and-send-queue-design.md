@@ -51,6 +51,7 @@ In a **Ticking rules** box under the contact summary on the application page; th
 |---|---|
 | Recruiters and talent ticked per application | 5 |
 | Decision-makers ticked per application | 10 |
+| Others ticked per application (added 16 December 2026): the most senior of everyone who is neither; interns, students and former staff are never ticked for you | 0 (off) |
 | Your areas | delivery, programme, PMO, change, transformation, digital, technology |
 | Recent-contact window (not auto-ticked) | 14 days |
 
