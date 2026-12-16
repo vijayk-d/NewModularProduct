@@ -33,7 +33,7 @@ export function noteFor(entry) {
 export function summaryFor(result) { return summaryText(result.summary); }
 
 export function rulesSummary(s) {
-  return `Ticking rules: up to ${s.recruiters} recruiter${s.recruiters === 1 ? '' : 's'}, ${s.decisionMakers} decision-maker${s.decisionMakers === 1 ? '' : 's'}; skip anyone emailed in the last ${s.recentDays} day${s.recentDays === 1 ? '' : 's'}`;
+  return `Ticking rules: up to ${s.recruiters} recruiter${s.recruiters === 1 ? '' : 's'}, ${s.decisionMakers} decision-maker${s.decisionMakers === 1 ? '' : 's'}${s.others ? `, ${s.others} other${s.others === 1 ? '' : 's'}` : ''}; skip anyone emailed in the last ${s.recentDays} day${s.recentDays === 1 ? '' : 's'}`;
 }
 
 // A small editor for the ticking rules, shown beside the summary. Saving applies to every application.
@@ -51,6 +51,7 @@ export function rulesEditor(doc, settings, {onSaved, fetchImpl = (...a) => fetch
   const numbers = doc.createElement('div');
   Object.assign(numbers.style, {display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(12em, 1fr))', gap: '8px 16px'});
   numbers.append(field('Recruiters or talent', 'recruiters', settings.recruiters, 50), field('Decision-makers', 'decisionMakers', settings.decisionMakers, 50),
+    field('Others (most senior first)', 'others', settings.others ?? 0, 50),
     field('Skip if emailed within (days)', 'recentDays', settings.recentDays, 365));
   const areas = doc.createElement('fieldset'); Object.assign(areas.style, {display: 'flex', flexWrap: 'wrap', gap: '4px 12px', margin: '0', padding: '4px 8px', minWidth: '0'});
   const legend = doc.createElement('legend'); legend.textContent = 'Your areas'; legend.style.fontSize = '0.9em'; areas.append(legend);
@@ -58,7 +59,7 @@ export function rulesEditor(doc, settings, {onSaved, fetchImpl = (...a) => fetch
     const l = doc.createElement('label'), box2 = doc.createElement('input'); box2.type = 'checkbox'; box2.name = 'area'; box2.value = area; box2.checked = settings.areas.includes(area);
     l.append(box2, ' ' + (area === 'pmo' ? 'PMO' : area)); l.style.whiteSpace = 'nowrap'; areas.append(l);
   }
-  const note = doc.createElement('small'); note.textContent = 'Limits per application; they apply to every application. Raise them to reach more people in the organisation.';
+  const note = doc.createElement('small'); note.textContent = 'Limits per application; they apply to every application. Raise them to reach more people in the organisation; Others ticks the most senior of everyone who is not a recruiter or a decision-maker in your areas.';
   const save = doc.createElement('button'); save.type = 'button'; save.textContent = 'Save ticking rules'; save.style.width = 'auto';
   const status = doc.createElement('span'); status.setAttribute('role', 'status');
   const actions = doc.createElement('div'); Object.assign(actions.style, {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 10px'}); actions.append(save, status);
@@ -66,7 +67,7 @@ export function rulesEditor(doc, settings, {onSaved, fetchImpl = (...a) => fetch
   box.append(wrap);
   save.addEventListener('click', async () => {
     const value = name => box.querySelector(`input[name="${name}"]`).value;
-    const body = {recruiters: value('recruiters'), decisionMakers: value('decisionMakers'), recentDays: value('recentDays'), areas: [...box.querySelectorAll('input[name="area"]:checked')].map(i => i.value)};
+    const body = {recruiters: value('recruiters'), decisionMakers: value('decisionMakers'), others: value('others'), recentDays: value('recentDays'), areas: [...box.querySelectorAll('input[name="area"]:checked')].map(i => i.value)};
     save.disabled = true; status.textContent = 'Saving…';
     try {
       const response = await fetchImpl('/api/outreach-targeting/settings', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
