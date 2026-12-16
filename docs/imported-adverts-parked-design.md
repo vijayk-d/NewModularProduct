@@ -1,6 +1,6 @@
 # Imported adverts: Parked status (design note)
 
-Status: draft, awaiting Vijay's confirmation. Nothing is built yet.
+Status: confirmed by Vijay on 16 December 2026 and built as proposed (optional note included).
 
 ## Purpose
 A parked advert is neither removed nor sent. It is kept for later, for example to apply through the organisation's career portal. Parking is an owner mark, like **Mark selected advert complete**.

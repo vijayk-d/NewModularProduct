@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {vacancyIdentity} from './vacancy-identity.js';
 import {jobImportListOptions,jobError} from './linkedin-job-import.js';
 import {isAdvertId,isWebAdvertId,webAdvertId} from './web-advert-import.js';
-export const ADVERT_STATUSES=Object.freeze(['new','in_progress','complete','needs_attention']);
+export const ADVERT_STATUSES=Object.freeze(['new','in_progress','complete','needs_attention','parked']);
 const labels={new:'New',in_progress:'Prepared, not sent',complete:'Complete — email sent',needs_attention:'Needs attention'};
 const colours={new:'blue',in_progress:'amber',complete:'green',needs_attention:'red'};
 function confirmed(r){return r.status==='sent'&&typeof r.messageId==='string'&&r.messageId.trim()&&!/^local-/i.test(r.messageId)&&typeof r.sendingAccount==='string'&&r.sendingAccount.trim();}
@@ -67,6 +67,8 @@ export function advertStatusIndex(jobIds,snapshot){
 }
 // Owner's choice wins: an advert marked complete shows as Complete even without a recorded send or export.
 export function markedComplete(workflow,completedByYou){if(!completedByYou)return workflow;if(workflow.status==='complete')return {...workflow,completedByYou:true};return {...workflow,status:'complete',label:'Complete — marked by you',colour:'green',needsAttention:false,idle:false,completedByYou:true,reason:'You marked this advert complete: its purpose is served.'};}
+// Parked (kept for later, e.g. a career portal) beats the derived New/Prepared/Needs attention, but never a Complete.
+export function markedParked(workflow,park){if(!park)return workflow;if(workflow.status==='complete')return {...workflow,parkedByYou:true};return {...workflow,status:'parked',label:'Parked — kept for later',colour:'grey',needsAttention:false,idle:false,parkedByYou:true,reason:'You parked this advert to come back to later.'+(park.note?' Note: '+park.note:'')};}
 export function listAdvertsWithStatus({service,reviews,outreach,exports=null,page=1,pageSize=50,status='all'}){
  const opts=jobImportListOptions({page,pageSize});if(status!=='all'&&status!=='removed'&&!ADVERT_STATUSES.includes(status))throw jobError('Choose a valid advert status.');
  const {items:allItems,counts,removed,visible,coverage}=statusedAdverts({service,reviews,outreach,exports});
@@ -75,11 +77,11 @@ export function listAdvertsWithStatus({service,reviews,outreach,exports=null,pag
  return {items:items.slice((p-1)*opts.pageSize,p*opts.pageSize),page:p,pageSize:opts.pageSize,pages,total,unfilteredTotal:visible.length,removedCount:removed.length,statusCounts:counts,statusFilter:status,coverage};
 }
 // One advert with the same workflow status and owner mark the advert list shows; null when the job is not stored.
-export function advertStatusFor({service,reviews,outreach,exports=null,jobId}){if(!jobId)return null;const r=statusedAdverts({service,reviews,outreach,exports}).items.find(x=>x.jobId===jobId);return r?{jobId:r.jobId,jobTitle:r.jobTitle,workflow:r.workflow,removed:r.removed,completedByYou:r.completedByYou}:null;}
+export function advertStatusFor({service,reviews,outreach,exports=null,jobId}){if(!jobId)return null;const r=statusedAdverts({service,reviews,outreach,exports}).items.find(x=>x.jobId===jobId);return r?{jobId:r.jobId,jobTitle:r.jobTitle,workflow:r.workflow,removed:r.removed,completedByYou:r.completedByYou,parkedByYou:r.parkedByYou,parkedNote:r.parkedNote}:null;}
 function statusedAdverts({service,reviews,outreach,exports}){
  const all=[];for(let p=1;p<=100;p++){const data=service.list({page:p,pageSize:100});if(!Array.isArray(data.items)||!Number.isInteger(data.pages)||data.pages>100)throw jobError('Advert status listing exceeds bounded coverage.',503);all.push(...data.items);if(p>=data.pages)break;}
- const hiddenIds=typeof service.hiddenIds==='function'?service.hiddenIds():new Set(),completedIds=typeof service.completedIds==='function'?service.completedIds():new Set(),removed=all.filter(r=>hiddenIds.has(r.jobId)),visible=all.filter(r=>!hiddenIds.has(r.jobId));
+ const hiddenIds=typeof service.hiddenIds==='function'?service.hiddenIds():new Set(),completedIds=typeof service.completedIds==='function'?service.completedIds():new Set(),parkedIds=typeof service.parkedIds==='function'?service.parkedIds():new Map(),removed=all.filter(r=>hiddenIds.has(r.jobId)),visible=all.filter(r=>!hiddenIds.has(r.jobId));
  const snapshot=readSnapshot(reviews,outreach,exports),index=advertStatusIndex(all.map(r=>r.jobId),snapshot),counts=Object.fromEntries(ADVERT_STATUSES.map(s=>[s,0]));
- const items=all.map(r=>{const completedByYou=completedIds.has(r.jobId),workflow=markedComplete(index.statuses.get(r.jobId),completedByYou),isRemoved=hiddenIds.has(r.jobId);if(!isRemoved)counts[workflow.status]++;return {...r,workflow,removed:isRemoved,completedByYou};});
+ const items=all.map(r=>{const completedByYou=completedIds.has(r.jobId),park=parkedIds.get(r.jobId),workflow=markedParked(markedComplete(index.statuses.get(r.jobId),completedByYou),park),isRemoved=hiddenIds.has(r.jobId);if(!isRemoved)counts[workflow.status]++;return {...r,workflow,removed:isRemoved,completedByYou,parkedByYou:Boolean(park),parkedNote:park?.note||''};});
  return {all,items,counts,removed,visible,coverage:index.coverage};
 }
