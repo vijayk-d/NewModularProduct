@@ -42,6 +42,7 @@ All of the following is merged to master, with Node and Playwright tests.
 - **Polish:** Perplexity polish with Standard, Extended or custom length; an "Allow over the word limit" tick box; the polish gate before queueing, drafting or sending.
 - **Keywords:** advert requirements in four groups, phrase highlights (at most five, one per paragraph, never the job title), and evidence matched in any word order.
 - **Tone advisor (phases 1 to 5):** suggests a tone with reasons, with an optional AI tie-break, reply-category outcomes, tuning you approve, an optional coin toss, and "adverts like this one" (the AI tie-break, coin toss and "adverts like this one" are switched on in production since 12 Dec). Automate sets the tone unless you picked one; elsewhere it is advice only.
+- **Suggested tone preselected:** until an application is polished, its Letter tone starts on the tone advisor's suggestion. Change it to make it your choice; a suggestion left as it was does not teach Tone tuning. A saved tone always stays.
 
 ### Outreach and Gmail
 - **Contacts:** contact bridge v0.9.6 imports a company's People results (at most 15 a tab) under the application's email domain. Email domains save themselves. Rail items show contact counts.

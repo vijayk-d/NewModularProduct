@@ -4,6 +4,7 @@
 // here sets or changes a Letter tone.
 import {TONE_IDS} from './tone-advisor.js';
 import {STRATA} from './tone-outcomes.js';
+import {NOT_YOUR_CHOICE} from './tone-preselect.js';
 
 export const TUNING_MIN_DECISIONS = 8;
 export const TUNING_MIN_SHARE = 0.6;
@@ -20,8 +21,8 @@ export function untunedSuggestion(decision, adjustmentsById = new Map()) {
 export function latestChoices(decisions = [], rows = [], adjustments = []) {
   const byId = new Map(adjustments.map(a => [String(a.id), a])), stratum = new Map(rows.map(r => [r.reviewId, r.stratum]));
   const last = new Map();
-  // Tones automation chose are not your choices, so they do not teach the advisor.
-  for (const d of decisions.filter(x => x.action !== 'polish-auto')) { const prev = last.get(d.reviewId); if (!prev || d.id > prev.id) last.set(d.reviewId, d); }
+  // Tones automation chose, and suggestions you left as they were, are not your choices, so they do not teach the advisor.
+  for (const d of decisions.filter(x => !NOT_YOUR_CHOICE.includes(x.action))) { const prev = last.get(d.reviewId); if (!prev || d.id > prev.id) last.set(d.reviewId, d); }
   return [...last.values()].map(d => ({reviewId: d.reviewId, suggested: untunedSuggestion(d, byId), chosen: d.chosenTone, stratum: stratum.get(d.reviewId) || 'unknown',
     adjustment: (d.signals || []).find(s => s?.adjustment)?.adjustment || null, decidedAt: d.decidedAt}));
 }

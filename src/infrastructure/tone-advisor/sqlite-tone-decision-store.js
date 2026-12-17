@@ -5,6 +5,7 @@ import {mkdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {openSqlite} from '../sqlite-open.js';
+import {toneDecisionAction} from '../../domain/cover-letter/tone-preselect.js';
 
 export const TONE_DECISIONS_DB = 'tone-decisions-v1.db';
 
@@ -76,3 +77,5 @@ export function toneDecision({reviewId, advice, chosenTone, now = Date.now(), ac
     confidence: advice.confidence, chosenTone, followed: chosenTone === advice.primary || chosenTone === advice.secondary, action,
     signals: (advice.reasons || []).map(r => ({tone: r.tone, points: r.points, quotes: r.quotes || [], ...(r.adjustment ? {adjustment: r.adjustment} : {})}))};
 }
+// The decision row with its action worked out from how the tone was set (toneSetBy: automation, suggestion or none).
+export function toneDecisionFor({setBy, ...rest}) { return toneDecision({...rest, action: toneDecisionAction(setBy, rest.chosenTone, rest.advice)}); }

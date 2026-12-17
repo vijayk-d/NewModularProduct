@@ -1,5 +1,5 @@
 import {inspectApplicationRole} from '../../application/application-role-review.js';
-import {adviseLetterTone} from '../../domain/cover-letter/tone-advisor.js';
+import {adviseLetterTone} from '../../domain/cover-letter/tone-advisor.js';import {preselectLetterTone} from '../../domain/cover-letter/tone-preselect.js';
 import {roleConsistencyWarnings} from '../../application/contextual-highlights.js';
 import {assessLetterQuality,lengthPolicy,CUSTOM_WORDS,customLengthMode} from '../../domain/cover-letter/letter-quality-policy.js';
 import {renderAchievementPreparation,renderAchievementSummary} from './achievement-preparation-view.js';
@@ -607,7 +607,7 @@ export function renderToneAdvice(advice, selectedTone = 'professional', toneAi =
           ${advice.note ? `<p>${escapeHtml(advice.note)}</p>` : ''}
           ${renderToneTiebreak(advice, toneAi)}
           ${renderToneCoinToss(advice, toneAi)}
-          <details><summary>Why this tone</summary><ul>${reasons}</ul><p>Worked out from the advert by fixed rules (${escapeHtml(advice.version)}); no provider call and no cost. Your choice is recorded when you polish, to tune the rules later. Automate uses this suggestion (or your coin toss) when it polishes, unless you picked a tone on this application yourself.${/\+t/.test(advice.version) ? ' Includes tone adjustments you approved on <a href="/insights/tone/tuning">Tone tuning</a>.' : ''}${/\+s/.test(advice.version) ? ' Includes the tones you chose for similar earlier adverts (worked out on this PC).' : ''}</p></details>
+          <details><summary>Why this tone</summary><ul>${reasons}</ul><p>Worked out from the advert by fixed rules (${escapeHtml(advice.version)}); no provider call and no cost. Until this application is polished, the Letter tone starts on this suggestion; pick another tone to change it. A tone you change is recorded when you polish, to tune the rules later. Automate uses this suggestion (or your coin toss) when it polishes, unless you picked a tone on this application yourself.${/\+t/.test(advice.version) ? ' Includes tone adjustments you approved on <a href="/insights/tone/tuning">Tone tuning</a>.' : ''}${/\+s/.test(advice.version) ? ' Includes the tones you chose for similar earlier adverts (worked out on this PC).' : ''}</p></details>
         </div>`;
 }
 
@@ -630,7 +630,8 @@ export function renderRefinementPanel({
   letterLengthMode='standard',qualityMaximumWords=500,rejectedRefinementProposal=null,allowOverLength=false,toneAdvice=null,toneAi=null
 }) {
   const values = getSelectableCompanyValues(research);
-  const selectedTone = normalizeLetterTone(letterTone);
+  // Never polished: the Letter tone starts on the suggested tone (tone-preselect.js).
+  const tonePick = preselectLetterTone(letterTone, toneAdvice), selectedTone = normalizeLetterTone(tonePick.tone);
   const selectedModel = normalizePolishingModel(polishingModel);
 
   const selectorMarkup = true
@@ -680,6 +681,7 @@ export function renderRefinementPanel({
           ${LETTER_TONES.map(tone => `<option value="${tone.value}"${tone.value === selectedTone ? ' selected' : ''}>${escapeHtml(tone.label)}</option>`).join('')}
         </select>
         ${renderToneAdvice(toneAdvice, selectedTone, toneAi)}
+        ${tonePick.suggested ? '<input type="hidden" name="toneSetBy" value="suggestion" data-tone-preselected>' : ''}
         <input type="hidden" name="webSearchEnabled" value="false">
         <label>
           <input type="checkbox" name="webSearchEnabled" value="true"${refinementLastAttempt?.webSearchEnabled===false?'':' checked'}>
