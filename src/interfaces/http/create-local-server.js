@@ -84,7 +84,7 @@ import { createLetterGateHandler } from "./letter-gate-http.js";
 import { currentOutcome, outcomeLabel } from "../../domain/insights/application-outcome.js";
 import { suggestAdvertiserRelationship, advertiserKey, effectiveRelationship } from "../../domain/cover-letter/advertiser-relationship-evidence.js";
 import { adviseLetterTone } from "../../domain/cover-letter/tone-advisor.js";
-import { toneDecision } from "../../infrastructure/tone-advisor/sqlite-tone-decision-store.js";
+import { toneDecisionFor } from "../../infrastructure/tone-advisor/sqlite-tone-decision-store.js";
 import { createToneAdviceHandler, savedTiebreak, adviceForReview } from "./tone-advice-http.js";
 import { createToneOutcomesHandler } from "./tone-outcomes-http.js";
 import { latestChoices } from "../../domain/cover-letter/tone-tuning.js";
@@ -513,7 +513,7 @@ export function createLocalServer({
       currentDraftSubject: currentReviewSubject(withRecruiterReplySubject(stored,jobImportService)),
       subjectLockedReason: withRecruiterReplySubject(stored,jobImportService)?.recruiterReplySubject?'This is a reply in the recruiter’s Gmail thread, so it keeps their subject. Gmail shows the same subject.':'',
       currentHighlightPhrases: stored.currentHighlightPhrases || [],
-      letterTone: stored.letterTone || 'professional',
+      letterTone: stored.letterTone || '',
       letterLengthMode:stored.letterLengthMode||'standard',
       allowOverLength:stored.allowOverLength===true,
       currentLetterLengthMode:stored.currentLetterLengthMode||'standard',
@@ -1535,7 +1535,7 @@ export function createLocalServer({
       letterTone = normalizeLetterTone(formBody.values.get('letterTone') || letterTone);
       review.letterTone = letterTone;
       // Tone advisor: record what it suggested and the tone used (marked when automation chose it). A failure never blocks polishing.
-      try{toneDecisionStore?.record(toneDecision({reviewId,chosenTone:letterTone,action:formBody.values.get('toneSetBy')==='automation'?'polish-auto':'polish',advice:adviseLetterTone({jobTitle:review.formData.jobTitle,advertText:review.formData.jobDescriptionText,organisationName:review.formData.organisationName,
+      try{const toneSetBy=formBody.values.get('toneSetBy');toneDecisionStore?.record(toneDecisionFor({reviewId,chosenTone:letterTone,setBy:toneSetBy,advice:adviseLetterTone({jobTitle:review.formData.jobTitle,advertText:review.formData.jobDescriptionText,organisationName:review.formData.organisationName,
         advertiserRelationship:effectiveRelationship(review.formData,relationshipSuggestionFor(review)).relationship,emailAdvert:/^https:\/\/recruiter-email\.invalid\//.test(String(review.formData.jobAdvertLink||'')),tuning:activeToneTuning(),similar:toneSimilarFor(review,reviewId)})}));}catch{writeDiagnostic('tone_decision_not_recorded',{reviewId});}
       polishingModel = normalizePolishingModel(formBody.values.get('polishingModel') || polishingModel);
       review.polishingModel = polishingModel;
