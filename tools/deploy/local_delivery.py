@@ -423,11 +423,14 @@ def pause(prod):
  return None
 def resume(prod,session):
  if session:atomic(prod/'supervisor-control.json',{'session':session,'paused':False})
-def checked_release(release):
+def checked_release(release,runtime=True):
+ """Refuses a release whose files changed. runtime=False skips the Node/Python check: only for reading the manifest of a
+ release that will not be run, so a runtime change (new Node or Python) can still be recovered by delivering a new commit."""
  m=read(release/'release.json')
  if not m:fail('Verified release manifest missing.')
  for n,h in m['files'].items():
   if not (release/n).is_file() or hashed(release/n)!=h:fail('Release source changed: '+n)
+ if not runtime:return m
  if hashed(Path(m['runtime']['node']))!=m['runtime']['nodeHash']:fail('Node runtime changed; reverify release.')
  if run([python_at(release),'--version'])!=m['runtime']['pythonVersion']:fail('Python runtime changed; reverify release.')
  return m
@@ -457,7 +460,7 @@ def deliver(args):
   try:
    extract(commit,release);sourceHashes={p.relative_to(release).as_posix():hashed(p) for p in release.rglob('*') if p.is_file() and safe_source(p.relative_to(release).as_posix())};changed,scope=browser_scope((active or {}).get('commit'),commit,getattr(args,'full',False));runtime=verify_candidate(release,log,changed,scope)
    if any(not (release/n).is_file() or hashed(release/n)!=h for n,h in sourceHashes.items()):fail('Verification changed committed source; no promotion.')
-   if active and checked_release(prod/'releases'/active['commit'])['runtime']['contract']!=runtime['contract']:fail('Storage contract differs; reviewed migration required.')
+   if active and checked_release(prod/'releases'/active['commit'],runtime=False)['runtime']['contract']!=runtime['contract']:fail('Storage contract differs; reviewed migration required.')
    smoke(release,release/'var/verification/empty-state',commit,log);session=pause(prod)
    backup=prod/'shared/backups'/('before-'+commit[:12]+'-'+stamp());snapshot(prod/'shared/data',backup);backup_shared_cv(prod,backup)
    probe=release/'var/verification/production-copy';snapshot(backup,probe);before=schemas(probe);smoke(release,probe,commit,log);after=schemas(probe)

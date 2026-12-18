@@ -131,6 +131,18 @@ class Tests(unittest.TestCase):
  def test_modified_release_source_is_refused(self):
   release=self.root/'release';release.mkdir();(release/'a.js').write_text('changed');d.atomic(release/'release.json',{'files':{'a.js':'wrong'},'runtime':{}})
   with self.assertRaises(RuntimeError):d.checked_release(release)
+ def test_changed_runtime_blocks_running_a_release_but_not_reading_its_contract(self):
+  release=self.root/'release';release.mkdir();node=self.root/'node.exe';node.write_text('new node')
+  d.atomic(release/'release.json',{'files':{},'runtime':{'node':str(node),'nodeHash':'old node hash','contract':1}})
+  with self.assertRaisesRegex(RuntimeError,'Node runtime changed'):d.checked_release(release)
+  self.assertEqual(d.checked_release(release,runtime=False)['runtime']['contract'],1)
+ def test_delivery_after_a_node_change_reaches_the_new_release_checks(self):
+  # The active release was verified on a Node that is no longer installed: delivering a new commit must still work.
+  self.prodsetup();node=self.root/'node.exe';node.write_text('new node');old=self.prod/'releases/old';old.mkdir()
+  d.atomic(old/'release.json',{'files':{},'runtime':{'node':str(node),'nodeHash':'old node hash','contract':1}});d.atomic(self.prod/'active.json',{'commit':'old'})
+  with patch.object(d,'extract'),patch.object(d,'browser_scope',return_value=([],'smoke')),patch.object(d,'verify_candidate',return_value={'contract':1}),patch.object(d,'smoke',side_effect=RuntimeError('reached smoke')),patch.object(d,'pause') as pause:
+   with self.assertRaisesRegex(RuntimeError,'reached smoke'):d.deliver(self.args(ref='HEAD'))
+  pause.assert_not_called();self.assertEqual(d.read(self.prod/'active.json')['commit'],'old')
  def test_failed_release_tests_keep_active_and_do_not_pause(self):
   self.prodsetup();d.atomic(self.prod/'active.json',{'commit':'old'})
   with patch.object(d,'verify_candidate',side_effect=RuntimeError('synthetic')),patch.object(d,'pause') as pause:
