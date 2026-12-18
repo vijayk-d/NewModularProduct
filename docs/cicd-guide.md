@@ -102,7 +102,7 @@ Choose the lightest option that solves the problem:
 
 ## What CI does
 
-On every push to `master` and every pull request, GitHub Actions (Windows, Node 24, Python 3.13) runs `tools/deploy/ci_verify.py`: copies the release files to a temporary folder, runs `npm ci`, installs Python packages, then every Node test, the Python worker tests, the release-tool tests and the Playwright release suite — the same checks as `ship`. The log is uploaded as the `verification-log` artifact.
+On every push to `master` and every pull request, GitHub Actions (Windows, Node 26, Python 3.13) runs `tools/deploy/ci_verify.py`: copies the release files to a temporary folder, runs `npm ci`, installs Python packages, then every Node test, the Python worker tests, the release-tool tests and the Playwright release suite — the same checks as `ship`. The log is uploaded as the `verification-log` artifact.
 
 ## When something fails
 

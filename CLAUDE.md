@@ -28,7 +28,7 @@ Repository: vijayk-d/NewModularProduct (private, default branch master). Pick up
 ## Environments and release
 - Development: D:\monorepo\NewModularProduct, port 3000.
 - Production: D:\NewModularProduct-Production, port 3100. Never open or edit the production folder. If Vijay mentions a 3100 URL, do the work in development.
-- Runtime: Node 24 (node:sqlite, ES modules), Python 3.13 workers.
+- Runtime: Node 26 (node:sqlite, ES modules), Python 3.13 workers. CI uses the same versions.
 - CI: GitHub Actions (.github/workflows/ci.yml) on a Windows runner runs python tools/deploy/ci_verify.py, the full suite (about 3-4 minutes). Rerun a flaky Playwright navigation timeout once before changing code.
 - Flow:
   1. Feature branch, push.
@@ -71,7 +71,7 @@ $ErrorActionPreference='Stop'; Set-Location 'D:\monorepo\NewModularProduct'; git
 - Tests use fake adapters and make no network calls. Specs stub external pages with context.route.
 
 ## Tests
-- Commands: npm start, npm test, npm run test:concise, npm run test:ui, npm run test:all. Playwright needs Node 24.
+- Commands: npm start, npm test, npm run test:concise, npm run test:ui, npm run test:all. Playwright needs Node 24 or later (this PC and CI run Node 26).
 - Test tiers (each runs every Node test, about 7 s): npm run test:smoke (main pages), npm run test:changed (risk-based: specs at risk from changes since origin/master), npm run test:full (every spec).
 - Browser specs run with NMP_ENV=verification, like the ship.
 - Use test:changed while developing. Ship delivers with risk-based browser tests (ship -Full for everything); CI runs the full regression on master.
