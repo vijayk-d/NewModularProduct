@@ -36,7 +36,7 @@ Nothing is applied for, sent or deleted without Vijay's explicit action. Automat
 
 Claude works only in development. The production folder is never opened or edited.
 
-Runtime: Node 24 (ES modules, built-in `node:sqlite`), Python 3.13 workers, Microsoft Word through PowerShell for PDFs, Chrome with Tampermonkey.
+Runtime: Node 26 (ES modules, built-in `node:sqlite`), Python 3.13 workers, Microsoft Word through PowerShell for PDFs, Chrome with Tampermonkey.
 
 ## 3. Shape of the system
 

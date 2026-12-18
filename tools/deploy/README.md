@@ -80,7 +80,13 @@ python tools\deploy\release_backups.py --production-root D:\NewModularProduct-Pr
 It lists every backup, newest first, and prints a confirmation code for the plan. To go ahead, run it again with the same `--keep`, plus `--move-to <folder outside production>` (or `--delete` to remove permanently), `--apply` and `--confirm <code>`. It always keeps at least the newest 3, and touches only `before-<commit>-<time>` folders.
 
 ## Dependencies, testing and limits
-Node 24+ with SQLite support is required. npm ci uses package-lock.json. A separate Python venv is created in each release; worker dependencies are pinned from the currently installed working closure. Node executable checksum and Python version are verified at production launch. The Python base runtime still belongs to this machine: this is not an OS/container image. Runtime updates require re-verification. Browser/dependency downloads require registry access and the full gates can take several minutes. Failing tests block commits/promotion rather than being bypassed.
+Node 24+ with SQLite support is required. npm ci uses package-lock.json. A separate Python venv is created in each release; worker dependencies are pinned from the currently installed working closure. Node executable checksum and Python version are verified at production launch. The Python base runtime still belongs to this machine: this is not an OS/container image. Runtime updates require re-verification (see "After a Node or Python reinstall" below). Browser/dependency downloads require registry access and the full gates can take several minutes. Failing tests block commits/promotion rather than being bypassed.
+
+### After a Node or Python reinstall
+Production refuses to start a release whose runtime has changed. After reinstalling Windows, Node or Python:
+1. `start-production.bat` holds the full path of the Python used at set-up. If it reports "The system cannot find the path specified", correct that path to the installed Python (`py -0p` lists them).
+2. If git reports "dubious ownership" for the source repository (a reinstalled Windows account), run `git config --global --add safe.directory D:/monorepo/NewModularProduct`.
+3. "Node runtime changed" or "Python runtime changed; reverify release": ship a new commit. Delivery will not rebuild the commit that is already active, so it needs a commit after it. The new release records the new runtime and builds a fresh Python venv.
 
 The default ignored letter template becomes a reviewed versioned asset. Verification materialises templates/standard-cover-letter.md from that asset for tests; production uses the asset directory. Existing development template settings/data are not replaced.
 
