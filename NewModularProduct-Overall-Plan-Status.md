@@ -82,7 +82,7 @@ See [architecture decisions](docs/architecture-decisions.md), ADR-009 onwards, f
 ## 4. Next candidates, in Vijay's order (set 19 December 2026)
 
 1. **Evidence library owner inputs:** NS&I and Home Office engagements, supplier, statement-of-work and service-level work, stage gates, and one setback. Vijay supplies these; they are saved through the app with his approval per scenario.
-2. **Job Scout after a few weeks of use:** decide on the daily run, then the AI second opinion. Add more read-only sources behind the same port if wanted.
+2. **Job Scout more job boards:** reviewed on 19 December 2026. The daily run goes on (Vijay switches the `job-scout-daily` toggle in production) and the AI second opinion stays on. Next: Civil Service Jobs, Reed, Indeed, CV-Library and Jobs.co.uk alert emails, one board per branch ([design note](docs/job-scout-more-boards-design.md), confirmed 19 December 2026; building waits for one sample email per board).
 3. **Re-authorise Gmail button:** built (System check); try it the next time the sign-in check fails.
 4. **Privacy and security review:** including the encoded email and CV copies held in the scheduler Sheet.
 5. **Monolith reduction, alongside feature work** ([design rules section 9](docs/design-rules.md#9-clean-up-backlog-do-when-touching-the-area)): move inline routes out of `create-local-server.js`, split `rendering.js` by page, and fix the application-to-interfaces import.
@@ -101,6 +101,7 @@ See [architecture decisions](docs/architecture-decisions.md), ADR-009 onwards, f
 | [docs/architecture-decisions.md](docs/architecture-decisions.md) | decisions with reasons |
 | [docs/letter-formatting-rules.md](docs/letter-formatting-rules.md) | letter and email formatting rules |
 | [docs/job-scout-design.md](docs/job-scout-design.md) | Job Scout design note |
+| [docs/job-scout-more-boards-design.md](docs/job-scout-more-boards-design.md) | Job Scout: more job boards (confirmed) |
 | [docs/cover-letter-template.md](docs/cover-letter-template.md) | export pack template |
 | [docs/maintenance/](docs/maintenance/) | Gmail authorisation and scheduler runbooks |
 | [docs/cicd-guide.md](docs/cicd-guide.md), [docs/commands.md](docs/commands.md), [docs/developer-setup.md](docs/developer-setup.md), [tools/deploy/README.md](tools/deploy/README.md) | operations |
