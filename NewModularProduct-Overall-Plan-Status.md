@@ -79,16 +79,16 @@ See [architecture decisions](docs/architecture-decisions.md), ADR-009 onwards, f
 - Feature toggles are off by default.
 - Every change follows the [design rules](docs/design-rules.md).
 
-## 4. Next candidates, in recommended order
+## 4. Next candidates, in Vijay's order (set 19 December 2026)
 
-1. **Monolith reduction, alongside feature work** ([design rules section 9](docs/design-rules.md#9-clean-up-backlog-do-when-touching-the-area)): move inline routes out of `create-local-server.js`, split `rendering.js` by page, and fix the application-to-interfaces import.
-2. **Interview tracking:** stages, dates and preparation notes per application, building on Outcome and the Reply assistant follow-ups.
-3. **Evidence library owner inputs:** NS&I and Home Office engagements, supplier, statement-of-work and service-level work, stage gates, and one setback. Vijay supplies these; they are saved through the app with his approval per scenario.
-4. **Job Scout after a few weeks of use:** decide on the daily run, then the AI second opinion. Add more read-only sources behind the same port if wanted.
-5. **Recovery drill:** built as `backup_private_files.py drill`; run it once after set-up, then monthly.
-6. **Privacy and security review:** including the encoded email and CV copies held in the scheduler Sheet.
-7. **Re-authorise Gmail button:** built (System check); try it the next time the sign-in check fails.
-8. **Explained, not requested:** automation runs in several tabs at once (this would need per-advert runs).
+1. **Evidence library owner inputs:** NS&I and Home Office engagements, supplier, statement-of-work and service-level work, stage gates, and one setback. Vijay supplies these; they are saved through the app with his approval per scenario.
+2. **Job Scout after a few weeks of use:** decide on the daily run, then the AI second opinion. Add more read-only sources behind the same port if wanted.
+3. **Re-authorise Gmail button:** built (System check); try it the next time the sign-in check fails.
+4. **Privacy and security review:** including the encoded email and CV copies held in the scheduler Sheet.
+5. **Monolith reduction, alongside feature work** ([design rules section 9](docs/design-rules.md#9-clean-up-backlog-do-when-touching-the-area)): move inline routes out of `create-local-server.js`, split `rendering.js` by page, and fix the application-to-interfaces import.
+6. **Recovery drill:** built as `backup_private_files.py drill`; run it once after set-up, then monthly.
+7. **Explained, not requested:** automation runs in several tabs at once (this would need per-advert runs).
+8. **Interview tracking (parked for the future, 19 December 2026):** stages, dates and preparation notes per application, building on Outcome and the Reply assistant follow-ups. Design note on branch `docs/interview-tracking-design`, not yet confirmed.
 
 ## 5. Current documents
 
