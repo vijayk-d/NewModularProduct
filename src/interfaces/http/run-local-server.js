@@ -74,7 +74,7 @@ import { createLocalServer } from './create-local-server.js';
 import {featureEnabled} from '../../config/feature-toggles.js';
 import {createSqliteJobScoutStore,JOB_SCOUT_DB} from '../../infrastructure/job-scout/sqlite-job-scout-store.js';
 import {createSqliteToneDecisionStore,TONE_DECISIONS_DB} from '../../infrastructure/tone-advisor/sqlite-tone-decision-store.js';
-import {createGmailJobAlertSource} from '../../application/job-scout/advert-sources.js';
+import {createGmailJobAlertSource,createCareerAlertSource} from '../../application/job-scout/advert-sources.js';
 import {createJobScoutDailyTrigger} from '../../application/job-scout/daily-trigger.js';
 import {createJobScoutReviewer} from '../../infrastructure/refinement/perplexity-job-scout-adapter.js';
 import {readJobAlerts,gmailReplyReadingEnabled} from '../../application/gmail-reply-reader.js';
@@ -234,7 +234,10 @@ try{jobScoutStore=createSqliteJobScoutStore({filePath:path.join(deployment.state
 let toneDecisionStore=null;
 try{toneDecisionStore=createSqliteToneDecisionStore({filePath:path.join(deployment.state,TONE_DECISIONS_DB)});}catch{console.warn('[TONE_DECISIONS] LOCAL_STORE_UNAVAILABLE');}
 const jobScoutOn=featureEnabled('job-scout')&&gmailReplyReadingEnabled();
-const jobScoutSources=jobScoutOn?[createGmailJobAlertSource({read:args=>readJobAlerts(args),expectedAddress:String(process.env.GMAIL_FROM_ADDRESS||'').trim()})]:[];
+const jobScoutGmail=String(process.env.GMAIL_FROM_ADDRESS||'').trim();
+// More job boards (toggle job-scout-more-boards): each is read only when ticked in Job Scout preferences.
+const jobScoutSources=jobScoutOn?[createGmailJobAlertSource({read:args=>readJobAlerts(args),expectedAddress:jobScoutGmail}),
+  ...(featureEnabled('job-scout-more-boards')?[createCareerAlertSource({read:args=>readJobAlerts(args),expectedAddress:jobScoutGmail})]:[])]:[];
 let jobScoutRoles=[];
 const jobScoutReviewer=createJobScoutReviewer({apiKey:config.integrations.perplexity.apiKey,enabled:featureEnabled('job-scout-ai'),roles:()=>jobScoutRoles});
 cvInventoryRepository.load().then(inv=>{jobScoutRoles=(inv?.cv_inventory?.cvs||inv?.cvs||[]).map(c=>String(c.role_name||c.role_code||'')).filter(Boolean);}).catch(()=>{});

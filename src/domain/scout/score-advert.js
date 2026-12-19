@@ -4,9 +4,11 @@
 import {titleKey, placeKey, findRepeatApplications} from '../workflow/repeat-application.js';
 import {roleFamily, seniority} from '../insights/application-features.js';
 import {advertiserKey} from '../cover-letter/advertiser-relationship-evidence.js';
+import {boardIdsOf} from './job-boards.js';
 
 export const WEIGHTS = Object.freeze({fit: 50, location: 20, outcomes: 20, freshness: 10});
-export const DEFAULT_PREFERENCES = Object.freeze({places: [], patterns: {remote: 1, hybrid: 1, onsite: 0.5, unknown: 0.6}, excludeTerms: [], minScore: 45});
+// boards: the extra job boards you ticked (see job-boards.js); LinkedIn needs no tick.
+export const DEFAULT_PREFERENCES = Object.freeze({places: [], patterns: {remote: 1, hybrid: 1, onsite: 0.5, unknown: 0.6}, excludeTerms: [], minScore: 45, boards: []});
 const DAY = 86400000, FRESH_DAYS = 14, TOP = 12;
 // The same filler list the evidence catalogue uses, so "matches 8/12" means what it means on the review page.
 const FILLER = new Set('with that this from have will your their they them into across within over more also about such other which what when where would should could able ability strong skills using through been were being ensure including work working role experience well very must make made than only each both these those there here some most many much just like based high level good great part time year years'.split(' '));
@@ -21,7 +23,7 @@ export function normalisePreferences(p = {}) {
   const patterns = {...DEFAULT_PREFERENCES.patterns};
   for (const k of Object.keys(patterns)) { const v = w(p?.patterns?.[k]); if (v !== null) patterns[k] = v; }
   const min = Number(p?.minScore);
-  return {places: list(p?.places, 20), patterns, excludeTerms: list(p?.excludeTerms, 30), minScore: Number.isFinite(min) ? Math.max(0, Math.min(100, Math.round(min))) : DEFAULT_PREFERENCES.minScore};
+  return {places: list(p?.places, 20), patterns, excludeTerms: list(p?.excludeTerms, 30), minScore: Number.isFinite(min) ? Math.max(0, Math.min(100, Math.round(min))) : DEFAULT_PREFERENCES.minScore, boards: boardIdsOf(p?.boards)};
 }
 
 // Role and evidence fit. cvs: [{roleCode, roleName, statements: [text]}]. With the full advert, evidence counts for more.

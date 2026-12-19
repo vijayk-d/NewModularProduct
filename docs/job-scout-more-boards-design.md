@@ -32,6 +32,8 @@ Each board's email layout is different, and I can't see your mailbox. For each b
 ## 6. Build order
 One board per branch, so each can be checked against your real emails before the next. The suggested order follows public-sector fit: Civil Service Jobs, then Reed, Indeed, CV-Library, Jobs.co.uk.
 
+**Update, 19 December 2026:** Vijay chose **Career Alert** (`alerts@careeralert.co.uk`, careeralert.co.uk) as the first board, because its alerts are already arriving and no Civil Service Jobs alert was in the mailbox yet. It is built on `feat/job-scout-career-alert`: worker source `careeralert`, `src/domain/scout/parse-career-alert.js`, `src/domain/scout/job-boards.js`, `src/domain/scout/same-job.js` and `createCareerAlertSource`. Career Alert gives no job id, so a card's key is organisation, title and location; its tracking links change in every email. A job already listed from another board is not added again: the existing card says "Also in a Career Alert email", with that board's link. The worker also now reads text that is labelled UTF-8 but written in Windows-1252, so "£" survives. Then the other boards follow, in the order above.
+
 ## 7. Files
 - `python-worker/gmail_reply_reader.py`: the sender allow-list and the `source` parameter. Python tests.
 - `src/domain/scout/parse-civil-service-jobs-alert.js` (and one file per later board), with node:test tests from the anonymised fixtures.

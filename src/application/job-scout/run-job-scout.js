@@ -3,6 +3,8 @@
 // It never applies, drafts or sends anything. A failed source or AI step is recorded and never retried automatically.
 import {rankAdverts, normalisePreferences, DEFAULT_PREFERENCES} from '../../domain/scout/score-advert.js';
 import {dailyRunDue, localDay, DEFAULT_DAILY_TIME} from '../../domain/scout/daily-schedule.js';
+import {JOB_BOARDS} from '../../domain/scout/job-boards.js';
+import {sameJobKey, isSameJob} from '../../domain/scout/same-job.js';
 
 const DAY = 86400000;
 export const MAX_AI_USD = 1;
@@ -80,7 +82,11 @@ export function createJobScout({store, sources = [], loadCvs = async () => [], h
       if (collect) {
         const last = store.lastRun({status: 'finished'});
         const after = new Date(last ? last.startedAt - DAY : startedAt - lookbackDays * DAY);
+        // A board you have not ticked is not read. The same job already listed from another board is noted on that card.
+        const boards = store.preferences().boards || [], byJob = new Map();
+        for (const c of store.candidates()) { const k = sameJobKey(c); if (k && !byJob.has(k)) byJob.set(k, c); }
         for (const source of sources) {
+          if (source.board && !boards.includes(source.board)) continue;
           let result;
           try { result = await source.collect({after}); } catch (e) { result = {ok: false, code: 'SOURCE_FAILED', error: e?.message || 'The source could not be read.'}; }
           if (!result?.ok) { summary.sources.push({name: source.name, ok: false, error: String(result?.error || 'The source could not be read.')}); continue; }
@@ -89,7 +95,17 @@ export function createJobScout({store, sources = [], loadCvs = async () => [], h
             if (!a?.sourceKey || !a.title) continue;
             const old = store.candidate(a.sourceKey);
             if (old) continue;
-            store.saveCandidate({...a, key: a.sourceKey, status: 'new', score: 0, band: 'new', reason: '', firstSeenAt: startedAt});
+            const k = sameJobKey(a), twin = k ? byJob.get(k) : null;
+            if (twin && isSameJob(a, twin)) {
+              if (!(twin.alsoOn || []).some(x => x.source === a.source)) {
+                twin.alsoOn = [...(twin.alsoOn || []), {source: a.source, link: a.link}];
+                store.saveCandidate(twin);
+              }
+              continue;
+            }
+            const saved = {...a, key: a.sourceKey, status: 'new', score: 0, band: 'new', reason: '', firstSeenAt: startedAt};
+            store.saveCandidate(saved);
+            if (k && !byJob.has(k)) byJob.set(k, saved);
             added++;
           }
           summary.found += (result.adverts || []).length; summary.added += added;
@@ -126,11 +142,12 @@ export function createJobScout({store, sources = [], loadCvs = async () => [], h
 
   return {
     run, dailyTick, shortlist,
-    view() { return {...shortlist(), preferences: store.preferences(), lastRun: store.lastRun({}), runs: store.runs(5), running, aiAvailable: Boolean(reviewer?.available), sources: sources.map(s => s.name), dailyTime}; },
+    view() { return {...shortlist(), preferences: store.preferences(), lastRun: store.lastRun({}), runs: store.runs(5), running, aiAvailable: Boolean(reviewer?.available), sources: sources.map(s => s.name), boards: JOB_BOARDS.filter(b => sources.some(s => s.board === b.id)).map(b => ({id: b.id, label: b.label, sender: b.sender})), dailyTime}; },
     aiEstimate() { if (!reviewer?.available) return {available: false}; const top = shortlist().items.slice(0, AI_TOP); return {available: true, count: top.length, ...(top.length ? reviewer.estimate(top) : {usd: 0}), model: reviewer.model}; },
     dismiss(key, dismissed = true) { return setStatus(key, dismissed ? 'dismissed' : 'new'); },
     importOpened(key) { const c = store.candidate(String(key || '')); return setStatus(key, c?.status === 'imported' ? 'imported' : 'import-opened'); },
-    setPreferences(p) { const prefs = normalisePreferences(p); store.setPreferences(prefs); return prefs; },
+    // A form without board tick boxes (the boards toggle is off) keeps the boards you ticked earlier.
+    setPreferences(p) { const prefs = normalisePreferences(p?.boards === undefined ? {...p, boards: store.preferences().boards} : p); store.setPreferences(prefs); return prefs; },
     preferences: () => store.preferences()
   };
 }

@@ -1,6 +1,7 @@
 // Job Scout page (/job-scout) and its local JSON API. Read-only towards Gmail; Import opens the LinkedIn advert so your
 // advert reader imports it as usual. Nothing here applies, drafts or sends anything.
 import {readFile} from 'node:fs/promises';
+import {sourceLabel} from '../../domain/scout/job-boards.js';
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const when = ms => Number.isFinite(Number(ms)) && Number(ms) > 0 ? new Date(Number(ms)).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '';
@@ -21,14 +22,21 @@ function card(c, {restore = false} = {}) {
   const status = STATUS[c.status] ? `<span class="status" data-status="${esc(c.status)}">${esc(STATUS[c.status])}</span>` : '';
   const actions = restore
     ? `<button type="button" class="nmp-button" data-restore="${esc(c.key)}">Restore</button>`
-    : `${c.status === 'imported' ? '' : `<a class="nmp-button" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer" data-import="${esc(c.key)}">Import</a>`}<button type="button" class="nmp-button" data-dismiss="${esc(c.key)}">Dismiss</button>`;
+    : `${c.status === 'imported' ? '' : `<a class="nmp-button" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer" data-import="${esc(c.key)}"${c.source && c.source !== 'linkedin-alert' ? ' data-paste-import' : ''}>Import</a>`}<button type="button" class="nmp-button" data-dismiss="${esc(c.key)}">Dismiss</button>`;
   return `<article class="card band-${esc(c.band)}" data-candidate="${esc(c.key)}" data-state="${restore ? 'dismissed' : filterStateOf(c)}"><div class="score" aria-label="Score ${esc(c.score)} out of 100">${c.band === 'seen' ? '—' : esc(c.score)}</div>
 <div class="body"><h3><a href="${esc(c.link)}" target="_blank" rel="noopener noreferrer">${esc(c.title)}</a> ${status}</h3><p class="meta">${meta}</p>
-<p class="reason" data-reason>${esc(c.reason)}</p>${breakdown}${ai}<p class="muted">From ${esc(c.source === 'linkedin-alert' ? 'a LinkedIn job alert' : c.source)}${c.receivedAt ? ', received ' + esc(day(c.receivedAt)) : ''}.</p></div>
+<p class="reason" data-reason>${esc(c.reason)}</p>${breakdown}${ai}<p class="muted" data-source="${esc(c.source)}">From ${esc(sourceLabel(c.source))}${c.receivedAt ? ', received ' + esc(day(c.receivedAt)) : ''}.${(c.alsoOn || []).length ? ` Also in ${c.alsoOn.map(x => `<a href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">${esc(sourceLabel(x.source))}</a>`).join(', ')}.` : ''}</p></div>
 <div class="actions">${actions}</div></article>`;
 }
 
-function prefsForm(p) {
+// boards: the extra job boards switched on for this server (Feature toggles); each needs its own tick here.
+function boardsField(p, boards) {
+  if (!boards.length) return '';
+  const ticks = boards.map(b => `<label><input type="checkbox" name="board" value="${esc(b.id)}"${(p.boards || []).includes(b.id) ? ' checked' : ''}> ${esc(b.label)} <span class="muted">(${esc(b.sender)})</span></label>`).join(' ');
+  return `<fieldset data-boards><legend>Also read job alerts from</legend>${ticks}</fieldset>`;
+}
+
+function prefsForm(p, boards = []) {
   const opt = (k, v) => [[1, 'Welcome'], [0.5, 'Acceptable'], [0, 'Not for me']].map(([n, l]) => `<option value="${n}"${Number(p.patterns[k]) === n ? ' selected' : ''}>${l}</option>`).join('') + (![1, 0.5, 0].includes(Number(v)) ? `<option value="${esc(v)}" selected>${esc(v)}</option>` : '');
   return `<form id="scout-preferences"><div class="grid">
 <label>Places you would work in (comma-separated)<input name="places" value="${esc(p.places.join(', '))}" placeholder="Manchester, London"></label>
@@ -37,7 +45,7 @@ function prefsForm(p) {
 <label>Hybrid <select name="hybrid">${opt('hybrid', p.patterns.hybrid)}</select></label>
 <label>On-site <select name="onsite">${opt('onsite', p.patterns.onsite)}</select></label>
 <label>Weak match below (score) <input name="minScore" type="number" min="0" max="100" value="${esc(p.minScore)}"></label>
-</div><button type="submit" class="nmp-button nmp-button--primary">Save preferences</button> <span class="muted">Saved preferences apply at the next run or rescore.</span></form>`;
+</div>${boardsField(p, boards)}<button type="submit" class="nmp-button nmp-button--primary">Save preferences</button> <span class="muted">Saved preferences apply at the next run or rescore.</span></form>`;
 }
 
 function filterBar(listed, current) {
@@ -70,14 +78,14 @@ export function renderJobScoutPage(view, {enabled = {}, statusFilter = 'all'} = 
 .filters{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:16px 0 0}.chip{border:1px solid #94a3b8;border-radius:999px;padding:3px 12px;background:#fff;color:#172033;text-decoration:none;font-size:.92rem}.chip.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
 @media (max-width:640px){.card{grid-template-columns:3rem 1fr}.actions{grid-column:1/-1;flex-wrap:wrap}}#scout-run-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center}</style></head><body class="nmp-page"><main class="nmp-main">
 <header class="nmp-page-header"><div class="nmp-page-header__text"><h1>Job Scout</h1>
-<p class="nmp-page-header__lead">Job Scout reads your LinkedIn job-alert emails (read-only), scores each advert on CV and evidence fit (50), location and work pattern (20), past outcomes (20) and freshness (10), and lists the best first. Import opens the advert on LinkedIn so your advert reader imports it as usual; after that Job Scout rescores it on the full description. Nothing is applied for, drafted or sent.</p></div></header>
+<p class="nmp-page-header__lead">Job Scout reads your LinkedIn job-alert emails (read-only), scores each advert on CV and evidence fit (50), location and work pattern (20), past outcomes (20) and freshness (10), and lists the best first. Import opens the advert on LinkedIn so your advert reader imports it as usual; after that Job Scout rescores it on the full description. Adverts from other job boards you tick in Preferences open on that board, and you add them with "Add an advert from any job site". Nothing is applied for, drafted or sent.</p></div></header>
 ${off}
 <div class="nmp-card"><form id="scout-run-form"><button type="submit" class="nmp-button nmp-button--primary" id="scout-run"${view.running ? ' disabled' : ''}>Run Job Scout now</button> <button type="button" class="nmp-button" id="scout-rescore">Rescore without reading Gmail</button> ${ai}</form>
 <p data-last-run>${lastText}</p><p class="muted">${daily}</p>${problems}<p id="scout-status" role="status" class="muted"></p></div>
 ${bar}
 ${section('scout-shortlist', 'Shortlist', view.items, current === 'all' ? 'No adverts above your weak-match score yet. Run Job Scout to read new job alerts.' : 'No shortlisted adverts match this filter.' + filterNote)}
 ${folded('weak', 'Weak matches', view.weak)}${folded('seen', 'Already applied or imported', view.seen)}${folded('dismissed', 'Dismissed', view.dismissed, {restore: true})}
-<details class="nmp-card nmp-card--fold" data-section="preferences"><summary>Preferences</summary>${prefsForm(view.preferences)}</details>
+<details class="nmp-card nmp-card--fold" data-section="preferences"><summary>Preferences</summary>${prefsForm(view.preferences, view.boards || [])}</details>
 </main><script type="module" src="/job-scout-client.js" nonce="__SCRIPT_NONCE__"></script></body></html>`;
 }
 
