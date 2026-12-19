@@ -119,7 +119,7 @@ test('ranking sets repeats aside and lists the rest highest first', () => {
 
 test('preferences are cleaned and bounded', () => {
   const p = normalisePreferences({places: 'Manchester, , London', patterns: {remote: 5, hybrid: 'x'}, excludeTerms: ['Developer'], minScore: 300});
-  assert.deepEqual(p, {places: ['Manchester', 'London'], patterns: {remote: 1, hybrid: 1, onsite: 0.5, unknown: 0.6}, excludeTerms: ['Developer'], minScore: 100});
+  assert.deepEqual(p, {places: ['Manchester', 'London'], patterns: {remote: 1, hybrid: 1, onsite: 0.5, unknown: 0.6}, excludeTerms: ['Developer'], minScore: 100, boards: []});
 });
 
 test('the daily run is due once per local day, at or after the chosen time', () => {

@@ -39,7 +39,10 @@ document.addEventListener('click', async event => {
     if (dismiss) { await post('/api/job-scout/dismiss', {key: dismiss.dataset.dismiss, dismissed: true}); reload(); }
     else if (restore) { await post('/api/job-scout/dismiss', {key: restore.dataset.restore, dismissed: false}); reload(); }
     // The advert opens in a new tab (the link itself); your advert reader imports it there. Job Scout only notes it.
-    else if (open) { await post('/api/job-scout/import-opened', {key: open.dataset.import}); say('Advert opened in a new tab: use your advert reader there to import it. Job Scout marks it Imported once it arrives.'); }
+    // From another job board there is no advert reader: you add the advert yourself with "Add an advert from any job site".
+    else if (open) { await post('/api/job-scout/import-opened', {key: open.dataset.import}); say(open.hasAttribute('data-paste-import')
+      ? 'Advert opened in a new tab. Copy it into JobApp with "Add an advert from any job site" on the New application page. Job Scout lists it under Already imported or applied at the next run or rescore.'
+      : 'Advert opened in a new tab: use your advert reader there to import it. Job Scout marks it Imported once it arrives.'); }
   } catch (e) { say(e.message); }
 });
 
@@ -47,7 +50,9 @@ document.getElementById('scout-preferences')?.addEventListener('submit', async e
   event.preventDefault();
   const f = event.target, v = name => f.elements.namedItem(name).value;
   try {
-    await post('/api/job-scout/preferences', {places: v('places'), excludeTerms: v('excludeTerms'), minScore: Number(v('minScore')), patterns: {remote: Number(v('remote')), hybrid: Number(v('hybrid')), onsite: Number(v('onsite'))}});
+    // Board ticks are sent only when the page shows them, so a page without them keeps the boards ticked earlier.
+    const boards = f.querySelector('[data-boards]') ? [...f.querySelectorAll('input[name="board"]:checked')].map(i => i.value) : undefined;
+    await post('/api/job-scout/preferences', {places: v('places'), excludeTerms: v('excludeTerms'), minScore: Number(v('minScore')), patterns: {remote: Number(v('remote')), hybrid: Number(v('hybrid')), onsite: Number(v('onsite'))}, ...(boards ? {boards} : {})});
     say('Preferences saved. Rescore to apply them now.');
   } catch (e) { say(e.message); }
 });

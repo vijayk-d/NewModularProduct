@@ -98,7 +98,29 @@ test('the Job Scout toggles are off by default and depend on Gmail', () => {
   assert.deepEqual(ids['job-scout-daily'].requires, ['job-scout']);
   assert.equal(ids['job-scout-ai'].risk, 'paid-api');
   const d = describeFeatures({NMP_ENV: 'development'}, {file: 'Z:/does-not-exist/features.json'});
-  for (const id of ['job-scout', 'job-scout-daily', 'job-scout-ai']) assert.equal(d.features.find(f => f.id === id).effective, false);
+  for (const id of ['job-scout', 'job-scout-daily', 'job-scout-ai', 'job-scout-more-boards']) assert.equal(d.features.find(f => f.id === id).effective, false);
+  assert.deepEqual(ids['job-scout-more-boards'].requires, ['job-scout']);
+  assert.equal(ids['job-scout-more-boards'].risk, 'mailbox');
+});
+
+test('with a second board, preferences show its tick box, cards name their board and say how to import', async () => {
+  const career = {...ad('c9', 'Delivery Manager'), sourceKey: 'careeralert:c9', source: 'careeralert-alert', jobId: '', company: 'Org 301', link: 'https://click.careeralert.co.uk/campaign/clicked/c9'};
+  const extra = {...ad('c8', 'Programme Manager'), sourceKey: 'careeralert:c8', source: 'careeralert-alert', jobId: '', company: 'Beta', link: 'https://click.careeralert.co.uk/campaign/clicked/c8'};
+  const {base, post, close} = await server({jobScoutSources: [createFixedAdvertSource([ad('301')], {name: 'LinkedIn'}), createFixedAdvertSource([career, extra], {name: 'Career Alert', board: 'careeralert'})]});
+  try {
+    let page = await (await fetch(base + '/job-scout')).text();
+    assert.match(page, /<fieldset data-boards><legend>Also read job alerts from<\/legend><label><input type="checkbox" name="board" value="careeralert"> Career Alert/);
+    assert.equal((await post('/api/job-scout/preferences', {places: '', boards: ['careeralert']})).status, 200);
+    assert.equal((await post('/api/job-scout/run', {})).status, 200);
+    page = await (await fetch(base + '/job-scout')).text();
+    assert.match(page, /value="careeralert" checked/);
+    assert.match(page, /From a LinkedIn job alert[^<]*\. Also in <a href="https:\/\/click\.careeralert\.co\.uk\/campaign\/clicked\/c9"[^>]*>a Career Alert email<\/a>/);
+    assert.match(page, /data-candidate="careeralert:c8"[\s\S]*?From a Career Alert email/);
+    assert.match(page, /data-import="careeralert:c8" data-paste-import>Import/);
+    assert.doesNotMatch(page, /data-import="linkedin:301" data-paste-import/);
+  } finally { await close(); }
+  const plain = await server();
+  try { assert.doesNotMatch(await (await fetch(plain.base + '/job-scout')).text(), /data-boards/, 'no boards wired, no tick boxes'); } finally { await plain.close(); }
 });
 
 test('the menu has a Job Scout link', () => {

@@ -82,6 +82,19 @@ class JobAlerts(unittest.TestCase):
         self.assertIn('Help', text)
         self.assertNotIn('linkedin.com/help', text)
 
+    def test_career_alert_uses_its_own_fixed_search_and_unknown_boards_are_refused(self):
+        svc = Service()
+        self.assertTrue(find(svc, source='careeralert')['ok'])
+        self.assertIn('messages.list:from:alerts@careeralert.co.uk after:2026/12/01:30', svc.calls)
+        bad = Service()
+        self.assertEqual(find(bad, source='from:anyone@example.test')['code'], 'INVALID_REQUEST')
+        self.assertFalse([c for c in bad.calls if c.startswith('messages.list')], 'nothing is searched for an unknown board')
+
+    def test_text_labelled_utf8_but_written_in_windows_1252_keeps_its_pound_signs(self):
+        data = base64.urlsafe_b64encode('Reed Careers - London | £800/day'.encode('cp1252')).decode().rstrip('=')
+        self.assertEqual(r._decode(data), 'Reed Careers - London | £800/day')
+        self.assertEqual(r._decode(b64('Café £50')), 'Café £50', 'real UTF-8 is unchanged')
+
     def test_refuses_a_bad_date_another_mailbox_and_explains_missing_permission(self):
         self.assertEqual(find(Service(), after='yesterday')['code'], 'INVALID_REQUEST')
         self.assertEqual(find(Service(), expectedAddress='x@y.test')['code'], 'SENDER_MISMATCH')

@@ -14,7 +14,7 @@
 
 JobApp is Vijay's personal, local job-application system. It runs on his Windows PC as a small Node web server, with Python helpers and two browser user scripts. It:
 
-1. imports job adverts (from LinkedIn through the advert reader, pasted from any job site, picked from a recruiter's Gmail message, or found by Job Scout in LinkedIn job-alert emails);
+1. imports job adverts (from LinkedIn through the advert reader, pasted from any job site, picked from a recruiter's Gmail message, or found by Job Scout in LinkedIn and Career Alert job-alert emails);
 2. ranks his CVs against each advert and lets him pick evidence (approved scenarios) for it;
 3. writes an evidence-led cover letter and, when asked, polishes it with Perplexity;
 4. tailors a copy of his Word CV, and builds an export pack for career portals;

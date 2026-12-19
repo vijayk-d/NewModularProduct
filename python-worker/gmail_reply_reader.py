@@ -26,10 +26,15 @@ def _header(headers, name):
 
 
 def _decode(data):
+    # Some senders label Windows-1252 text as UTF-8 (a "£" arrives as byte A3), so fall back rather than lose characters.
     try:
-        return base64.urlsafe_b64decode(str(data) + '=' * (-len(str(data)) % 4)).decode('utf-8', 'replace')
+        raw = base64.urlsafe_b64decode(str(data) + '=' * (-len(str(data)) % 4))
     except Exception:
         return ''
+    try:
+        return raw.decode('utf-8')
+    except UnicodeDecodeError:
+        return raw.decode('cp1252', 'replace')
 
 
 def _parts(payload):
@@ -147,6 +152,8 @@ def find_tracking_alerts(request, service_factory=None, env=os.environ):
 
 
 JOB_ALERT_QUERY = 'from:jobalerts-noreply@linkedin.com'
+# Job Scout boards: each source id maps to one fixed sender search. No other search is accepted.
+JOB_ALERT_QUERIES = {'linkedin': JOB_ALERT_QUERY, 'careeralert': 'from:alerts@careeralert.co.uk'}
 MAX_JOB_ALERTS, MAX_JOB_ALERT_TEXT = 30, 30000
 JOB_HREF = re.compile(r'(?is)<a\b[^>]*\bhref\s*=\s*["\']([^"\']+)["\'][^>]*>(.*?)</a>')
 
@@ -163,21 +170,24 @@ def job_alert_text(payload):
 
 
 def find_job_alerts(request, service_factory=None, env=os.environ):
-    """find_job_alerts: the LinkedIn job-alert emails (from jobalerts-noreply@linkedin.com) received since a date, for Job
-    Scout. A fixed search; read-only (messages.list and messages.get only, which change no read state or labels);
-    at most MAX_JOB_ALERTS, newest first."""
+    """find_job_alerts: one board's job-alert emails received since a date, for Job Scout. source picks the board
+    (default linkedin, from jobalerts-noreply@linkedin.com; see JOB_ALERT_QUERIES). A fixed search; read-only
+    (messages.list and messages.get only, which change no read state or labels); at most MAX_JOB_ALERTS, newest first."""
     expected = str(request.get('expectedAddress', '')).strip()
     if not expected or expected.lower() != str(env.get('GMAIL_FROM_ADDRESS', '')).strip().lower():
         return {'ok': False, 'code': 'SENDER_MISMATCH', 'error': 'The configured Gmail address does not match.'}
     after = str(request.get('after', '') or '')
     if not re.fullmatch(r'\d{4}/\d{2}/\d{2}', after):
         return {'ok': False, 'code': 'INVALID_REQUEST', 'error': 'Invalid search date.'}
+    query = JOB_ALERT_QUERIES.get(str(request.get('source') or 'linkedin'))
+    if not query:
+        return {'ok': False, 'code': 'INVALID_REQUEST', 'error': 'Unknown job-alert source.'}
     try:
         service = (service_factory or _service)()
         mailbox = str(service.users().getProfile(userId='me').execute().get('emailAddress', ''))
         if mailbox.lower() != expected.lower():
             return {'ok': False, 'code': 'SENDER_MISMATCH', 'error': 'The authorised Gmail mailbox is not the configured sender.'}
-        listed = service.users().messages().list(userId='me', q=JOB_ALERT_QUERY + ' after:' + after, maxResults=MAX_JOB_ALERTS).execute().get('messages') or []
+        listed = service.users().messages().list(userId='me', q=query + ' after:' + after, maxResults=MAX_JOB_ALERTS).execute().get('messages') or []
         alerts = []
         for item in listed[:MAX_JOB_ALERTS]:
             m = service.users().messages().get(userId='me', id=item['id'], format='full').execute()

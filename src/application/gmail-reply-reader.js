@@ -14,9 +14,10 @@ export function readTrackingAlerts({after, expectedAddress, env = process.env, s
   return runReader({action: 'find_tracking_alerts', after, expectedAddress}, 'alerts', {env, spawnImpl, timeoutMs});
 }
 
-// Read-only: the LinkedIn job-alert emails (jobalerts-noreply@linkedin.com) received since a date (YYYY/MM/DD), for Job Scout.
-export function readJobAlerts({after, expectedAddress, env = process.env, spawnImpl = spawn, timeoutMs = 90000}) {
-  return runReader({action: 'find_job_alerts', after, expectedAddress}, 'alerts', {env, spawnImpl, timeoutMs});
+// Read-only: one board's job-alert emails received since a date (YYYY/MM/DD), for Job Scout. source: 'linkedin' (default,
+// jobalerts-noreply@linkedin.com) or 'careeralert' (alerts@careeralert.co.uk); the worker holds the fixed searches.
+export function readJobAlerts({after, expectedAddress, source = 'linkedin', env = process.env, spawnImpl = spawn, timeoutMs = 90000}) {
+  return runReader({action: 'find_job_alerts', after, expectedAddress, source}, 'alerts', {env, spawnImpl, timeoutMs});
 }
 
 // Read-only: the threads since a date (YYYY/MM/DD) from one sender address, for choosing a recruiter's emailed advert.

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createJobScout, createMemoryJobScoutStore} from '../../../src/application/job-scout/run-job-scout.js';
-import {createFixedAdvertSource, createGmailJobAlertSource, gmailDate} from '../../../src/application/job-scout/advert-sources.js';
+import {createFixedAdvertSource, createGmailJobAlertSource, createCareerAlertSource, gmailDate} from '../../../src/application/job-scout/advert-sources.js';
 import {createJobScoutDailyTrigger} from '../../../src/application/job-scout/daily-trigger.js';
 import {createSqliteJobScoutStore} from '../../../src/infrastructure/job-scout/sqlite-job-scout-store.js';
 
@@ -147,6 +147,42 @@ test('the Gmail source turns alert emails into adverts and reports read failures
   assert.deepEqual(failed, {ok: false, code: 'SCOPE_MISSING', error: 'No read access.'});
   assert.equal((await createGmailJobAlertSource({read, expectedAddress: ''}).collect({after: new Date()})).code, 'GMAIL_NOT_CONFIGURED');
   assert.equal(gmailDate(new Date(Date.UTC(2026, 0, 5))), '2026/01/05');
+});
+
+test('the Career Alert source asks the worker for its own board and keys cards on organisation, title and location', async () => {
+  const calls = [];
+  const text = 'TOP MATCH\nPortfolio Manager\nOutsource - London | Hybrid Working\nhttps://click.careeralert.co.uk/campaign/clicked/T1';
+  const src = createCareerAlertSource({expectedAddress: 'me@example.test', read: async args => { calls.push(args); return {ok: true, alerts: [{internalDate: String(NOW), text}, {internalDate: String(NOW), text}]}; }});
+  assert.equal(src.board, 'careeralert');
+  const r = await src.collect({after: new Date(NOW)});
+  assert.deepEqual(calls, [{after: gmailDate(new Date(NOW)), expectedAddress: 'me@example.test', source: 'careeralert'}]);
+  assert.equal(r.adverts.length, 1, 'the same job in two emails of one run is listed once');
+  assert.deepEqual({key: r.adverts[0].sourceKey, source: r.adverts[0].source, jobId: r.adverts[0].jobId, workPattern: r.adverts[0].workPattern},
+    {key: 'careeralert:outsource|portfolio-manager|london', source: 'careeralert-alert', jobId: '', workPattern: 'hybrid'});
+  assert.equal((await createCareerAlertSource({read: async () => ({ok: false, code: 'SCOPE_MISSING', error: 'Re-authorise Gmail.'}), expectedAddress: 'me@example.test'}).collect({after: new Date(NOW)})).code, 'SCOPE_MISSING');
+  assert.equal((await createCareerAlertSource({read: async () => assert.fail('not called')}).collect({after: new Date(NOW)})).code, 'GMAIL_NOT_CONFIGURED');
+});
+
+test('a board is read only when ticked, and a job already listed from another board is noted on that card', async () => {
+  const career = (id, o = {}) => ad(id, {sourceKey: 'careeralert:' + id, source: 'careeralert-alert', jobId: '', link: 'https://click.careeralert.co.uk/campaign/clicked/' + id, ...o});
+  const linkedin = createFixedAdvertSource([ad('201', {company: 'Acme Ltd'})], {name: 'LinkedIn'});
+  const board = createFixedAdvertSource([career('c1', {company: 'acme'}), career('c2', {company: 'Beta'})], {name: 'Career Alert', board: 'careeralert'});
+  const {store, scout: s} = scout({sources: [linkedin, board]});
+  let r = await s.run({trigger: 'manual'});
+  assert.deepEqual(r.summary.sources.map(x => x.name), ['LinkedIn'], 'an unticked board is not read');
+  assert.deepEqual(s.view().boards, [{id: 'careeralert', label: 'Career Alert', sender: 'alerts@careeralert.co.uk'}]);
+  s.setPreferences({...store.preferences(), boards: ['careeralert']});
+  r = await s.run({trigger: 'manual'});
+  assert.deepEqual(r.summary.sources.find(x => x.name === 'Career Alert'), {name: 'Career Alert', ok: true, found: 2, added: 1});
+  assert.equal(store.candidate('careeralert:c1'), null, 'the Acme job is already listed from LinkedIn');
+  assert.deepEqual(store.candidate('linkedin:201').alsoOn, [{source: 'careeralert-alert', link: 'https://click.careeralert.co.uk/campaign/clicked/c1'}]);
+  assert.ok(store.candidate('careeralert:c2'));
+  await s.run({trigger: 'manual'});
+  assert.equal(store.candidate('linkedin:201').alsoOn.length, 1, 'noted once');
+  s.setPreferences({places: 'Leeds'});
+  assert.deepEqual(store.preferences().boards, ['careeralert'], 'a form without board ticks keeps them');
+  s.setPreferences({places: 'Leeds', boards: []});
+  assert.deepEqual(store.preferences().boards, []);
 });
 
 test('the SQLite store keeps candidates, runs and preferences in its own tables', async () => {
