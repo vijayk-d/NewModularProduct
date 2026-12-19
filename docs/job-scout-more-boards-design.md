@@ -1,6 +1,6 @@
 # Job Scout: more job boards (design note)
 
-**Status:** draft, 19 December 2026. Waiting for Vijay to confirm before anything is built.
+**Status:** confirmed by Vijay on 19 December 2026, with the proposed answers to all five questions in section 8. Building waits for the sample emails (section 5).
 
 From the Job Scout review on 19 December 2026: the daily run goes on, the AI second opinion stays on, and Job Scout should also read the alert emails from Civil Service Jobs, Indeed, Reed, Jobs.co.uk and CV-Library. This note covers the new boards only. It keeps the design of [job-scout-design.md](job-scout-design.md): read-only sources behind the same port, scoring unchanged, and you decide what to import.
 
