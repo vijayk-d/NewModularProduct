@@ -1,11 +1,11 @@
-// Tampermonkey contact bridge v0.9.6: automatic import only for tabs the app opened, when the app's tick box is ticked.
+// Tampermonkey contact bridge v0.9.7: automatic import only for tabs the app opened, when the app's tick box is ticked.
 // Runs the real userscript on local stand-in pages with stubbed GM_* functions; nothing reaches LinkedIn.
 import {test as base, expect} from '@playwright/test';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
 
-const SCRIPT = readFileSync(new URL('../../tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.6-dual-port.user.js', import.meta.url), 'utf8');
+const SCRIPT = readFileSync(new URL('../../tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.7-dual-port.user.js', import.meta.url), 'utf8');
 const card = (name, role) => `<li><a href="https://www.linkedin.com/in/${name.toLowerCase().replace(/\s+/g, '-')}/" aria-label="View ${name} profile"><span>${name}</span></a><div>${role}</div><div>London, United Kingdom</div></li>`;
 const PEOPLE = `<!doctype html><html><body><main><ul>${card('Alex Morgan', 'Head of Talent Acquisition at Acme')}${card('Sam Patel', 'Engineering Director at Acme')}</ul></main></body></html>`;
 // A People page that shows two people, then two more each time Show more results is pressed (three loads in all).
@@ -188,4 +188,16 @@ test('a confirmed import is recorded for the JobApp page, and the page side pass
   await app.evaluate(() => { window.__gm.lastImport = {at: Date.now() + 1, port: '1', kind: 'confirmed'}; });
   await app.waitForTimeout(2500);
   expect(await app.evaluate(() => window.__events.length)).toBe(1);
+});
+
+test('the script matches every LinkedIn page, and the button appears when the People tab is reached without a reload', async ({page, site}) => {
+  expect(SCRIPT).toContain('// @match        https://www.linkedin.com/*');
+  expect(SCRIPT).not.toContain('@match        https://www.linkedin.com/company/*/people/*');
+  await load(page, site + '/company/acme/');
+  const button = page.getByRole('button', {name: 'Import clean LinkedIn contacts'});
+  await expect(button).toHaveCount(0);
+  await page.evaluate(() => history.pushState({}, '', '/company/acme/people?keywords=head'));
+  await expect(button).toBeVisible({timeout: 3000});
+  await page.evaluate(() => history.pushState({}, '', '/company/acme/about/'));
+  await expect(button).toHaveCount(0, {timeout: 3000});
 });
