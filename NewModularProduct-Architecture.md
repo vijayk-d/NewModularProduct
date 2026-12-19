@@ -58,7 +58,7 @@ Runtime: Node 26 (ES modules, built-in `node:sqlite`), Python 3.13 workers, Micr
  python-worker         Gmail, Word/PDF, CV tailoring and Sheet workers (JSON over stdin/stdout)
 
  Outside the server:
- tampermonkey/         LinkedIn advert reader (v0.5.3) and contact bridge (v0.9.6), post to the local API
+ tampermonkey/         LinkedIn advert reader (v0.5.3) and contact bridge (v0.9.7), post to the local API
  apps-script/          Gmail scheduler bound to a private Google Sheet (cloud scheduling)
  tools/link-tracker/   Cloudflare Worker that redirects signed LinkedIn links and counts clicks
  tools/deploy/         ship, release verification, backups, storage contract, CI verification
@@ -160,7 +160,7 @@ Feature toggles (`src/config/feature-toggles.js`) gate every external effect. In
 ## 7. Browser user scripts
 
 - **LinkedIn advert reader v0.5.3** (`tampermonkey/LinkedIn-Job-Advert-Reader-v0.5.3-dual-port.user.js`): reads a LinkedIn job page and posts it to port 3000 or 3100. It never takes the job title for the company.
-- **Contact bridge v0.9.6** (`tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.6-dual-port.user.js`): loads a company's People results (at most 15 people a tab), imports them under the application's email domain, tells the JobApp page about each import, and keeps LinkedIn tabs open until Gmail drafting starts.
+- **Contact bridge v0.9.7** (`tampermonkey/Clean-LinkedIn-Contact-Bridge-v0.9.7-dual-port.user.js`): loads a company's People results (at most 15 people a tab), imports them under the application's email domain, tells the JobApp page about each import, and keeps LinkedIn tabs open until Gmail drafting starts.
 
 Older versions remain in the folder as a record. Only the newest version is installed.
 

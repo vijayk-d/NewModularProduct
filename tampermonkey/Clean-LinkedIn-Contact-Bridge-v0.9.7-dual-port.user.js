@@ -1,10 +1,9 @@
 // ==UserScript==
 // @name         New Modular Product - Clean LinkedIn Contact Bridge
 // @namespace    local.new-modular-product
-// @version      0.9.6
-// @description  Review clean LinkedIn People contacts and import to production (3100), development (3000), or both. Tabs opened by the app's search-tab buttons import automatically when the app's tick box "Import contacts automatically from these tabs" is ticked, and close when Gmail drafting starts in the app when "Close these tabs" is ticked; reads one page only, no scrolling, paging or clicking.
-// @match        https://www.linkedin.com/company/*/people/*
-// @match        https://www.linkedin.com/search/results/people/*
+// @version      0.9.7
+// @description  Review clean LinkedIn People contacts and import to production (3100), development (3000), or both. Tabs opened by the app's search-tab buttons import automatically when the app's tick box "Import contacts automatically from these tabs" is ticked, and close when Gmail drafting starts in the app when "Close these tabs" is ticked. Runs on every LinkedIn page but shows its button only on company People pages and people search results, so a People tab reached without a reload, or an address without a trailing slash, still gets the button.
+// @match        https://www.linkedin.com/*
 // @match        http://127.0.0.1:3000/*
 // @match        http://127.0.0.1:3100/*
 // @match        http://localhost:3000/*
@@ -30,7 +29,7 @@
   const LAST_IMPORT_KEY="lastImport";
   // Set by this script on the JobApp page when Gmail drafting starts; LinkedIn tabs opened by the app then close.
   const CLOSE_TABS_KEY="closeSearchTabs";
-  const VERSION="0.9.6";
+  const VERSION="0.9.7";
   const HOSTNAME=String(window.__nmpTestHostname||location.hostname);
   console.info(`[NMP contact bridge ${VERSION}] running on ${HOSTNAME}${location.pathname}`);
   // A short visible message, so you can see the script is running and what it will do.
