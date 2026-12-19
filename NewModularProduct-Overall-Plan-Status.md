@@ -23,7 +23,7 @@ Shipping is Vijay's step: wait for CI to go green on master, stop development, t
 All of the following is merged to master, with Node and Playwright tests.
 
 ### Adverts and applications
-- **Advert import:** from LinkedIn with advert reader v0.5.3; pasted from any job site; picked from a recruiter's Gmail message (a recruiter address you enter, days back 1 to 90, 14 by default).
+- **Advert import:** from LinkedIn with advert reader v0.5.4 (job pages and the Jobs search list); pasted from any job site; picked from a recruiter's Gmail message (a recruiter address you enter, days back 1 to 90, 14 by default).
 - **Job Scout:** reads LinkedIn job-alert emails (`jobalerts-noreply@linkedin.com`, read-only) and ranks each advert on CV and evidence fit, location and work pattern, past outcomes and freshness. Import opens the advert for the advert reader. Status filter: All, New, Import opened, Already imported or applied. The AI second opinion is switched on in production (12 Dec); the daily run (07:30) is a separate toggle, still off.
 - **Parked adverts:** **Park selected advert** in Imported adverts keeps an advert for later, for example to apply through the organisation's career portal. It is neither removed nor sent, and you can add an optional note, such as the portal link. Parked adverts leave the default list and appear under the **Parked** filter; a later send or export shows as Complete; **Unpark** undoes it. Design: [docs/imported-adverts-parked-design.md](docs/imported-adverts-parked-design.md).
 - **Repeat-application warning:** flags an advert that looks like one saved before. The same role in a different location is not a repeat.
