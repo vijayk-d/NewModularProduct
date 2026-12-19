@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         LinkedIn Job Advert - Diagnostic Reader
 // @namespace    local.linkedin-job-reader
-// @version      0.5.3
-// @description  Review LinkedIn jobs and import to production (3100), development (3000), or both.
+// @version      0.5.4
+// @description  Review LinkedIn jobs and import to production (3100), development (3000), or both. Works on a job's own page and on the Jobs search and collection lists (the job shown beside the list).
 // @match        https://www.linkedin.com/*
 // @run-at       document-idle
 // @noframes
@@ -32,14 +32,45 @@
   const clean = value => String(value || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
   const text = node => String(node?.innerText || node?.textContent || "").replace(/\u00a0/g, " ").replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   const linesOf = value => String(value || "").split(/\r?\n/).map(clean).filter(Boolean);
-  const supported = () => JOB_PATH.test(location.pathname);
+  // Jobs search and collection lists show the chosen job beside the list; its id is in currentJobId.
+  const LIST_PATH = /^\/jobs\/(?:search|search-results|collections)(?:\/|$)/;
+  function jobIdOf() {
+    const own = location.pathname.match(JOB_PATH)?.[1];
+    if (own) return own;
+    if (!LIST_PATH.test(location.pathname)) return "";
+    const id = new URLSearchParams(location.search).get("currentJobId") || "";
+    return /^\d+$/.test(id) ? id : "";
+  }
+  const supported = () => Boolean(jobIdOf());
   const ownElement = node => Boolean(node.closest(`#${PANEL_ID}, #${BUTTON_ID}`));
   function displayed(node) {
     if (!node || ownElement(node)) return false;
     const style = getComputedStyle(node);
     return style.display !== "none" && style.visibility !== "hidden" && node.getClientRects().length > 0;
   }
-  function firstMatch(list, root = document) {
+  // Where the job is read from: the whole page on a job's own page, only the details panel on a list page,
+  // so the list's other jobs are never taken for this job's title or company. Set for one extraction.
+  let scope = null;
+  const scopeRoot = () => scope || document.querySelector("main") || document.body;
+  const DETAIL_PANE = [".jobs-search__job-details--wrapper", ".jobs-search__job-details--container", ".jobs-search__job-details", ".scaffold-layout__detail"];
+  function jobRoot() {
+    const main = document.querySelector("main") || document.body;
+    if (JOB_PATH.test(location.pathname)) return main;
+    for (const selector of DETAIL_PANE) {
+      const node = [...document.querySelectorAll(selector)].find(node => displayed(node) && text(node));
+      if (node) return node;
+    }
+    // Otherwise the smallest block round "About the job" that links to this job and to no other job.
+    const id = jobIdOf();
+    const heading = [...main.querySelectorAll("h1, h2, h3, h4, [role='heading']")].filter(displayed).find(node => /^About the job$/i.test(clean(text(node))));
+    for (let node = heading?.parentElement; node && node !== document.body; node = node.parentElement) {
+      const ids = new Set([...node.querySelectorAll('a[href*="/jobs/view/"]')].map(a => (a.getAttribute("href").match(/\/jobs\/view\/(\d+)/) || [])[1]).filter(Boolean));
+      if ([...ids].some(other => other !== id)) return null;
+      if (ids.has(id)) return node;
+    }
+    return null;
+  }
+  function firstMatch(list, root = scopeRoot()) {
     for (const selector of list) {
       const node = [...root.querySelectorAll(selector)].find(node => displayed(node) && text(node));
       if (node) return {node, selector, value: text(node)};
@@ -47,12 +78,13 @@
     return {node: null, selector: "", value: ""};
   }
   function sectionByHeading(pattern) {
-    const heading = [...document.querySelectorAll("main h1, main h2, main h3, main h4, main [role='heading']")].filter(displayed).find(node => pattern.test(clean(text(node))));
+    const root = scopeRoot(), inside = node => node && node !== root && root.contains(node) && node.tagName !== "MAIN";
+    const heading = [...root.querySelectorAll("h1, h2, h3, h4, [role='heading']")].filter(displayed).find(node => pattern.test(clean(text(node))));
     if (!heading) return null;
-    for (let node = heading.parentElement, depth = 0; node && depth < 6 && node.tagName !== "MAIN"; node = node.parentElement, depth++) {
+    for (let node = heading.parentElement, depth = 0; inside(node) && depth < 6; node = node.parentElement, depth++) {
       if (node.matches("section, article, .artdeco-card") && text(node).length > text(heading).length + 15) return node;
     }
-    for (let node = heading.parentElement, depth = 0; node && depth < 4 && node.tagName !== "MAIN"; node = node.parentElement, depth++) {
+    for (let node = heading.parentElement, depth = 0; inside(node) && depth < 4; node = node.parentElement, depth++) {
       if (text(node).length > text(heading).length + 30 && node.querySelectorAll("h2, h3, [role='heading']").length <= 2) return node;
     }
     return heading.parentElement;
@@ -76,7 +108,7 @@
   }
   function collectTexts(list) {
     const values = new Set();
-    for (const selector of list) for (const node of document.querySelectorAll(selector)) if (displayed(node) && text(node)) values.add(text(node));
+    for (const selector of list) for (const node of scopeRoot().querySelectorAll(selector)) if (displayed(node) && text(node)) values.add(text(node));
     return [...values];
   }
   const expansionMarker = value => /(?:…|\.\.\.)\s*more\b|(?:^|\n)\s*(?:show more|see more)\s*(?:\n|$)/i.test(value);
@@ -121,9 +153,9 @@
     const companyAnchor = company.node?.matches("a") ? company.node : company.node?.querySelector("a");
     const preferences = collectTexts(selectors.preferences);
     const workplaceTypes = [...new Set(([workplace.value, ...preferences, primary.value].join("\n").match(/\b(?:hybrid|remote|on[- ]site)\b/gi) || []).map(value => /^hybrid$/i.test(value) ? "Hybrid" : /^remote$/i.test(value) ? "Remote" : "On-site"))];
-    const id = location.pathname.match(JOB_PATH)?.[1] || "";
+    const id = jobIdOf();
     return {
-      scriptVersion: "0.5.3", extractedAt: new Date().toISOString(), jobId: id, jobUrl: `https://www.linkedin.com/jobs/view/${id}/`, sourceUrl: location.href,
+      scriptVersion: "0.5.4", extractedAt: new Date().toISOString(), jobId: id, jobUrl: `https://www.linkedin.com/jobs/view/${id}/`, sourceUrl: location.href,
       jobTitle: clean(title.value),
       advertiser: {name: clean(company.value), linkedinUrl: companyAnchor ? absoluteUrl(companyAnchor.getAttribute("href")) : "", note: "Company/agency shown on the advert; not independently verified as the employer."},
       location: {raw: locationMatch.value, workplaceTypes, primaryDetailsRaw: primary.value, jobPreferencesRaw: preferences},
@@ -131,7 +163,7 @@
       hiringTeamOrJobPoster: {sectionFound: Boolean(hiring), sectionText: text(hiring), profiles: profileLinks(hiring), note: "Only profiles explicitly labelled Job poster are identified as posters."},
       aboutTheJob: description.value || text(sectionByHeading(/^About the job$/i)),
       aboutTheCompany: {sectionFound: Boolean(companySection), sectionText: text(companySection)},
-      diagnostics: {descriptionExpansionAttempted: expansionReport.job.attempted, expansionReport, matchedSelectors, warnings: [], mainTextSnapshot: text(document.querySelector("main"))}
+      diagnostics: {descriptionExpansionAttempted: expansionReport.job.attempted, expansionReport, matchedSelectors, warnings: [], mainTextSnapshot: text(scopeRoot())}
     };
   }
   // LinkedIn button and menu labels that must never be taken for a company name.
@@ -200,7 +232,7 @@
       if (anchor) {result.advertiser.linkedinUrl = absoluteUrl(anchor.getAttribute("href")); mark("advertiser.linkedinUrl", "Company link in About the company");}
     }
     if (!result.advertiser.linkedinUrl && result.advertiser.name) {
-      const anchor = [...document.querySelectorAll('main a[href*="/company/"]')].find(node => !ownElement(node) && clean(text(node)).toLowerCase() === clean(result.advertiser.name).toLowerCase());
+      const anchor = [...scopeRoot().querySelectorAll('a[href*="/company/"]')].find(node => !ownElement(node) && clean(text(node)).toLowerCase() === clean(result.advertiser.name).toLowerCase());
       if (anchor) {result.advertiser.linkedinUrl = absoluteUrl(anchor.getAttribute("href")); mark("advertiser.linkedinUrl", "Exact-text company link");}
     }
     const warnings = result.diagnostics.warnings;
@@ -417,7 +449,7 @@
     for(const target of IMPORT_TARGETS)action(`Configure ${target.label} key`,()=>{if(configureImportKey(target))renderReceipt();});
     action("Send / retry selected destinations",async()=>{
       if(sending || importBusy){receipt.textContent="An import is already in progress. Wait for its receipts before sending again.";return;}
-      if(location.pathname.match(JOB_PATH)?.[1]!==result.jobId){receipt.textContent="Page changed. Extract the intended job again.";return;}
+      if(jobIdOf()!==result.jobId){receipt.textContent="Page changed. Extract the intended job again.";return;}
       try{pending=pending || createImportTransaction(result,include.checked);}catch(error){receipt.textContent=error.message;return;}
       const targets=selectedTargets(destination.value),remaining=targets.filter(target=>pending.results.get(target.id)?.kind!=="stored");
       if(!remaining.length){renderReceipt();return;}
@@ -443,13 +475,15 @@
     if (button) {button.disabled = true; button.textContent = "Reading…"; button.style.opacity = "0.75";}
     const startUrl = location.href;
     try {
+      scope = jobRoot();
+      if (!scope) throw new Error("The job details beside the list could not be found. Click the job title to open it on its own page, then click Extract LinkedIn job again.");
       const report = await expandSections();
       if (location.href !== startUrl || !supported()) throw new Error("The page changed. Click Extract on the intended job.");
       const result = applyTextFallbacks(extract(report));
       console.group(`[LinkedIn Job Reader] ${result.jobId}`); console.log("Extracted job:", result); console.table(result.diagnostics.matchedSelectors); console.log("Fallback sources:", result.diagnostics.fallbackSources); console.log("Warnings:", result.diagnostics.warnings); console.groupEnd();
       showPanel(result);
     } catch (error) {console.error("[LinkedIn Job Reader]", error); window.alert(`Job extraction failed: ${error.message}`);}
-    finally {busy = false; if (button) {button.disabled = false; button.textContent = "Extract LinkedIn job"; button.style.opacity = "1";}}
+    finally {scope = null; busy = false; if (button) {button.disabled = false; button.textContent = "Extract LinkedIn job"; button.style.opacity = "1";}}
   }
   function syncButton() {
     if (!supported()) {document.getElementById(BUTTON_ID)?.remove(); document.getElementById(PANEL_ID)?.remove(); return;}
