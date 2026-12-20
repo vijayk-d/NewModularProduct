@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5 — Automatic tidy (20 Dec 2026)
+- Privacy review finding 1: at most once an hour the tick deletes the stored copies (`Requests` rows) of every job recorded as SENT, CANCELLED, MISSED or BLOCKED more than 7 days ago, without waiting for Clear in JobApp.
+- Same rule as `nmpSchedulerTidyFinished`: pending and UNKNOWN jobs keep their copies; `Jobs` receipts and script-property records stay, so nothing can be replayed. No email is sent.
+- The last run time is kept in the script property `NMP_AUTO_TIDY_AT`.
+- Until this version is pasted into the Apps Script editor, nothing changes: copies are still tidied only by Clear.
+
 ## 0.4 — Replies in the recruiter's thread (9 Dec 2026)
 - Accepts `version: 2` schedule requests: a reply to a recruiter's emailed advert picked from Gmail. It must carry the recruiter's Gmail `threadId` and is sent with `Gmail.Users.Messages.send({raw, threadId})`, so it stays in their thread with the "Re:" subject.
 - Version 1 requests are unchanged. A version 1 request that names a thread is blocked.
