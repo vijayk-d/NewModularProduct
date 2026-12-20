@@ -29,7 +29,9 @@ def _preflight_failure(error, step):
     status = _http_status(error)
     if step != 'message':
         if status:
-            return {**out, 'reason': 'GMAIL_HTTP_ERROR', 'status': status}
+            # Google's own reason (for example "Request had insufficient authentication scopes."); never a credential.
+            said = re.sub(r'\s+', ' ', str(getattr(error, 'reason', '') or '')).strip()[:200]
+            return {**out, 'reason': 'GMAIL_HTTP_ERROR', 'status': status, 'step': step, 'detail': said}
         if type(error).__name__ == 'RefreshError' or isinstance(error, RuntimeError):
             return {**out, 'reason': 'GMAIL_SIGN_IN_FAILED', 'detail': str(error)[:200]}
         return {**out, 'reason': 'GMAIL_UNREACHABLE'}

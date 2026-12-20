@@ -21,3 +21,11 @@ test('an older worker without a reason keeps the plain code', () => {
   assert.equal(preflightReason({error: 'SEND_PREFLIGHT_FAILED'}), 'SEND_PREFLIGHT_FAILED');
   assert.equal(preflightReason({}), 'invalid receipt');
 });
+
+test('a 403 shows Google\'s reason and the step, and a missing permission points to Gmail read access', () => {
+  const text = preflightReason({error: 'SEND_PREFLIGHT_FAILED', reason: 'GMAIL_HTTP_ERROR', status: 403, step: 'gmail', detail: 'Request had insufficient authentication scopes.'});
+  assert.match(text, /Gmail refused reading the Gmail draft \(error 403: Request had insufficient authentication scopes\)/);
+  assert.match(text, /Gmail read access: check/);
+  assert.match(preflightReason({reason: 'GMAIL_HTTP_ERROR', status: 403, step: 'sign-in', detail: 'User-rate limit exceeded.'}), /checking the sending mailbox.*sending limit/);
+  assert.match(preflightReason({reason: 'GMAIL_HTTP_ERROR', status: 403, detail: 'Something new.'}), /Nothing was sent\. Google.s reason above/);
+});
