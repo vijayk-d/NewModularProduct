@@ -221,10 +221,24 @@ def _own_check(request, service, env):
     return mailbox, None
 
 
+def _refused(error):
+    # Google's own reason (for example "User-rate limit exceeded"); never a credential.
+    said = re.sub(r'\s+', ' ', str(getattr(error, 'reason', '') or '')).strip()[:200]
+    return {'ok': False, 'code': 'GMAIL_REFUSED', 'status': _status(error),
+            'error': 'Gmail refused the request (error ' + str(_status(error)) + (': ' + said.rstrip('.') if said else '') + '). Wait a few minutes, then try again. Nothing was changed.'}
+
+
+def _scope_missing(error):
+    text = (str(error) + ' ' + str(getattr(error, 'reason', '') or '')).lower()
+    return 'insufficient' in text or 'scope' in text
+
+
 def _read_error(error):
-    status, text = _status(error), str(error)
-    if status == 403 or 'insufficient' in text.lower() or 'scope' in text.lower():
+    status = _status(error)
+    if _scope_missing(error):
         return {'ok': False, 'code': 'SCOPE_MISSING', 'error': 'Gmail has not granted read access. Re-authorise Gmail with read-only access first.'}
+    if status in (403, 429):
+        return _refused(error)
     if status == 404:
         return {'ok': False, 'code': 'THREAD_NOT_FOUND', 'error': 'That email thread is no longer in Gmail.'}
     return {'ok': False, 'code': 'READ_FAILED', 'error': 'Gmail could not be read. Nothing was changed.'}
@@ -270,6 +284,39 @@ def list_recent_threads(request, service_factory=None, env=os.environ):
         return _read_error(error)
     threads.sort(key=lambda t: -t['latestDate'])
     return {'ok': True, 'mailbox': mailbox, 'threads': threads}
+
+
+MAX_REPLIED_PAGES, REPLIED_PAGE = 4, 500
+
+
+def list_replied_threads(request, service_factory=None, env=os.environ):
+    """list_replied_threads: the IDs of the threads with a message from someone else since a date (YYYY/MM/DD), for
+    Apply-online leads. IDs only (no content), at most 2,000 messages listed. Read-only."""
+    after = str(request.get('after', '') or '')
+    if not re.fullmatch(r'\d{4}/\d{2}/\d{2}', after):
+        return {'ok': False, 'code': 'INVALID_REQUEST', 'error': 'Invalid search date.'}
+    try:
+        service = (service_factory or _service)()
+        mailbox, refused = _own_check(request, service, env)
+        if refused:
+            return refused
+        ids, token, pages = [], None, 0
+        while pages < MAX_REPLIED_PAGES:
+            args = {'userId': 'me', 'q': 'after:' + after + ' -from:me -in:chats', 'maxResults': REPLIED_PAGE}
+            if token:
+                args['pageToken'] = token
+            page = service.users().messages().list(**args).execute()
+            pages += 1
+            for m in page.get('messages') or []:
+                thread = str(m.get('threadId') or '')
+                if re.fullmatch(r'[A-Za-z0-9]{1,40}', thread) and thread not in ids:
+                    ids.append(thread)
+            token = page.get('nextPageToken')
+            if not token:
+                break
+    except Exception as error:
+        return _read_error(error)
+    return {'ok': True, 'mailbox': mailbox, 'threadIds': ids, 'complete': not token}
 
 
 def read_thread(request, service_factory=None, env=os.environ):
@@ -320,6 +367,8 @@ def process_request(request, service_factory=None, env=os.environ):
         return list_recent_threads(request, service_factory, env)
     if isinstance(request, dict) and request.get('action') == 'read_thread':
         return read_thread(request, service_factory, env)
+    if isinstance(request, dict) and request.get('action') == 'list_replied_threads':
+        return list_replied_threads(request, service_factory, env)
     if not isinstance(request, dict) or request.get('action') != 'find_replies':
         return {'ok': False, 'code': 'INVALID_REQUEST', 'error': 'Only reading replies is allowed.'}
     expected = str(request.get('expectedAddress', '')).strip()
@@ -373,9 +422,10 @@ def process_request(request, service_factory=None, env=os.environ):
                 if r:
                     seen.add(r['messageId']); found.append(r)
     except Exception as error:
-        status, text = _status(error), str(error)
-        if status == 403 or 'insufficient' in text.lower() or 'scope' in text.lower():
+        if _scope_missing(error):
             return {'ok': False, 'code': 'SCOPE_MISSING', 'error': 'Gmail has not granted read access. Re-authorise Gmail with read-only access first.'}
+        if _status(error) in (403, 429):
+            return _refused(error)
         return {'ok': False, 'code': 'READ_FAILED', 'error': 'Gmail could not be read. Nothing was changed.'}
     found.sort(key=lambda r: -r['internalDate'])
     return {'ok': True, 'mailbox': mailbox, 'replies': found[:MAX_FOUND]}

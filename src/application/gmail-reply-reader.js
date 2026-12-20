@@ -25,6 +25,11 @@ export function readRecentEmailThreads({after, fromAddress, expectedAddress, env
   return runReader({action: 'list_recent_threads', after, fromAddress, expectedAddress}, 'threads', {env, spawnImpl, timeoutMs});
 }
 
+// Read-only: the IDs of the threads with a message from someone else since a date (YYYY/MM/DD), for Apply-online leads.
+export function readRepliedThreads({after, expectedAddress, env = process.env, spawnImpl = spawn, timeoutMs = 60000}) {
+  return runReader({action: 'list_replied_threads', after, expectedAddress}, 'threadIds', {env, spawnImpl, timeoutMs});
+}
+
 // Read-only: the first message from that sender in one chosen thread, as text.
 export function readEmailThread({threadId, fromAddress, expectedAddress, env = process.env, spawnImpl = spawn, timeoutMs = 60000}) {
   return runReader({action: 'read_thread', threadId, fromAddress, expectedAddress}, 'messages', {env, spawnImpl, timeoutMs});

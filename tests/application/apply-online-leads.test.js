@@ -10,10 +10,10 @@ const sent = (n, {daysAgo = 3, org = 'Example Data', reviewId = 'r' + n} = {}) =
 const reply = (n, text, {daysAgo = 2, from = 'careers@exampledata.test'} = {}) => ({messageId: 'reply' + n, threadId: 't' + n, internalDate: NOW - daysAgo * DAY,
   fromName: 'Sam Talent', fromAddress: from, subject: 'Re: Delivery', text});
 
-function fixture({sends = [sent(1)], replies = {t1: [reply(1, CAREERS_REPLY)]}, reader} = {}) {
+function fixture({sends = [sent(1)], replies = {t1: [reply(1, CAREERS_REPLY)]}, reader, repliedThreads = null} = {}) {
   const calls = [], found = [], store = createMemoryApplyOnlineLeadsStore();
   let now = NOW;
-  const leads = createApplyOnlineLeads({store, sentEmails: () => sends, mailbox: 'me@mail.test', clock: () => now,
+  const leads = createApplyOnlineLeads({store, sentEmails: () => sends, mailbox: 'me@mail.test', clock: () => now, repliedThreads,
     replyStore: {addFound(reviewId, list) { found.push([reviewId, list.map(r => r.messageId)]); }},
     replyReader: reader || (async args => { calls.push(args); return {ok: true, replies: args.threads.flatMap(t => replies[t.threadId] || [])}; })});
   return {leads, calls, found, store, advance: ms => { now += ms; }};
@@ -33,7 +33,7 @@ test('a scan reads replies in batches of five threads and keeps the apply-online
   assert.equal(card.checkAgainOn, '2027-01-01');
   assert.equal(card.thankUrl, '/applications/r1#recruiter-reply');
   assert.match(card.excerpt, /We don't keep speculative CVs/);
-  assert.deepEqual(r.scan, {days: 14, threadsAvailable: 7, threadsRead: 7, leadReplies: 2, newLeads: 2, stopped: '', limited: false});
+  assert.deepEqual(r.scan, {days: 14, threadsAvailable: 7, threadsRead: 7, leadReplies: 2, newLeads: 2, stopped: '', limited: false, onlyReplied: false});
   assert.deepEqual(f.found, [['r1', ['reply1']], ['r7', ['reply7']]], 'Thank them finds the reply in the Reply assistant');
 });
 
@@ -43,6 +43,27 @@ test('replies older than the look-back and emails sent long before it are left o
   assert.equal(r.leads.length, 0);
   assert.deepEqual(f.calls.flatMap(c => c.threads.map(t => t.threadId)), ['t1']);
   assert.equal((await f.leads.scan({days: 30})).leads.length, 1, 'a longer look-back finds it');
+});
+
+test('with the replied-threads list, only JobApp threads that got a reply are read, however old the email or many the sends', async () => {
+  const lists = [];
+  const sends = [...Array.from({length: 150}, (_, i) => sent(100 + i, {daysAgo: 1})), sent(1, {daysAgo: 200})];
+  const f = fixture({sends, repliedThreads: async args => { lists.push(args); return {ok: true, threadIds: ['t1', 't999', 't105'], complete: true}; }});
+  const r = await f.leads.scan({days: 14});
+  assert.deepEqual(lists, [{after: '2026/12/05', expectedAddress: 'me@mail.test'}]);
+  assert.deepEqual(f.calls.flatMap(c => c.threads.map(t => t.threadId)), ['t105', 't1'], 'the email sent 200 days ago is still read');
+  assert.equal(r.leads.length, 1);
+  assert.deepEqual(r.scan, {days: 14, threadsAvailable: 2, threadsRead: 2, leadReplies: 1, newLeads: 1, stopped: '', limited: false, onlyReplied: true});
+  const partial = fixture({repliedThreads: async () => ({ok: true, threadIds: ['t1'], complete: false})});
+  assert.equal((await partial.leads.scan({})).scan.limited, true, 'an incomplete Gmail list says so');
+});
+
+test('a refused replied-threads list stops before reading and shows Gmail\'s reason, not a missing permission', async () => {
+  const f = fixture({repliedThreads: async () => ({ok: false, code: 'GMAIL_REFUSED', error: 'Gmail refused the request (error 403: User-rate limit exceeded.). Wait a few minutes, then try again. Nothing was changed.'})});
+  const r = await f.leads.scan({});
+  assert.equal(f.calls.length, 0);
+  assert.equal(r.scan.stopped, 'Gmail refused the request (error 403: User-rate limit exceeded.). Wait a few minutes, then try again. The scan stopped; nothing was retried.');
+  assert.doesNotMatch(r.scan.stopped, /read access/);
 });
 
 test('scanning again keeps your ticks and dates and counts a new reply once', async () => {

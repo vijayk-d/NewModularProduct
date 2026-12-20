@@ -4,12 +4,19 @@
 import {isApplyOnlineLead, leadLinks, leadExcerpt, leadOrganisation, lookBackDays, checkAgainOn, isDue} from '../../domain/leads/apply-online-lead.js';
 
 const DAY = 86400000;
-// Replies arrive weeks after the email: emails sent up to 60 days before the look-back window are read too.
+// Without the replied-threads list (older wiring), emails sent up to 60 days before the look-back window are read.
 const SENT_BEFORE_WINDOW_DAYS = 60;
+// With it, any email sent in the last year whose thread got a reply in the look-back window is read.
+const SENT_WITHIN_DAYS = 365;
 export const MAX_THREADS_PER_SCAN = 100;
 const BATCH = 5; // the reply reader's limit per request
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+// What to tell you when Gmail could not be read: the fix for a missing permission, otherwise Gmail's own reason.
+export function readerProblem(r) {
+  return (r?.code === 'SCOPE_MISSING' ? 'Gmail has not granted read access. Run the Maintenance card "Gmail read access: add", restart JobApp, then scan again.'
+    : String(r?.error || 'Gmail could not be read.').replace(/\s*Nothing was changed\.?$/, '')) + ' The scan stopped; nothing was retried.';
+}
 function fail(message, statusCode = 409, code = 'LEADS_BLOCKED') { throw Object.assign(new Error(message), {statusCode, code}); }
 export const organisationKey = name => String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -19,21 +26,23 @@ export function createMemoryApplyOnlineLeadsStore() {
 }
 
 // store: list/get/put of lead cards; sentEmails(): confirmed sends; replyReader: the read-only Gmail reply reader;
-// replyStore (optional): the Reply assistant's store, so that Thank them finds the reply on the application page.
-export function createApplyOnlineLeads({store, sentEmails = () => [], replyReader = null, replyStore = null, mailbox = '', enabled = () => true,
+// repliedThreads (optional): one read-only call listing the threads that got a message from someone else since a date,
+// so that only those threads are read; replyStore (optional): the Reply assistant's store, so that Thank them finds the
+// reply on the application page.
+export function createApplyOnlineLeads({store, sentEmails = () => [], replyReader = null, repliedThreads = null, replyStore = null, mailbox = '', enabled = () => true,
   clock = () => Date.now(), maxThreads = MAX_THREADS_PER_SCAN}) {
   let scanning = false;
   const today = () => new Date(clock()).toISOString().slice(0, 10);
   const view = lead => ({...lead, due: isDue(lead, today()), thankUrl: lead.reviewId ? '/applications/' + encodeURIComponent(lead.reviewId) + '#recruiter-reply' : ''});
   const order = (a, b) => Number(b.due) - Number(a.due) || (Number(b.receivedAt) || 0) - (Number(a.receivedAt) || 0);
 
-  function recentSends(days) {
-    const from = clock() - (days + SENT_BEFORE_WINDOW_DAYS) * DAY, seen = new Set(), out = [];
+  function recentSends(days, replied = null) {
+    const from = clock() - (replied ? SENT_WITHIN_DAYS : days + SENT_BEFORE_WINDOW_DAYS) * DAY, seen = new Set(), out = [];
     let all = [];
     try { all = sentEmails() || []; } catch { all = []; }
     for (const s of [...all].sort((a, b) => String(b.sentAt || '').localeCompare(String(a.sentAt || '')))) {
       const thread = String(s?.threadId || '');
-      if (s?.status !== 'sent' || !/^[A-Za-z0-9]{1,40}$/.test(thread) || seen.has(thread) || !(Date.parse(s.sentAt) >= from)) continue;
+      if (s?.status !== 'sent' || !/^[A-Za-z0-9]{1,40}$/.test(thread) || seen.has(thread) || !(Date.parse(s.sentAt) >= from) || (replied && !replied.has(thread))) continue;
       seen.add(thread);
       out.push(s);
       if (out.length >= maxThreads) break;
@@ -71,16 +80,20 @@ export function createApplyOnlineLeads({store, sentEmails = () => [], replyReade
       if (scanning) fail('A scan is already running. Wait for it to finish.', 409, 'LEADS_BUSY');
       scanning = true;
       const look = lookBackDays(days), since = clock() - look * DAY;
-      const sends = recentSends(look), byThread = new Map(sends.map(s => [String(s.threadId), s]));
-      let read = 0, replies = 0, newLeads = 0, stopped = '';
+      let read = 0, replies = 0, newLeads = 0, stopped = '', replied = null, listComplete = true, sends = [];
       try {
+        // One list call first: which threads got a reply in the window. Only JobApp's threads among them are read.
+        if (repliedThreads) {
+          const l = await repliedThreads({after: new Date(since - DAY).toISOString().slice(0, 10).replace(/-/g, '/'), expectedAddress: mailbox});
+          if (!l?.ok) stopped = readerProblem(l);
+          else { replied = new Set(l.threadIds || []); listComplete = l.complete !== false; }
+        }
+        sends = stopped ? [] : recentSends(look, replied);
+        const byThread = new Map(sends.map(s => [String(s.threadId), s]));
         for (let i = 0; i < sends.length; i += BATCH) {
           const batch = sends.slice(i, i + BATCH);
           const r = await replyReader({threads: batch.map(s => ({threadId: String(s.threadId), sentMessageId: String(s.messageId || '')})), fromAddresses: [], after: '', expectedAddress: mailbox});
-          if (!r?.ok) {
-            stopped = (r?.code === 'SCOPE_MISSING' ? 'Gmail has not granted read access. Run the Maintenance card "Gmail read access: add", restart JobApp, then scan again.' : (r?.error || 'Gmail could not be read.')) + ' The scan stopped; nothing was retried.';
-            break;
-          }
+          if (!r?.ok) { stopped = readerProblem(r); break; }
           read += batch.length;
           for (const reply of r.replies || []) {
             const sent = byThread.get(String(reply?.threadId || ''));
@@ -92,7 +105,7 @@ export function createApplyOnlineLeads({store, sentEmails = () => [], replyReade
         }
       } finally { scanning = false; }
       return {...this.list(), scan: {days: look, threadsAvailable: sends.length, threadsRead: read, leadReplies: replies, newLeads, stopped,
-        limited: sends.length >= maxThreads}};
+        limited: sends.length >= maxThreads || !listComplete, onlyReplied: Boolean(replied)}};
     },
     // Your clicks on a card: Joined talent community, Check again on a date, Done, Not for me, Show again.
     update({id, action, date} = {}) {

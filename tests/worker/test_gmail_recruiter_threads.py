@@ -64,9 +64,10 @@ class Service:
 
 
 class HttpErr(Exception):
-    def __init__(self, status):
+    def __init__(self, status, reason=''):
         super().__init__('HttpError')
         self.resp = type('Resp', (), {'status': status})()
+        self.reason = reason
 
 
 SAM = 'sam@example-talent.test'
@@ -119,7 +120,11 @@ class RecruiterThreads(unittest.TestCase):
         self.assertEqual(listing(Service(), after='yesterday')['code'], 'INVALID_REQUEST')
         self.assertEqual(listing(Service(), expectedAddress='x@y.test')['code'], 'SENDER_MISMATCH')
         self.assertEqual(reading(Service(mailbox='x@y.test'))['code'], 'SENDER_MISMATCH')
-        self.assertEqual(listing(Service(error=HttpErr(403)))['code'], 'SCOPE_MISSING')
+        self.assertEqual(listing(Service(error=HttpErr(403, 'Request had insufficient authentication scopes.')))['code'], 'SCOPE_MISSING')
+        # Any other refusal (a rate limit) keeps Google's reason and is not mistaken for a missing permission.
+        limited = listing(Service(error=HttpErr(403, 'User-rate limit exceeded.')))
+        self.assertEqual(limited['code'], 'GMAIL_REFUSED')
+        self.assertIn('error 403: User-rate limit exceeded', limited['error'])
         self.assertEqual(reading(Service(error=HttpErr(404)))['code'], 'THREAD_NOT_FOUND')
         self.assertEqual(listing(Service(error=HttpErr(500)))['code'], 'READ_FAILED')
 
