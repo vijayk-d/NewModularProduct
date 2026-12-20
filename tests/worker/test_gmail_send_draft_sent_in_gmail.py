@@ -93,4 +93,13 @@ class Tests(unittest.TestCase):
         r=self.run_with(s)
         self.assertEqual((r['error'],r['reason']),('SEND_PREFLIGHT_FAILED','MESSAGE_INVALID'));self.assertFalse(r['sendingAttempted'])
 
+    def test_the_send_worker_asks_for_compose_and_readonly_so_the_sent_check_can_read_sent_mail(self):
+        asked=[];s=self.svc({'m1':meta('m1')});real=worker._gmail_service
+        worker._gmail_service=lambda scopes:(asked.append(tuple(scopes)),s)[1]
+        try:
+            req={'action':'prepare','mode':'draft','expectedAddress':'sender@business.test','recipient':'zoe@business.test','draftId':'draft-1','draftMessageId':'m1'}
+            self.assertEqual(worker.process_send(req,None,self.env)['error'],'DRAFT_SENT_IN_GMAIL')
+        finally:worker._gmail_service=real
+        self.assertEqual(asked,[('https://www.googleapis.com/auth/gmail.compose','https://www.googleapis.com/auth/gmail.readonly')])
+
 if __name__=='__main__':unittest.main()

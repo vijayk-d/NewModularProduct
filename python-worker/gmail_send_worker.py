@@ -13,7 +13,12 @@ from email import policy
 from email.parser import BytesParser
 from email.utils import getaddresses
 sys.dont_write_bytecode = True
-from gmail_draft_worker import _build_message, _gmail_service, reply_details, thread_not_found, THREAD_ID
+from gmail_draft_worker import _build_message, _gmail_service, reply_details, thread_not_found, THREAD_ID, COMPOSE_SCOPE, READONLY_SCOPE
+# Sending needs compose; finding a draft already sent from Gmail reads Sent mail, which needs readonly.
+SEND_SCOPES = (COMPOSE_SCOPE, READONLY_SCOPE)
+
+def _send_service():
+    return _gmail_service(SEND_SCOPES)
 LIMIT = 64 * 1024 * 1024
 MESSAGE_ID = re.compile(r'[A-Za-z0-9]{1,64}')
 
@@ -107,7 +112,7 @@ def process_send(request, service_factory=None, env=None):
         return failed('MODE_INVALID')
     step = 'sign-in'
     try:
-        service = (service_factory or _gmail_service)()
+        service = (service_factory or _send_service)()
         mailbox = str(service.users().getProfile(userId='me').execute(num_retries=0).get('emailAddress', '')).strip()
         if mailbox.lower() != account.lower():
             return failed('MAILBOX_MISMATCH')

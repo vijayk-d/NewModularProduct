@@ -95,7 +95,11 @@ def _build_message(draft, from_address):
     return message
 
 
-def _gmail_service():
+COMPOSE_SCOPE = 'https://www.googleapis.com/auth/gmail.compose'
+READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
+
+def _gmail_service(scopes=(COMPOSE_SCOPE,)):
+    # The access token is limited to these scopes, even when the saved sign-in holds more.
     client_id = os.getenv('GMAIL_OAUTH_CLIENT_ID', '')
     secret = os.getenv('GMAIL_OAUTH_CLIENT_SECRET', '')
     token = os.getenv('GMAIL_OAUTH_REFRESH_TOKEN', '')
@@ -108,7 +112,7 @@ def _gmail_service():
         raise RuntimeError('Gmail worker dependencies are unavailable.') from None
     credentials = Credentials(token=None, refresh_token=token,
         token_uri='https://oauth2.googleapis.com/token', client_id=client_id, client_secret=secret,
-        scopes=['https://www.googleapis.com/auth/gmail.compose'])
+        scopes=list(scopes))
     return build('gmail', 'v1', credentials=credentials, cache_discovery=False)
 
 
