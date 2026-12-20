@@ -66,6 +66,25 @@ class Tests(unittest.TestCase):
 
     def test_other_gmail_errors_stay_preflight_failures(self):
         s=self.svc();s.draft_error=HttpError(500)
-        self.assertEqual(self.run_with(s)['error'],'SEND_PREFLIGHT_FAILED');self.assertEqual(s.calls,[])
+        r=self.run_with(s)
+        self.assertEqual(r['error'],'SEND_PREFLIGHT_FAILED');self.assertEqual(s.calls,[])
+        self.assertEqual((r['reason'],r['status'],r['sendingAttempted']),('GMAIL_HTTP_ERROR',500,False))
+
+    def test_a_failed_gmail_sign_in_says_so(self):
+        class RefreshError(Exception):pass
+        def factory():raise RefreshError('invalid_grant: Token has been expired or revoked.')
+        req={'action':'prepare','mode':'draft','expectedAddress':'sender@business.test','recipient':'zoe@business.test','draftId':'draft-1'}
+        r=worker.process_send(req,factory,self.env)
+        self.assertEqual((r['error'],r['reason'],r['sendingAttempted']),('SEND_PREFLIGHT_FAILED','GMAIL_SIGN_IN_FAILED',False))
+        self.assertIn('invalid_grant',r['detail'])
+
+    def test_gmail_out_of_reach_says_so(self):
+        s=self.svc();s.getProfile=lambda **kw:Result(OSError('network down'))
+        self.assertEqual(self.run_with(s)['reason'],'GMAIL_UNREACHABLE')
+
+    def test_a_message_that_cannot_be_read_names_the_message_step(self):
+        s=self.svc();s.draft_error={'message':{'raw':'not base64 !!'}}
+        r=self.run_with(s)
+        self.assertEqual((r['error'],r['reason']),('SEND_PREFLIGHT_FAILED','MESSAGE_INVALID'));self.assertFalse(r['sendingAttempted'])
 
 if __name__=='__main__':unittest.main()
