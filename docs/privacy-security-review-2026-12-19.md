@@ -33,6 +33,7 @@
 ## Progress
 
 - **20 Dec 2026, finding 1:** `Scheduler.gs` 0.5 deletes stored copies of jobs finished more than 7 days ago, at most once an hour. It takes effect once you paste the new `Scheduler.gs` into the Apps Script editor. Your check that the Sheet is shared with no one is still open.
+- **20 Dec 2026, finding 2:** a pure domain function (`src/domain/privacy/strip-contact-details.js`) removes email addresses, phone numbers and postal-address lines from the CV and LinkedIn profile text before cover-letter polishing and evidence drafting send them to Perplexity. CV polishing already sends only the summary and bullets.
 
 ## Suggested order
 

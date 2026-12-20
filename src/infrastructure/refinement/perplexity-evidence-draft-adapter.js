@@ -1,7 +1,9 @@
 // Optional, paid drafting for the evidence library: fills the five quick-capture answers of one scenario from your CV
 // and the assignment notes, for you to review and amend. One request per confirmed click: no web search, no retries.
-// Sent: the chosen CV's text, the assignment's own fields and whatever you already wrote for this scenario.
+// Sent: the chosen CV's text (without email addresses, phone numbers or postal addresses), the assignment's own fields
+// and whatever you already wrote for this scenario.
 import {providerTimeLimitMs, timeLimitSignal, isTimeLimitError, timeLimitMessage} from '../provider-time-limit.js';
+import {stripContactDetails} from '../../domain/privacy/strip-contact-details.js';
 
 const ENDPOINT = 'https://api.perplexity.ai/v1/agent';
 const OUTPUT_TOKENS = 1400;
@@ -30,7 +32,7 @@ export function buildEvidenceDraftApiRequest(request, model) {
     max_output_tokens: OUTPUT_TOKENS,
     input: [
       {role: 'system', content: [{type: 'input_text', text: EVIDENCE_DRAFT_INSTRUCTIONS}]},
-      {role: 'user', content: [{type: 'input_text', text: JSON.stringify({assignment: request.assignment, yourNotesForThisExample: request.scenario, cvText: request.cvText})}]}
+      {role: 'user', content: [{type: 'input_text', text: JSON.stringify({assignment: request.assignment, yourNotesForThisExample: request.scenario, cvText: stripContactDetails(request.cvText)})}]}
     ],
     response_format: {type: 'json_schema', json_schema: {name: 'evidence_draft', strict: true, schema: EVIDENCE_DRAFT_SCHEMA}}
   };
