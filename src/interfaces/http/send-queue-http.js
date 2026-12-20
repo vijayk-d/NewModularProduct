@@ -58,7 +58,7 @@ export function createSendQueueHandler({sendQueue, sendJson, sendHtml}) {
       const body = await readJson(req);
       const action = p.slice('/api/send-queue/'.length);
       const handlers = {approve: () => sendQueue.approve(body), 'queue-drafts': () => sendQueue.queueDrafts(body), pause: () => sendQueue.pause(), resume: () => sendQueue.resume(), stop: () => sendQueue.stop(),
-        remove: () => sendQueue.remove(body), reapprove: () => sendQueue.reapprove(body)};
+        remove: () => sendQueue.remove(body), reapprove: () => sendQueue.reapprove(body), 'try-again': () => sendQueue.tryAgain(body)};
       if (!handlers[action]) { sendJson(res, 404, {ok: false, error: 'Not found.'}); return true; }
       sendJson(res, 200, {ok: true, ...handlers[action]()});
     } catch (error) {

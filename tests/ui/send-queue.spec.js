@@ -10,12 +10,12 @@ import {messageEditVersion} from '../../src/application/queue-message-editor.js'
 
 // A fake Gmail sender: nothing leaves the machine. "Sent" rows become repeat sends, like the real ledger.
 function fakeSender(repository) {
-  const sent = new Set(), commits = [];
+  const sent = new Set(), commits = [], failNext = new Set();
   let gate = null;
-  return {commits, sent, hold() { let open; gate = new Promise(r => { open = r; }); return () => { gate = null; open(); }; },
+  return {commits, sent, failNext, hold() { let open; gate = new Promise(r => { open = r; }); return () => { gate = null; open(); }; },
     getStatus: () => ({configuredMailbox: 'me@example.test', sendingEnabled: true, reason: ''}),
     eligibility: item => ({eligible: true, mode: sent.has(item.id) ? 'repeat' : 'new', label: 'Send email'}),
-    async prepare({queueId}) { const item = repository.getById(queueId); return {ticket: 't:' + queueId, mode: sent.has(queueId) ? 'repeat' : 'new', recipient: item.email}; },
+    async prepare({queueId}) { if (failNext.delete(queueId)) throw new Error('Preparation failed; nothing sent: Gmail could not be reached.'); const item = repository.getById(queueId); return {ticket: 't:' + queueId, mode: sent.has(queueId) ? 'repeat' : 'new', recipient: item.email}; },
     cancel: () => ({cancelled: true}),
     async commit({ticket}) { const id = ticket.slice(2); if (gate) await gate; commits.push(id); sent.add(id); return {sent: true, persistenceConfirmed: true, messageId: 'm-' + id}; }};
 }
@@ -104,6 +104,28 @@ test('Sending page: two applications queued, an email edited after approval is h
   await expect(page.locator('[data-send-queue-today] [data-send-queue-group="rB"]')).toHaveAttribute('open', '', {timeout: 1000});
   expect(app.sender.commits).toEqual([ids['person1@alpha.test'], ids['person3@beta.test'], ids['person2@alpha.test']]);
   await expect(page.locator('[data-send-queue-line]')).toHaveText(/Nothing waiting\. 3 sent today\./);
+});
+
+test('Sending page: Try again puts a Not sent email back to Waiting; it is sent only after Resume', async ({page, app}) => {
+  const id = app.repository.list().find(i => i.email === 'person3@beta.test').id;
+  app.sender.failNext.add(id);
+  await page.goto(app.url + '/sending');
+  expect((await approve(page, 'rB')).added).toBe(1);
+  const failedRow = page.locator('[data-send-queue-item][data-state="failed"]');
+  await expect(failedRow).toContainText('Not sent');
+  await expect(failedRow).toContainText('Gmail could not be reached');
+  await expect(page.locator('[data-send-queue-item][data-state="uncertain"]')).toHaveCount(0);
+  expect(app.sender.commits).toEqual([]);
+
+  await failedRow.getByRole('button', {name: 'Try again'}).click();
+  const waitingRow = page.locator('[data-send-queue-item][data-state="waiting"]');
+  await expect(waitingRow).toContainText('Waiting to try again');
+  await expect(page.locator('[data-send-queue-line]')).toHaveText(/Paused/);
+  expect(app.sender.commits).toEqual([], 'nothing is sent before Resume');
+
+  await page.getByRole('button', {name: 'Resume'}).click();
+  await expect(page.locator('[data-send-queue-line]')).toHaveText(/Nothing waiting\. 1 sent today\./);
+  expect(app.sender.commits).toEqual([id]);
 });
 
 test('Sending page: Stop takes waiting emails off; changes from another site are refused', async ({page, app}) => {

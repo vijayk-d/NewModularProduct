@@ -52,6 +52,7 @@ function table(items, {withApplication = false} = {}) {
     cell(tr, when(i.sentAt || i.updatedAt));
     const actions = cell(tr, '');
     if (i.state === 'held') actions.append(button('Approve again', () => api('/api/send-queue/reapprove', {id: i.id, confirmed: true}), 'Send it as it is now'), ' ');
+    if (i.state === 'failed') actions.append(button('Try again', () => api('/api/send-queue/try-again', {id: i.id, confirmed: true}), 'Put it back to Waiting; press Resume to send it. Fix the reason shown first.'), ' ');
     if (!['sending', 'sent', 'drafted'].includes(i.state)) actions.append(button('Remove', () => api('/api/send-queue/remove', {id: i.id}), 'Take it off the send queue; the Outreach queue row stays'));
     [...tr.cells].forEach((td, n) => { td.dataset.label = headings[n]; });
   }
