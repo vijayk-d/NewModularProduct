@@ -40,6 +40,7 @@ export const NAV_GROUPS = Object.freeze([
     { href: '/outreach-queue', label: 'Outreach queue', icon: I.send },
     { href: '/outreach-scheduling', label: 'Email scheduling', icon: I.clock },
     { href: '/sending', label: 'Sending', icon: I.pulse, feature: 'background-send-queue' },
+    { href: '/apply-online-leads', label: 'Apply-online leads', icon: I.flag, feature: 'apply-online-leads' },
   ] },
   { label: 'Libraries', icon: I.book, items: [
     { href: '/cover-letter-library', label: 'Cover-letter library', icon: I.letter },
