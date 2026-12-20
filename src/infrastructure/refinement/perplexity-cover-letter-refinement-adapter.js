@@ -1,4 +1,5 @@
 import { isRecruiterEmailAdvert } from '../../application/web-advert-import.js';
+import {stripContactDetails} from '../../domain/privacy/strip-contact-details.js';
 import {selectScenariosForRole,evidenceBulletWarnings,polishParameters,bulletEvidenceLines} from '../../application/evidence-bullet-policy.js';
 import {strongFitWarnings,clearanceWarnings,clearanceLineFor} from '../../application/strong-fit-check.js';
 import {normalizeWritingReferenceExamples,WRITING_REFERENCE_POLICY} from '../../application/writing-reference-selection.js';
@@ -145,8 +146,9 @@ function buildPrompt(request) {
     jobAdvertLink: isRecruiterEmailAdvert(request.jobAdvertLink) ? '' : normalizeText(request.jobAdvertLink),
     ...(isRecruiterEmailAdvert(request.jobAdvertLink) ? {advertSource: 'A recruitment agency approached the candidate directly by email with this job description. Write to that recruiter.', endClientPolicy: 'The end client is not disclosed unless the job description names it. Never name, guess or describe the client beyond the words of the job description, and never invent sector or client facts.'} : {}),
     fullJobDescription: normalizeText(request.jobDescriptionText),
-    selectedCvText: normalizeText(request.selectedCvText),
-    candidateLinkedInText: normalizeText(request.candidateLinkedInText),
+    // No email address, phone number or postal address goes to the AI: the letter's contact block is added locally.
+    selectedCvText: normalizeText(stripContactDetails(request.selectedCvText)),
+    candidateLinkedInText: normalizeText(stripContactDetails(request.candidateLinkedInText)),
     candidateLinkedInUrl: normalizeText(request.candidateLinkedInUrl),
     ...(Array.isArray(request.candidateCertifications)&&request.candidateCertifications.length?{candidateCertifications:request.candidateCertifications}:{}),
     ...(Array.isArray(request.priorityKeywords)&&request.priorityKeywords.length?{priorityKeywords:request.priorityKeywords}:{}),

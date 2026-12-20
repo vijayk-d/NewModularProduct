@@ -30,6 +30,10 @@
 - **Perplexity:** the API account's data-retention settings. Check them in Perplexity's API settings; this review does not assume what they are.
 - **The production folder,** which is never opened by Claude.
 
+## Progress
+
+- **20 Dec 2026, finding 2:** a pure domain function (`src/domain/privacy/strip-contact-details.js`) removes email addresses, phone numbers and postal-address lines from the CV and LinkedIn profile text before cover-letter polishing and evidence drafting send them to Perplexity. CV polishing already sends only the summary and bullets.
+
 ## Suggested order
 
 1 (scheduler auto-tidy), then 2 (strip contact details), then 3 (your one-off clean-up). Each fix goes on its own branch with tests. Findings 4 and 5 can wait.
