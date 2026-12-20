@@ -129,6 +129,31 @@ test('a failure pauses the queue with no retry; Resume continues with the next e
   }
 });
 
+test('Try again: only your click puts a Not sent email back to Waiting; it goes only after Resume; unknown results never', async () => {
+  let fails = true;
+  const f = fixture({outcome: id => id === 'a1' && fails ? 'not-attempted' : id === 'a2' ? 'uncertain' : 'sent'}), q = f.make();
+  q.approve({reviewId: 'A', queueIds: ['a1'], confirmed: true});
+  await q.kick();
+  const failed = q.status().open.find(i => i.queueId === 'a1');
+  assert.equal(failed.state, 'failed');
+  assert.throws(() => q.tryAgain({id: failed.id}), /Confirm/);
+  fails = false;
+  const s = q.tryAgain({id: failed.id, confirmed: true});
+  assert.equal(s.open.find(i => i.id === failed.id).state, 'waiting');
+  assert.equal(s.summary.paused, true, 'the queue waits for Resume');
+  await q.kick();
+  assert.deepEqual(f.commits, ['a1'], 'nothing is sent before Resume');
+  q.resume(); await q.kick();
+  assert.deepEqual(f.commits, ['a1', 'a1']);
+  assert.equal(q.status().today.find(i => i.id === failed.id).state, 'sent');
+  assert.throws(() => q.tryAgain({id: failed.id, confirmed: true}), /not sent can be tried again/);
+  q.approve({reviewId: 'A', queueIds: ['a2'], confirmed: true});
+  await q.kick();
+  const unknown = q.status().open.find(i => i.queueId === 'a2');
+  assert.equal(unknown.state, 'uncertain');
+  assert.throws(() => q.tryAgain({id: unknown.id, confirmed: true}), /result is unknown/);
+});
+
 test('Pause, Stop and Remove: nothing is sent while paused, Stop takes waiting emails off, the Outreach rows stay', async () => {
   const f = fixture(), q = f.make();
   q.pause();

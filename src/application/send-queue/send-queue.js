@@ -235,6 +235,17 @@ export function createSendQueue({store, sends, drafts = null, getItem, listForRe
       return this.status();
     },
     remove({id} = {}) { editable(id); store.remove(id); return this.status(); },
+    // Your click puts a "Not sent" item (nothing reached Gmail) back to Waiting, with the same approval: the send-time
+    // checks run again. The queue stays paused until you press Resume. "Check Gmail Sent" items are never tried again.
+    tryAgain({id, confirmed} = {}) {
+      if (confirmed !== true) throw queueError('Confirm that you want to try again.', 400);
+      const item = editable(id);
+      if (item.state !== 'failed') throw queueError(item.state === 'uncertain'
+        ? 'Its result is unknown, so it cannot be tried again. Check Gmail first.'
+        : 'Only an email or draft that was not sent can be tried again.');
+      store.update(id, {state: 'waiting', message: 'Waiting to try again. Press Resume to start.'});
+      return this.status();
+    },
     reapprove({id, confirmed} = {}) {
       if (confirmed !== true) throw queueError('Confirm the re-approval.', 400);
       const item = editable(id);
