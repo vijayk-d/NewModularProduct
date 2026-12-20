@@ -1,4 +1,4 @@
-# Apply-online leads: design note (20 Dec 2026, for Vijay to confirm)
+# Apply-online leads: design note (20 Dec 2026, answers confirmed by Vijay)
 
 ## The idea
 
@@ -16,7 +16,7 @@ Example (Percona, 18 Dec): a careers page (`percona.com/careers`) and a talent c
 
 **A new page, Apply-online leads** (`/apply-online-leads`, behind a new toggle `apply-online-leads`, off by default).
 
-1. **Scan for leads** (a button; no automatic run). JobApp looks through replies to the emails it sent in the last 30 days, in batches of 5 threads (the reader's limit), and keeps the replies whose own words (quotes and signatures left out) match **Asked you to apply online** or a new cue for **talent community / job alerts / "we don't keep speculative CVs"**. Read-only Gmail, one pass per click, no retries, no AI and no cost.
+1. **Scan for leads** (a button; no automatic run). JobApp looks through replies to the emails it sent in the last 14 days (changeable on the page, up to 90), in batches of 5 threads (the reader's limit), and keeps the replies whose own words (quotes and signatures left out) match **Asked you to apply online** or a new cue for **talent community / job alerts / "we don't keep speculative CVs"**. Read-only Gmail, one pass per click, no retries, no AI and no cost.
 2. **One card per organisation**, newest first:
    - organisation, sender name and address, date, and two or three lines of their own words;
    - the links found in the reply, each labelled: **Careers page**, **Talent community or job alerts**, **A specific role** (a link to one vacancy), **Other link**. Links are https only, opened in a new tab and never fetched by JobApp;
@@ -41,7 +41,14 @@ Example (Percona, 18 Dec): a careers page (`percona.com/careers`) and a talent c
 
 Gmail read-only, apart from the optional draft. Never sends. No automatic retries. No AI call. Toggle off by default. Synthetic fixtures only in tests (the Percona text is not committed).
 
-## Questions for you
+## Answers (Vijay, 20 Dec 2026)
+
+1. Scan only replies to emails JobApp sent.
+2. Look-back: 14 days by default, changeable on the page up to 90.
+3. Check again: 14 days by default.
+4. Thank them: include it, as a Gmail draft only.
+
+## Questions asked
 
 1. **Which emails to scan?**
    - (a) Only replies to emails JobApp sent (recommended: precise, and each lead links to its application); or
