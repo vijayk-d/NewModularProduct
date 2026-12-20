@@ -70,9 +70,10 @@ class Service:
 
 
 class HttpErr(Exception):
-    def __init__(self, status):
+    def __init__(self, status, reason=''):
         super().__init__('HttpError')
         self.resp = type('Resp', (), {'status': status})()
+        self.reason = reason
 
 
 def find(svc, **extra):
@@ -113,7 +114,11 @@ class GmailReplyReaderTests(unittest.TestCase):
         self.assertEqual(find(Service(), after='1 Nov')['code'], 'INVALID_REQUEST')
 
     def test_missing_permission_is_explained_and_a_deleted_thread_is_skipped(self):
-        self.assertEqual(find(Service(error=HttpErr(403)))['code'], 'SCOPE_MISSING')
+        self.assertEqual(find(Service(error=HttpErr(403, 'Request had insufficient authentication scopes.')))['code'], 'SCOPE_MISSING')
+        # Any other refusal (a rate limit) keeps Google's reason and is not mistaken for a missing permission.
+        limited = find(Service(error=HttpErr(403, 'User-rate limit exceeded.')))
+        self.assertEqual(limited['code'], 'GMAIL_REFUSED')
+        self.assertIn('error 403: User-rate limit exceeded', limited['error'])
         self.assertEqual(find(Service(error=HttpErr(500)))['code'], 'READ_FAILED')
         out = find(Service(thread_error=HttpErr(404)))
         self.assertEqual((out['ok'], out['replies']), (True, []))

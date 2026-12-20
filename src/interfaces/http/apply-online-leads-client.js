@@ -14,9 +14,10 @@ const reloadWith = text => { try { sessionStorage.setItem(NOTE, text); } catch {
 
 export function scanSummary(s) {
   if (!s) return '';
-  const parts = [`Read the replies to ${s.threadsRead} of ${s.threadsAvailable} sent email(s) from the last ${s.days} day(s) (and up to 60 days before).`,
+  const parts = [s.onlyReplied ? `${s.threadsAvailable} sent email(s) got a reply in the last ${s.days} day(s); read ${s.threadsRead} of them.`
+    : `Read the replies to ${s.threadsRead} of ${s.threadsAvailable} sent email(s) from the last ${s.days} day(s) (and up to 60 days before).`,
     s.leadReplies ? `${s.leadReplies} reply(ies) asked you to apply online; ${s.newLeads} new lead(s).` : 'No new reply asked you to apply online.'];
-  if (s.limited) parts.push('Only the newest 100 sent emails were read.');
+  if (s.limited) parts.push(s.onlyReplied ? 'Gmail listed more replies than one scan reads; scan a shorter period to see the rest.' : 'Only the newest 100 sent emails were read.');
   if (s.stopped) parts.push(s.stopped);
   return parts.join(' ');
 }

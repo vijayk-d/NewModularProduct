@@ -13,6 +13,7 @@ const test = base.extend({app: async ({}, use) => {
   const contacts = {async listAll() { return []; }, async listByReview() { return []; }};
   const server = createLocalServer({applicationReviewStore: createDurableReviewStore(createMemoryReviewRepository()), jobImportService: createJobImportService(createMemoryJobImportRepository()),
     recruiterContactStore: contacts, outreachRepository: repository, prepareApplication: async () => ({}), applyOnlineLeadsEnabled: () => true,
+    gmailRepliedThreads: async () => ({ok: true, threadIds: ['t1'], complete: true}),
     gmailReplyReader: async args => { reads.push(args); return {ok: true, replies: [{messageId: 'reply1', threadId: 't1', internalDate: now - 2 * 86400000, fromName: 'Sam Talent', fromAddress: 'careers@exampledata.test', subject: 'Re: Delivery', text: CAREERS_REPLY}]}; }});
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   try { await use({url: 'http://127.0.0.1:' + server.address().port, reads}); }
@@ -23,7 +24,7 @@ test('Scan for leads lists the organisation with its links; joined, check-again 
   await page.goto(app.url + '/apply-online-leads');
   await expect(page.locator('[data-empty]')).toHaveText(/No leads yet/);
   await page.getByRole('button', {name: 'Scan for leads'}).click();
-  await expect(page.locator('#leads-status')).toHaveText(/1 reply\(ies\) asked you to apply online; 1 new lead/);
+  await expect(page.locator('#leads-status')).toHaveText(/1 sent email\(s\) got a reply in the last 14 day\(s\); read 1 of them\..*1 reply\(ies\) asked you to apply online; 1 new lead/);
   expect(app.reads.length).toBe(1);
 
   const card = page.locator('[data-lead="example data"]');

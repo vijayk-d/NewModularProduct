@@ -70,7 +70,7 @@ import { createLetterKeywordService } from "../../application/letter-keywords.js
 import { factLinesWithCertifications } from "../../domain/cv/cv-facts.js";
 import { normaliseCertifications } from "../../domain/cv/owner-certifications.js";
 import { createRecruiterReplyService, createReplyDraftPreparer } from "../../application/recruiter-reply.js";
-import { readGmailReplies, readTrackingAlerts, readRecentEmailThreads, readEmailThread, gmailReplyReadingEnabled } from "../../application/gmail-reply-reader.js";
+import { readGmailReplies, readRepliedThreads, readTrackingAlerts, readRecentEmailThreads, readEmailThread, gmailReplyReadingEnabled } from "../../application/gmail-reply-reader.js";
 import { createGmailAdvertPicker } from "../../application/recruiter-email-advert.js";
 import { recruiterEmailThread, withRecruiterReplySubject } from "../../application/recruiter-email-thread.js";
 import { createEmailOpenService } from "../../application/email-open-tracking.js";
@@ -307,6 +307,7 @@ export function createLocalServer({
   advertRequirementsReader = null,
   advertRequirementsStore = null,
   gmailReplyReader = undefined,
+  gmailRepliedThreads = undefined,
   gmailTrackingReader = undefined,
   gmailAdvertReader = undefined,
   activityLog: injectedActivityLog = null,
@@ -670,7 +671,7 @@ export function createLocalServer({
     past:()=>[...savedApplications(reviewStore).map(p=>({...p,kind:"applied"})),...scoutImports()],importFor:id=>jobImportService?.lookup?.(id)||null});
   const handleJobScout=createJobScoutHandler({scout:jobScout,enabled:jobScoutEnabled,sendJson,sendHtml,sendText});
   const applyOnlineLeads=createApplyOnlineLeads({store:applyOnlineLeadsStore||createMemoryApplyOnlineLeadsStore(),sentEmails:()=>outreachRepository?.listSentEmails?.()||[],enabled:applyOnlineLeadsEnabled,
-    replyReader:gmailReplyReader!==undefined?gmailReplyReader:(gmailReplyReadingEnabled()?args=>readGmailReplies(args):null),replyStore:replyThreadsStore,mailbox:String(process.env.GMAIL_FROM_ADDRESS||"").trim()});
+    replyReader:gmailReplyReader!==undefined?gmailReplyReader:(gmailReplyReadingEnabled()?args=>readGmailReplies(args):null),repliedThreads:gmailRepliedThreads!==undefined?gmailRepliedThreads:(gmailReplyReadingEnabled()?args=>readRepliedThreads(args):null),replyStore:replyThreadsStore,mailbox:String(process.env.GMAIL_FROM_ADDRESS||"").trim()});
   const handleApplyOnlineLeads=createApplyOnlineLeadsHandler({leads:applyOnlineLeads,sendJson,sendHtml,sendText});
   const handleCvTailoring=createCvTailoringHandler({service:cvTailoringService,getReview:id=>reviewStore.get(id),sendJson,sendText,candidateName:candidateDisplayName,outputFolder:applicationOutputFolder});
   const handleCvDocument=createCvDocumentHandler({store:reviewStore,inventory:cvInventoryRepository,adapter:cvDocumentAdapter});
