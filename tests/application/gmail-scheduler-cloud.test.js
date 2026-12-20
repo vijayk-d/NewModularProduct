@@ -37,6 +37,16 @@ test('the tidy check explains a rejected tidy request, a pending job and rows th
  f.advance(180000);f.tick();assert.equal(f.status(),"SENT");f.tidy([jobId]);const before=JSON.stringify(f.tabs.Requests),props=JSON.stringify(f.props);r=f.context.nmpSchedulerTidyCheck();
  assert.equal(JSON.stringify(r.listedJobStatuses),'{"SENT":1}');assert.ok(r.rowsTheNextTickWouldDelete>=2);assert.match(r.verdict,/next tick should delete/);assert.equal(JSON.stringify(f.tabs.Requests),before,'read-only');assert.equal(JSON.stringify(f.props),props);
  f.tick();assert.ok(!f.tabs.Requests.some(row=>row[1]===jobId),'the tick then deletes them');assert.equal(f.context.nmpSchedulerTidyCheck().rowsTheNextTickWouldDelete,0);});
+// Automatic tidy (0.5): stored copies of jobs finished more than 7 days ago go, at most once an hour.
+test('the tick deletes stored copies of jobs finished over 7 days ago, once an hour; pending copies and receipts stay, nothing is resent',()=>{const f=fixture(),now=()=>f.context.Date.now();
+ f.schedule();f.advance(180000);f.tick();assert.equal(f.status(),'SENT');
+ const pending=f.schedule({jobId:other,dueAt:now()+8*86400000,expiresAt:now()+8*86400000+900000});f.tick();
+ f.advance(6*86400000);f.tick();assert.ok(f.tabs.Requests.some(x=>x[1]===jobId),'kept for the first 7 days');
+ const at=f.props.NMP_AUTO_TIDY_AT;f.advance(600000);f.tick();assert.equal(f.props.NMP_AUTO_TIDY_AT,at,'not again within the hour');
+ f.advance(86400000+3600000);f.tick();assert.ok(!f.tabs.Requests.some(x=>x[1]===jobId),'deleted after 7 days');assert.ok(f.tabs.Requests.some(x=>x[1]===pending.jobId),'pending copy kept');
+ assert.equal(f.tabs.Jobs.filter(x=>x[0]===jobId).length,1,'receipt kept');assert.equal(f.sent,1,'nothing resent');assert.deepEqual(f.tabs.Requests[0],['requestId','jobId','action','part','total','data','mac']);});
+test('an UNKNOWN job keeps its stored copy however old it is',()=>{const f=fixture();f.schedule();f.fail=true;f.advance(180000);f.tick();assert.equal(f.status(),'UNKNOWN');
+ f.advance(30*86400000);f.tick();assert.ok(f.tabs.Requests.some(x=>x[1]===jobId));assert.equal(f.sent,1);});
 test('the owner-run manual tidy needs no dialog, deletes only finished copies, keeps pending ones, and the check reports stored statuses',()=>{const f=fixture();
  f.context.SpreadsheetApp.getUi=()=>{throw Error('no dialog may open from the editor');};
  assert.equal(f.context.nmpSchedulerTidyFinished(),0);

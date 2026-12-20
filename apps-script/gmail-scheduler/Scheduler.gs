@@ -79,11 +79,24 @@ function nmpDeleteRows_(tab,last,drop){
  for(var k=drop.length-1;k>=0;){var end=drop[k],start=end;while(k>0&&drop[k-1]===start-1){k--;start--;}k--;tab.deleteRows(start,end-start+1);}
  SpreadsheetApp.flush();
 }
-// Stored request rows whose job this script has recorded as finished (SENT, CANCELLED, MISSED, BLOCKED).
-function nmpFinishedRows_(c,rows){
+// Stored request rows whose job this script has recorded as finished (SENT, CANCELLED, MISSED, BLOCKED); with
+// finishedBefore, only jobs whose record last changed at or before that time.
+function nmpFinishedRows_(c,rows,finishedBefore){
  var cache={},drop=[];
- rows.forEach(function(r,i){var id=String(r[1]);if(!/^[a-f0-9-]{36}$/.test(id))return;if(!(id in cache)){var j=nmpReadJob_(c,id);cache[id]=Boolean(j&&NMP_TIDY_FINAL.indexOf(j.status)>=0);}if(cache[id])drop.push(i+2);});
+ rows.forEach(function(r,i){var id=String(r[1]);if(!/^[a-f0-9-]{36}$/.test(id))return;if(!(id in cache)){var j=nmpReadJob_(c,id);cache[id]=Boolean(j&&NMP_TIDY_FINAL.indexOf(j.status)>=0&&(finishedBefore===undefined||Number(j.updatedAt)<=finishedBefore));}if(cache[id])drop.push(i+2);});
  return drop;
+}
+// Automatic tidy (0.5): at most once an hour the tick deletes the stored copies of jobs finished more than 7 days ago.
+// Same rule as nmpSchedulerTidyFinished: pending and UNKNOWN jobs keep their copies; receipts (Jobs tab) and
+// script-property records stay, so nothing can be replayed. Gmail's Sent folder holds every sent email.
+var NMP_AUTO_TIDY_AGE_MS=7*86400000,NMP_AUTO_TIDY_EVERY_MS=3600000,NMP_AUTO_TIDY_KEY='NMP_AUTO_TIDY_AT';
+function nmpAutoTidy_(c,now){
+ var at=Number(c.props.getProperty(NMP_AUTO_TIDY_KEY)||0);if(now-at<NMP_AUTO_TIDY_EVERY_MS)return 0;
+ c.props.setProperty(NMP_AUTO_TIDY_KEY,String(now));
+ var tab=c.sheet.getSheetByName('Requests'),last=tab.getLastRow();if(last<2)return 0;
+ var drop=nmpFinishedRows_(c,tab.getRange(2,1,last-1,2).getValues(),now-NMP_AUTO_TIDY_AGE_MS);
+ if(!drop.length)return 0;
+ nmpDeleteRows_(tab,last,drop);console.log('Automatic tidy: deleted '+drop.length+' Requests row(s) of jobs finished more than 7 days ago. No email was sent.');return drop.length;
 }
 // Owner-run safety net: choose it in the Apps Script editor and click Run; running it is the confirmation (dialogs
 // cannot open from the editor). Deletes the stored copies of every job this script has recorded as finished, whether
@@ -136,6 +149,7 @@ function nmpSchedulerTick(){
    try{var request={raw:p.raw};if(p.version===2)request.threadId=p.threadId;var result=Gmail.Users.Messages.send(request,'me');if(!result||typeof result.id!=='string'||!result.id)throw Error('Missing Gmail receipt.');j.status='SENT';j.messageId=result.id;j.threadId=result.threadId||'';j.note='Gmail API accepted message; this is not proof of delivery or ATS submission.';nmpPersist_(c,j);}catch(error){j.status='UNKNOWN';j.note='Send or receipt persistence uncertain. Inspect Gmail; no automatic retry.';try{nmpPersist_(c,j);}catch(ignore){}}
   });
   try{nmpTidy_(c,commands);}catch(error){console.warn('Sheet tidy skipped: '+error.message);}
+  try{nmpAutoTidy_(c,Date.now());}catch(error){console.warn('Automatic tidy skipped: '+error.message);}
  }finally{lock.releaseLock();}
 }
 function nmpSchedulerInstall(){
