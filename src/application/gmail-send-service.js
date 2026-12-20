@@ -7,6 +7,15 @@ import {prepareDraftSnapshot} from './outreach-message-snapshot.js';import {mess
 const hash=b=>createHash('sha256').update(b).digest('hex');
 // A reply in the recruiter's Gmail thread is only ever sent into that thread; these say why it was stopped.
 const REPLY_REASONS={REPLY_THREAD_GONE:'the recruiter’s Gmail thread is no longer there (deleted or moved to Bin)',REPLY_THREAD_MISSING:'the reply is no longer linked to the recruiter’s Gmail thread',REPLY_SUBJECT_CHANGED:'the "Re:" subject of the reply was changed, so Gmail would not keep it in the thread',DRAFT_NOT_FOUND:'the Gmail draft is no longer there and no matching sent email was found in Gmail (it may have been deleted). Check Gmail Sent before drafting again'};
+// SEND_PREFLIGHT_FAILED carries the step that failed (gmail_send_worker.py _preflight_failure). Nothing is retried.
+const PREFLIGHT_REASONS={
+  GMAIL_SIGN_IN_FAILED:r=>'Gmail sign-in failed'+(r.detail?' ('+r.detail+')':'')+'. Open System check and click Re-authorise Gmail, then send it again.',
+  GMAIL_HTTP_ERROR:r=>'Gmail answered with error '+(Number(r.status)||'unknown')+'. If it is 401 or 403, open System check and re-authorise Gmail; otherwise wait a few minutes and send it again.',
+  GMAIL_UNREACHABLE:()=>'Gmail could not be reached. Check the internet connection, then send it again.',
+  CV_FILE_UNREADABLE:()=>'the CV file could not be read. Check the CV is still in its folder and not open in Word, then send it again.',
+  MESSAGE_INVALID:r=>'the email or CV could not be prepared'+(r.detail?' ('+r.detail+')':'')+'. Fix this in the Outreach queue, then send it again.',
+  MESSAGE_BUILD_FAILED:r=>'the email could not be prepared'+(r.detail?' ('+r.detail+')':'')+'. Open the item in the Outreach queue, check it, then send it again.'};
+export function preflightReason(r={}){const why=PREFLIGHT_REASONS[r.reason];return why?why(r):(REPLY_REASONS[r.error]||r.error||'invalid receipt');}
 function fail(m,code='SEND_BLOCKED',statusCode=409){const e=new Error(m);e.code=code;e.statusCode=statusCode;throw e;}
 // One-click send: development on 3000 or production (switched on via /settings/features). Never verification.
 export function oneClickEnvironment(env=process.env){const mode=env.NMP_ENV||'development';return (mode==='development'&&String(env.PORT||'3000')==='3000')||mode==='production';}
@@ -63,7 +72,7 @@ export function createGmailSendService({repository,mailboxPort,env=process.env,r
   const draft=mode==='draft'?null:await tracked(await applyGmailSignature(await withCV(item),{account,env,signatureReader}),item);
   let r;try{r=await runner({payload:{action:'prepare',mode,expectedAddress:account,recipient:item.email,draftId:mode==='draft'?item.draftId:undefined,draft,...(mode==='draft'?draftLookup(item):{})}});}catch{fail('Preparation failed; nothing sent. Check Python/OAuth setup.','SEND_PREFLIGHT',503);}
   if(mode==='draft'&&r.ok===false&&r.sentInGmail===true&&r.error==='DRAFT_SENT_IN_GMAIL')sentFromGmail(item,account,r);
-  if(r.ok!==true||r.sent!==false||r.sendingAttempted!==false||String(r.sendingAccount||'').toLowerCase()!==account.toLowerCase())fail('Preparation failed; nothing sent: '+(REPLY_REASONS[r.error]||r.error||'invalid receipt'),'SEND_PREFLIGHT');
+  if(r.ok!==true||r.sent!==false||r.sendingAttempted!==false||String(r.sendingAccount||'').toLowerCase()!==account.toLowerCase())fail('Preparation failed; nothing sent: '+preflightReason(r),'SEND_PREFLIGHT');
   const summary=r.summary;if(!summary||typeof r.raw!=='string'||summary.recipient?.toLowerCase()!==item.email.toLowerCase()||hash(Buffer.from(r.raw,'base64url'))!==summary.contentHash)fail('Invalid prepared message receipt.');
   if(mode==='draft')assertFrozenDraftPalette(item,summary.bodyHtml);
   const plain=letterWithoutSignature(summary.bodyPlainText,summary.bodyHtml),first=recipientFirstName(item),candidate=String(env.CANDIDATE_DISPLAY_NAME||'Vijay DAFAL').trim();

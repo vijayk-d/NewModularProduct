@@ -23,6 +23,22 @@ def _http_status(error):
     except (TypeError, ValueError):
         return 0
 
+def _preflight_failure(error, step):
+    # Says which preparation step failed, so the Sending page can say how to fix it. Nothing is retried.
+    out = {'ok': False, 'sent': False, 'sendingAttempted': False, 'error': 'SEND_PREFLIGHT_FAILED'}
+    status = _http_status(error)
+    if step != 'message':
+        if status:
+            return {**out, 'reason': 'GMAIL_HTTP_ERROR', 'status': status}
+        if type(error).__name__ == 'RefreshError' or isinstance(error, RuntimeError):
+            return {**out, 'reason': 'GMAIL_SIGN_IN_FAILED', 'detail': str(error)[:200]}
+        return {**out, 'reason': 'GMAIL_UNREACHABLE'}
+    if isinstance(error, OSError):
+        return {**out, 'reason': 'CV_FILE_UNREADABLE'}
+    if isinstance(error, ValueError):
+        return {**out, 'reason': 'MESSAGE_INVALID', 'detail': str(error)[:200]}
+    return {**out, 'reason': 'MESSAGE_BUILD_FAILED', 'detail': type(error).__name__}
+
 def _bare_subject(value):
     return re.sub(r'(?i)^\s*(re:\s*)+', '', str(value or '')).strip().lower()
 
@@ -87,11 +103,13 @@ def process_send(request, service_factory=None, env=None):
     mode = request.get('mode')
     if mode not in ('new', 'draft', 'repeat'):
         return failed('MODE_INVALID')
+    step = 'sign-in'
     try:
         service = (service_factory or _gmail_service)()
         mailbox = str(service.users().getProfile(userId='me').execute(num_retries=0).get('emailAddress', '')).strip()
         if mailbox.lower() != account.lower():
             return failed('MAILBOX_MISMATCH')
+        step = 'gmail'
         if request['action'] == 'prepare':
             if mode == 'draft':
                 if not isinstance(request.get('draftId'), str) or not request['draftId']:
@@ -108,6 +126,7 @@ def process_send(request, service_factory=None, env=None):
                 raw = result.get('message', {}).get('raw', '')
                 draft_thread = str(result.get('message', {}).get('threadId', ''))
             else:
+                step = 'message'
                 draft = request.get('draft', {})
                 draft_thread = (reply_details(draft) or {}).get('threadId', '')
                 message = _build_message(draft, account)
@@ -121,6 +140,7 @@ def process_send(request, service_factory=None, env=None):
             if type(request.get('expiresAt')) not in (int, float) or request['expiresAt'] <= time.time() * 1000:
                 return failed('CONFIRMATION_EXPIRED')
             raw = request.get('raw', '')
+        step = 'message'
         if not isinstance(raw, str) or not raw or len(raw) > LIMIT:
             return failed('MESSAGE_TOO_LARGE')
         data = base64.b64decode(raw + '=' * (-len(raw) % 4), altchars=b'-_', validate=True)
@@ -165,6 +185,7 @@ def process_send(request, service_factory=None, env=None):
             return {'ok': True, 'sent': False, 'sendingAttempted': False, 'sendingAccount': mailbox, 'raw': raw, 'summary': summary, 'threadId': thread_id}
         if request.get('expectedHash') != digest:
             return failed('APPROVED_MESSAGE_CHANGED')
+        step = 'gmail'
         if mode == 'draft':
             current = service.users().drafts().get(userId='me', id=request['draftId'], format='raw').execute(num_retries=0)
             value = current.get('message', {}).get('raw', '')
@@ -172,8 +193,8 @@ def process_send(request, service_factory=None, env=None):
                 return failed('GMAIL_DRAFT_CHANGED_AFTER_CONFIRMATION')
             if thread_id and str(current.get('message', {}).get('threadId', '')) != thread_id:
                 return failed('REPLY_THREAD_MISSING')
-    except Exception:
-        return failed('SEND_PREFLIGHT_FAILED')
+    except Exception as error:
+        return _preflight_failure(error, step)
     if request['expiresAt'] <= time.time() * 1000:
         return failed('CONFIRMATION_EXPIRED')
     try:
