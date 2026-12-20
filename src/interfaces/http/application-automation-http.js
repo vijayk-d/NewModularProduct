@@ -5,6 +5,7 @@ const ASSETS = new Map([
   ['/application-automation.js', './application-automation.js'],
   ['/automation-sound.js', './automation-sound.js'],
   ['/automation-send-queue.js', './automation-send-queue.js'],
+  ['/advert-preview.js', './advert-preview.js'],
   ['/domain/workflow/automation-run.js', '../../domain/workflow/automation-run.js']
 ]);
 
