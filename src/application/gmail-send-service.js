@@ -7,10 +7,21 @@ import {prepareDraftSnapshot} from './outreach-message-snapshot.js';import {mess
 const hash=b=>createHash('sha256').update(b).digest('hex');
 // A reply in the recruiter's Gmail thread is only ever sent into that thread; these say why it was stopped.
 const REPLY_REASONS={REPLY_THREAD_GONE:'the recruiter’s Gmail thread is no longer there (deleted or moved to Bin)',REPLY_THREAD_MISSING:'the reply is no longer linked to the recruiter’s Gmail thread',REPLY_SUBJECT_CHANGED:'the "Re:" subject of the reply was changed, so Gmail would not keep it in the thread',DRAFT_NOT_FOUND:'the Gmail draft is no longer there and no matching sent email was found in Gmail (it may have been deleted). Check Gmail Sent before drafting again'};
+// A Gmail error: Google's own reason and the step, then the fix that matches the reason.
+const GMAIL_STEPS={'sign-in':'checking the sending mailbox',gmail:'reading the Gmail draft'};
+function gmailHttpError(r){
+  const said=String(r.detail||'').trim(),step=GMAIL_STEPS[r.step];
+  const head='Gmail refused '+(step||'the request')+' (error '+(Number(r.status)||'unknown')+(said?': '+said.replace(/[.\s]+$/,''):'')+'). ';
+  if(/scope|permission/i.test(said))return head+'The Gmail sign-in lacks a permission: on the Maintenance page run "Gmail read access: check", then "Gmail read access: add (one-time)" and tick every Gmail permission, restart JobApp and send it again.';
+  if(/rate|quota|limit/i.test(said))return head+'Gmail\u2019s sending limit was reached. Wait (up to 24 hours), then send it again.';
+  if(/has not been used|disabled|not enabled/i.test(said))return head+'The Gmail API is switched off in the Google Cloud project. Switch it on there, then send it again.';
+  if(Number(r.status)===401)return head+'Open System check and re-authorise Gmail, then send it again.';
+  return head+'Nothing was sent. Google\u2019s reason above says what to fix in Gmail or the Google Cloud project; then send it again.';
+}
 // SEND_PREFLIGHT_FAILED carries the step that failed (gmail_send_worker.py _preflight_failure). Nothing is retried.
 const PREFLIGHT_REASONS={
   GMAIL_SIGN_IN_FAILED:r=>'Gmail sign-in failed'+(r.detail?' ('+r.detail+')':'')+'. Open System check and click Re-authorise Gmail, then send it again.',
-  GMAIL_HTTP_ERROR:r=>'Gmail answered with error '+(Number(r.status)||'unknown')+'. If it is 401 or 403, open System check and re-authorise Gmail; otherwise wait a few minutes and send it again.',
+  GMAIL_HTTP_ERROR:r=>gmailHttpError(r),
   GMAIL_UNREACHABLE:()=>'Gmail could not be reached. Check the internet connection, then send it again.',
   CV_FILE_UNREADABLE:()=>'the CV file could not be read. Check the CV is still in its folder and not open in Word, then send it again.',
   MESSAGE_INVALID:r=>'the email or CV could not be prepared'+(r.detail?' ('+r.detail+')':'')+'. Fix this in the Outreach queue, then send it again.',

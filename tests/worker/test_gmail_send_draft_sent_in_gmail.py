@@ -70,6 +70,12 @@ class Tests(unittest.TestCase):
         self.assertEqual(r['error'],'SEND_PREFLIGHT_FAILED');self.assertEqual(s.calls,[])
         self.assertEqual((r['reason'],r['status'],r['sendingAttempted']),('GMAIL_HTTP_ERROR',500,False))
 
+    def test_a_gmail_refusal_keeps_googles_reason_and_the_step(self):
+        e=HttpError(403);e.reason='Request had insufficient\n authentication scopes.'
+        s=self.svc();s.draft_error=e
+        r=self.run_with(s)
+        self.assertEqual((r['reason'],r['status'],r['step'],r['detail']),('GMAIL_HTTP_ERROR',403,'gmail','Request had insufficient authentication scopes.'))
+
     def test_a_failed_gmail_sign_in_says_so(self):
         class RefreshError(Exception):pass
         def factory():raise RefreshError('invalid_grant: Token has been expired or revoked.')
