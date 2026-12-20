@@ -57,6 +57,8 @@ import { createGmailAuthorisationHandler } from "./gmail-authorisation-http.js";
 import { createApplicationOutcomesHandler } from "./application-outcomes-http.js";
 import { createRepeatApplicationHandler, savedApplications } from "./repeat-application-http.js";
 import { createJobScoutHandler } from "./job-scout-http.js";
+import { createApplyOnlineLeadsHandler } from "./apply-online-leads-http.js";
+import { createApplyOnlineLeads, createMemoryApplyOnlineLeadsStore } from "../../application/apply-online-leads/apply-online-leads.js";
 import { createJobScout, createMemoryJobScoutStore } from "../../application/job-scout/run-job-scout.js";
 import { featureEnabled } from "../../config/feature-toggles.js";
 import { createApplicationAutomationHandler } from "./application-automation-http.js";
@@ -329,6 +331,8 @@ export function createLocalServer({
   coverLetterRefinementMaxWords = 500,
   achievementEvidenceService = null,
   jobScoutStore = null,
+  applyOnlineLeadsStore = null,
+  applyOnlineLeadsEnabled = () => featureEnabled("apply-online-leads"),
   toneDecisionStore = null,
   toneTiebreakReader = null,
   toneCoinTossEnabled = () => featureEnabled("tone-coin-toss"),
@@ -665,6 +669,9 @@ export function createLocalServer({
     history:()=>(insightsSnapshot?.read?.()?.rows||[]).map(r=>({jobTitle:r.jobTitle,organisation:r.organisation,outcome:r.outcome,...scoutEngagement(r.reviewId)})),
     past:()=>[...savedApplications(reviewStore).map(p=>({...p,kind:"applied"})),...scoutImports()],importFor:id=>jobImportService?.lookup?.(id)||null});
   const handleJobScout=createJobScoutHandler({scout:jobScout,enabled:jobScoutEnabled,sendJson,sendHtml,sendText});
+  const applyOnlineLeads=createApplyOnlineLeads({store:applyOnlineLeadsStore||createMemoryApplyOnlineLeadsStore(),sentEmails:()=>outreachRepository?.listSentEmails?.()||[],enabled:applyOnlineLeadsEnabled,
+    replyReader:gmailReplyReader!==undefined?gmailReplyReader:(gmailReplyReadingEnabled()?args=>readGmailReplies(args):null),replyStore:replyThreadsStore,mailbox:String(process.env.GMAIL_FROM_ADDRESS||"").trim()});
+  const handleApplyOnlineLeads=createApplyOnlineLeadsHandler({leads:applyOnlineLeads,sendJson,sendHtml,sendText});
   const handleCvTailoring=createCvTailoringHandler({service:cvTailoringService,getReview:id=>reviewStore.get(id),sendJson,sendText,candidateName:candidateDisplayName,outputFolder:applicationOutputFolder});
   const handleCvDocument=createCvDocumentHandler({store:reviewStore,inventory:cvInventoryRepository,adapter:cvDocumentAdapter});
   const handleIntelligence=createApplicationIntelligenceHttp({service:applicationIntelligence});
@@ -719,6 +726,7 @@ export function createLocalServer({
     if (await handleOutcomes(request,response,url)) return;
     if (await handleRepeats(request,response,url)) return;
     if (await handleJobScout(request,response,url)) return;
+    if (await handleApplyOnlineLeads(request,response,url)) return;
     if (await handleAutomation(request,response,url)) return;
     if (await handleEmailOpens(request,response,url)) return;
     if (await handleLinkClicks(request,response,url)) return;
