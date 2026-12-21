@@ -15,7 +15,8 @@ export function createSendQueue({store, sends, drafts = null, getItem, listForRe
   timeZone = 'Europe/London', later = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, log = () => {}}) {
   let running = null, waitTimer = null, tidiedAt = 0;
   const view = i => ({id: i.id, kind: kindOf(i), queueId: i.queueId, reviewId: i.reviewId, state: i.state, message: i.message, email: i.email, fullName: i.fullName,
-    subject: i.subject, jobTitle: i.jobTitle, organisation: i.organisation, approvedAt: i.approvedAt, sentAt: i.sentAt, updatedAt: i.updatedAt});
+    subject: i.subject, jobTitle: i.jobTitle, organisation: i.organisation, approvedAt: i.approvedAt, sentAt: i.sentAt, updatedAt: i.updatedAt,
+    goneFromGmail: Boolean(i.approval?.goneFromGmail)});
   const sentDay = i => localDay(i.sentAt || i.updatedAt, timeZone);
   // Sent emails and made drafts older than 30 days leave the queue (at most once an hour); Gmail and the history keep them.
   function tidy() {

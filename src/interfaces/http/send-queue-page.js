@@ -54,6 +54,7 @@ function table(items, {withApplication = false} = {}) {
     if (i.state === 'held') actions.append(button('Approve again', () => api('/api/send-queue/reapprove', {id: i.id, confirmed: true}), 'Send it as it is now'), ' ');
     if (i.state === 'failed') actions.append(button('Try again', () => api('/api/send-queue/try-again', {id: i.id, confirmed: true}), 'Put it back to Waiting; press Resume to send it. Fix the reason shown first.'), ' ');
     if (!['sending', 'sent', 'drafted'].includes(i.state)) actions.append(button('Remove', () => api('/api/send-queue/remove', {id: i.id}), 'Take it off the send queue; the Outreach queue row stays'));
+    if (i.goneFromGmail) actions.append(button('Remove from list', () => api('/api/send-queue/remove-gone-draft', {id: i.id}), 'You deleted this draft in Gmail: record it as gone. Nothing in Gmail changes.'));
     [...tr.cells].forEach((td, n) => { td.dataset.label = headings[n]; });
   }
   return el('div', {className: 'nmp-table-wrap'}, t);
@@ -105,7 +106,9 @@ function renderReady(groups) {
       ? el('span', {textContent: 'The saved application was deleted, so sending cannot be approved here. The drafts are still in Gmail: send or delete them there.'})
       : link;
     if (g.applicationDeleted) row.dataset.applicationDeleted = '';
-    row.append(el('p', {}, el('strong', {textContent: title(g)}), `: ${g.count} draft(s) made. `, next),
+    const check = button('Check Gmail', () => api('/api/send-queue/check-drafts', {reviewId: g.reviewId}), 'Read-only: finds out whether you sent or deleted these drafts in Gmail yourself. Nothing is sent.');
+    check.dataset.sendQueueCheckReview = g.reviewId;
+    row.append(el('p', {}, el('strong', {textContent: title(g)}), `: ${g.count} draft(s) made. `, next, ' ', check),
       folded('ready:' + g.reviewId, `Show the ${list.length} draft(s)`, body => body.append(table(list))));
     return row;
   }));
@@ -157,6 +160,8 @@ function renderEarlier(list, keepDays) {
 // force: redraw even if nothing changed (after a button click).
 export function render(data, force = false) {
   $('[data-send-queue-error]').textContent = '';
+  const checked = $('[data-send-queue-check]');
+  if (checked && data.checked?.text) { checked.textContent = data.checked.text; checked.hidden = false; }
   const line = $('[data-send-queue-line]');
   line.textContent = data.enabled ? data.summary.line : 'The background send queue is switched off. Switch on "Background send queue" on the Feature toggles page.';
   for (const b of document.querySelectorAll('[data-send-queue-action]')) b.disabled = !data.enabled;
@@ -188,6 +193,11 @@ if (document.querySelector('[data-send-queue-open]')) {
       try { render(await api('/api/send-queue/' + action, {}), true); } catch (e) { showError(e); } finally { b.disabled = false; }
     });
   }
+  const checkAll = $('[data-send-queue-check-all]');
+  checkAll?.addEventListener('click', async () => {
+    checkAll.disabled = true;
+    try { render(await api('/api/send-queue/check-drafts', {}), true); } catch (e) { showError(e); } finally { checkAll.disabled = false; }
+  });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
   // Approvals from an application's Outreach queue (another tab) refresh this page at once.
   try { new BroadcastChannel('jobapp-send-queue').onmessage = () => refresh(); } catch { /* falls back to the timed refresh */ }

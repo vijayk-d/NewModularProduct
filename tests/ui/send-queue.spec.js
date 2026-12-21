@@ -30,14 +30,22 @@ const test = base.extend({app: async ({}, use) => {
     rB: {refinementHistory: [{appliedAt: '2026-12-01T10:00:00Z'}], formData: {jobTitle: 'Programme Manager', organisationName: 'Beta'}}};
   // A fake Gmail draft maker: nothing reaches Gmail. A drafted row reads as status 'drafted', as the real ledger does.
   const drafted = new Set(), base = repository;
-  const withStatus = r => r && drafted.has(r.id) ? {...r, status: 'drafted'} : r;
-  const repo = {...base, getById: id => withStatus(base.getById(id)), list: () => base.list().map(withStatus)};
+  const withStatus = r => r && drafted.has(r.id) ? {...r, status: 'drafted', draftId: 'd-' + r.id, draftOperationId: 'op-' + r.id} : r;
+  // Check Gmail records through these; the fake drafts have no ledger entry, so they are recorded here.
+  const checkRecords = {sent: [], gone: []};
+  const repo = {...base, getById: id => withStatus(base.getById(id)), list: () => base.list().map(withStatus),
+    getDraftOperationById: () => ({createdAt: '2026-12-15T19:40:00.000Z'}),
+    recordConfirmedSend(v) { checkRecords.sent.push(v); drafted.delete(v.queueId); },
+    recordDraftDeletion(v) { checkRecords.gone.push(v); drafted.delete(v.operationId.slice(3)); }};
+  const draftChecks = [];
+  const gmailDraftChecker = async args => { draftChecks.push(args); return {ok: true, mailbox: 'me@example.test',
+    results: args.drafts.map((d, n) => n === 0 ? {key: d.key, status: 'sent', messageId: 'g' + n, threadId: 't' + n, sentAt: Date.parse('2026-12-16T09:00:00Z')} : {key: d.key, status: 'gone'})}; };
   const drafts = {made: [], getStatus: () => ({draftCreationEnabled: true, configuredMailbox: 'me@example.test'}),
     async draftOne({queueId}) { drafts.made.push(queueId); drafted.add(queueId); return {created: true, sent: false, draftId: 'd-' + queueId}; }};
   const sender = fakeSender(repo);
   const sendQueueStore = createSendQueueStore({filePath: ':memory:'});
   const handler = createOutreachHttpHandler({repository: repo, contactStore: {}, getReview: id => reviews[id], gmailSendPort: sender, gmailDraftCreationPort: drafts,
-    sendQueueStore, sendQueueEnabled: () => true, sendQueueOptions: {gapMs: 0}});
+    sendQueueStore, sendQueueEnabled: () => true, sendQueueOptions: {gapMs: 0}, gmailDraftChecker, draftCheckMailbox: 'me@example.test'});
   // The shared shell and its stylesheet (with the page kit), as the real server adds them to every page.
   const shellCss = ['app-shell.css', 'page-kit.css'].map(f => readFileSync(new URL('../../src/interfaces/http/' + f, import.meta.url), 'utf8')).join('\n');
   const server = createServer((req, res) => {
@@ -47,7 +55,7 @@ const test = base.extend({app: async ({}, use) => {
     handler(req, res, url).then(done => { if (!done) { res.writeHead(404); res.end(); } });
   });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  try { await use({url: 'http://127.0.0.1:' + server.address().port, repository, sender, drafts, reviews}); }
+  try { await use({url: 'http://127.0.0.1:' + server.address().port, repository, sender, drafts, reviews, draftChecks, checkRecords}); }
   finally { server.closeAllConnections(); await new Promise(r => server.close(r)); sendQueueStore.close(); repository.close(); }
 }});
 
@@ -173,4 +181,19 @@ test('Sending and drafting: queued drafts are made in the background, nothing is
   await page.evaluate(() => new BroadcastChannel('jobapp-send-queue').postMessage('changed'));
   await expect(page.locator('[data-send-queue-ready="rA"]')).toContainText('The saved application was deleted');
   await expect(page.locator('[data-send-queue-ready="rA"]').getByRole('link', {name: 'Approve sending'})).toHaveCount(0);
+
+  // You sent one draft from Gmail and deleted the other: Check Gmail finds out, read-only, and nothing is sent.
+  await page.locator('[data-send-queue-ready="rA"]').getByRole('button', {name: 'Check Gmail'}).click();
+  await expect(page.locator('[data-send-queue-check]')).toHaveText('2 checked: 1 sent from Gmail (recorded), 0 still drafts, 1 gone from Gmail. Nothing was sent.');
+  expect(app.draftChecks).toHaveLength(1);
+  expect(app.draftChecks[0].drafts.map(d => d.recipient).sort()).toEqual(['person1@alpha.test', 'person2@alpha.test']);
+  expect(app.checkRecords.sent.map(v => v.messageId)).toEqual(['g0']);
+  const gone = page.locator('[data-send-queue-ready="rA"]');
+  await expect(gone).toContainText('1 draft(s) made.');
+  // The folded list stays open from earlier in this test.
+  await expect(gone.locator('tbody')).toContainText('Gone from Gmail; not found in Sent.');
+  await gone.getByRole('button', {name: 'Remove from list'}).click();
+  await expect(page.locator('[data-send-queue-ready-section]')).toBeHidden();
+  expect(app.checkRecords.gone.map(v => v.outcome)).toEqual(['already_gone']);
+  expect(app.sender.commits).toEqual([]);
 });
