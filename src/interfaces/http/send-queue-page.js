@@ -101,7 +101,11 @@ function renderReady(groups) {
     link.title = 'Opens the application with its Approve list, where you check and queue the emails for sending';
     // Each draft of the application, folded like Sent today: who it is for, its subject and when it was made.
     const list = g.items || [];
-    row.append(el('p', {}, el('strong', {textContent: title(g)}), `: ${g.count} draft(s) made. `, link),
+    const next = g.applicationDeleted
+      ? el('span', {textContent: 'The saved application was deleted, so sending cannot be approved here. The drafts are still in Gmail: send or delete them there.'})
+      : link;
+    if (g.applicationDeleted) row.dataset.applicationDeleted = '';
+    row.append(el('p', {}, el('strong', {textContent: title(g)}), `: ${g.count} draft(s) made. `, next),
       folded('ready:' + g.reviewId, `Show the ${list.length} draft(s)`, body => body.append(table(list))));
     return row;
   }));

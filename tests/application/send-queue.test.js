@@ -38,9 +38,9 @@ function fixture({outcome = () => 'sent', draftOutcome = () => 'drafted', rows =
     }};
   const store = createSendQueueStore({filePath: ':memory:', clock, newId: () => 'q' + (++idn)});
   const sleeps = [];
-  const make = () => createSendQueue({store, sends, drafts, getItem: id => queue.get(id), listForReview: id => [...queue.values()].filter(r => r.reviewId === id),
+  const make = (extra = {}) => createSendQueue({store, sends, drafts, getItem: id => queue.get(id), listForReview: id => [...queue.values()].filter(r => r.reviewId === id),
     version: item => 'v' + item.v, reviewFor: id => ({formData: {jobTitle: 'Job ' + id, organisationName: 'Org ' + id}}), enabled: () => enabled,
-    clock, sleep: async ms => { sleeps.push(ms); }, dailyLimit: () => limit, later: () => 0});
+    clock, sleep: async ms => { sleeps.push(ms); }, dailyLimit: () => limit, later: () => 0, ...extra});
   return {store, sends, drafts, drafted, queue, commits, prepares, cancels, sleeps, make, advance: ms => { now += ms; }};
 }
 
@@ -259,7 +259,9 @@ test('drafting: queued drafts are made one at a time with draftOne and nothing i
   assert.deepEqual([f.commits, f.prepares], [[], []], 'a draft item never sends');
   const s = q.status();
   assert.deepEqual(s.open, []);
-  assert.deepEqual(s.ready.map(({items, ...g}) => g), [{reviewId: 'A', organisation: 'Org A', jobTitle: 'Job A', count: 2}]);
+  assert.deepEqual(s.ready.map(({items, ...g}) => g), [{reviewId: 'A', organisation: 'Org A', jobTitle: 'Job A', count: 2, applicationDeleted: false}]);
+  // A deleted application keeps its drafts in the list, marked so the page offers no Approve sending link.
+  assert.equal(f.make({hasReview: () => false}).status().ready[0].applicationDeleted, true);
   // Each made draft is listed under its application, for the page's folded list.
   assert.deepEqual(s.ready[0].items.map(i => [i.kind, i.state, i.queueId]).sort(), [['draft', 'drafted', 'a1'], ['draft', 'drafted', 'a2']]);
   assert.match(q.draftPreview('A').skipped[0].reason, /Already has a Gmail draft/);

@@ -47,7 +47,7 @@ const test = base.extend({app: async ({}, use) => {
     handler(req, res, url).then(done => { if (!done) { res.writeHead(404); res.end(); } });
   });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  try { await use({url: 'http://127.0.0.1:' + server.address().port, repository, sender, drafts}); }
+  try { await use({url: 'http://127.0.0.1:' + server.address().port, repository, sender, drafts, reviews}); }
   finally { server.closeAllConnections(); await new Promise(r => server.close(r)); sendQueueStore.close(); repository.close(); }
 }});
 
@@ -168,4 +168,9 @@ test('Sending and drafting: queued drafts are made in the background, nothing is
   expect(app.drafts.made.sort()).toEqual([ids['person1@alpha.test'], ids['person2@alpha.test']].sort());
   expect(app.sender.commits).toEqual([]);
   await expect(page.locator('[data-send-queue-line]')).toHaveText(/Nothing waiting\. 0 sent today\./);
+  // The application is deleted later: its drafts stay listed without the link, and the old link shows a page, not JSON.
+  delete app.reviews.rA;
+  await page.evaluate(() => new BroadcastChannel('jobapp-send-queue').postMessage('changed'));
+  await expect(page.locator('[data-send-queue-ready="rA"]')).toContainText('The saved application was deleted');
+  await expect(page.locator('[data-send-queue-ready="rA"]').getByRole('link', {name: 'Approve sending'})).toHaveCount(0);
 });
