@@ -369,6 +369,9 @@ def process_request(request, service_factory=None, env=os.environ):
         return read_thread(request, service_factory, env)
     if isinstance(request, dict) and request.get('action') == 'list_replied_threads':
         return list_replied_threads(request, service_factory, env)
+    if isinstance(request, dict) and request.get('action') == 'check_drafts':
+        from gmail_draft_check import check_drafts
+        return check_drafts(request, service_factory, env)
     if not isinstance(request, dict) or request.get('action') != 'find_replies':
         return {'ok': False, 'code': 'INVALID_REQUEST', 'error': 'Only reading replies is allowed.'}
     expected = str(request.get('expectedAddress', '')).strip()

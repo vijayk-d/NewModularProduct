@@ -42,7 +42,7 @@ was sent."
   from the list: gone from Gmail", the same way as the queue fix of 21 December 2026 (it does not count towards the daily limit).
 - **HTTP:** `POST /api/send-queue/check-drafts {reviewId}` (no reviewId: Check all) and
   `POST /api/send-queue/remove-gone-draft {id}` in send-queue-http.js; the buttons go in send-queue-page.js.
-- **Toggle:** none; it uses the existing "Read Gmail replies" permission, and says how to switch it on if it is off.
+- **Toggle:** none; it uses the existing "Gmail connection" feature and the read-only Gmail permission, and says how to switch it on if it is off.
 
 ## Rules kept
 

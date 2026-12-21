@@ -64,7 +64,7 @@ def _sent_copy(service, message_id, recipient, account, subject='', not_before_m
         return None
     if not_before_ms and int(meta.get('internalDate') or 0) < not_before_ms:
         return None
-    return {'messageId': str(meta.get('id') or message_id), 'threadId': str(meta.get('threadId') or '')}
+    return {'messageId': str(meta.get('id') or message_id), 'threadId': str(meta.get('threadId') or ''), 'sentAt': int(meta.get('internalDate') or 0)}
 
 def sent_in_gmail(service, request, recipient, account):
     # The draft is gone from Gmail: was it sent from Gmail itself? Read-only, no retries.

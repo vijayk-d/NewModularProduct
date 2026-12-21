@@ -25,7 +25,9 @@ details.group{border-top:1px solid var(--nmp-line);padding:6px 0}details.group>s
 <div class="nmp-status nmp-status--info"><span class="line" role="status" aria-live="polite" data-send-queue-line>Loading…</span></div>
 <p data-send-queue-error role="alert" class="nmp-status nmp-status--error"></p>
 <section class="nmp-card"><h2>Needs you or still to do</h2><div data-send-queue-open></div></section>
-<section class="nmp-card" data-send-queue-ready-section hidden><h2>Drafts ready to check</h2><p class="muted">Check these drafts in Gmail, then approve sending on the application.</p><div data-send-queue-ready></div></section>
+<section class="nmp-card" data-send-queue-ready-section hidden><h2>Drafts ready to check</h2><p class="muted">Check these drafts in Gmail, then approve sending on the application. Sent or deleted some in Gmail yourself? Check Gmail finds out and records it; it only reads Gmail.</p>
+<p><button type="button" class="nmp-button" data-send-queue-check-all title="Read-only: checks every draft listed here once (at most 25 at a time). Nothing is sent.">Check all in Gmail</button></p>
+<p class="nmp-status nmp-status--info" data-send-queue-check role="status" aria-live="polite" hidden></p><div data-send-queue-ready></div></section>
 <section class="nmp-card"><h2>Sent today</h2><div data-send-queue-today></div></section>
 <section class="nmp-card"><h2>Earlier</h2><div data-send-queue-earlier></div><p class="muted" data-send-queue-keep>Sent emails leave this page after 30 days. They stay in the outreach history and in Gmail Sent.</p></section>
 <details class="nmp-card nmp-card--fold"><summary>Recent events</summary><ul data-send-queue-events></ul></details>
@@ -37,7 +39,8 @@ async function readJson(req, limit = 64 * 1024) {
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw Object.assign(new Error('Invalid JSON.'), {statusCode: 400}); }
 }
 
-export function createSendQueueHandler({sendQueue, sendJson, sendHtml}) {
+// draftCheck (optional): Check Gmail and Remove from list for "Drafts ready to check" (check-drafts.js).
+export function createSendQueueHandler({sendQueue, draftCheck = null, sendJson, sendHtml}) {
   return async (req, res, url) => {
     const p = url.pathname, method = req.method || 'GET';
     if (ASSETS.has(p) && method === 'GET') {
@@ -58,9 +61,11 @@ export function createSendQueueHandler({sendQueue, sendJson, sendHtml}) {
       const body = await readJson(req);
       const action = p.slice('/api/send-queue/'.length);
       const handlers = {approve: () => sendQueue.approve(body), 'queue-drafts': () => sendQueue.queueDrafts(body), pause: () => sendQueue.pause(), resume: () => sendQueue.resume(), stop: () => sendQueue.stop(),
-        remove: () => sendQueue.remove(body), reapprove: () => sendQueue.reapprove(body), 'try-again': () => sendQueue.tryAgain(body)};
+        remove: () => sendQueue.remove(body), reapprove: () => sendQueue.reapprove(body), 'try-again': () => sendQueue.tryAgain(body),
+        ...(draftCheck ? {'check-drafts': async () => { const checked = await draftCheck.check(body); return {...sendQueue.status(), checked}; },
+          'remove-gone-draft': () => { const done = draftCheck.removeGone(body); return {...sendQueue.status(), checked: done}; }} : {})};
       if (!handlers[action]) { sendJson(res, 404, {ok: false, error: 'Not found.'}); return true; }
-      sendJson(res, 200, {ok: true, ...handlers[action]()});
+      sendJson(res, 200, {ok: true, ...(await handlers[action]())});
     } catch (error) {
       sendJson(res, error.statusCode || 500, {ok: false, error: error.statusCode ? error.message : 'The send queue could not do that. Reload the Sending page; nothing was sent.'});
     }

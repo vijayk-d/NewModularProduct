@@ -30,6 +30,11 @@ export function readRepliedThreads({after, expectedAddress, env = process.env, s
   return runReader({action: 'list_replied_threads', after, expectedAddress}, 'threadIds', {env, spawnImpl, timeoutMs});
 }
 
+// Read-only: whether each Gmail draft JobApp made is still a draft, was sent from Gmail, or is gone (check drafts in Gmail).
+export function checkGmailDrafts({drafts, expectedAddress, env = process.env, spawnImpl = spawn, timeoutMs = 90000}) {
+  return runReader({action: 'check_drafts', drafts, expectedAddress}, 'results', {env, spawnImpl, timeoutMs});
+}
+
 // Read-only: the first message from that sender in one chosen thread, as text.
 export function readEmailThread({threadId, fromAddress, expectedAddress, env = process.env, spawnImpl = spawn, timeoutMs = 60000}) {
   return runReader({action: 'read_thread', threadId, fromAddress, expectedAddress}, 'messages', {env, spawnImpl, timeoutMs});
