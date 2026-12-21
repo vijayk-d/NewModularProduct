@@ -88,7 +88,17 @@ export function createSendQueue({store, sends, drafts = null, getItem, listForRe
     if (mismatch) return hold(`${mismatch} Nothing was sent. Approve it again on the Sending page if it is right.`);
     let prepared;
     try { prepared = await sends.prepare({queueId}); }
-    catch (e) { return stop('failed', `Not sent: ${e.message}`); }
+    catch (e) {
+      // You sent the draft from Gmail yourself and it is now recorded as sent: the item is done and the queue carries on.
+      // It is marked sentFromGmail so it does not count towards JobApp's daily sending limit.
+      if (e?.code === 'SENT_IN_GMAIL' && e.recorded === true) {
+        log('[SEND_QUEUE] ' + JSON.stringify({kind: 'send', state: 'sent', sentFromGmail: true, messageId: e.messageId || null}));
+        store.update(id, {state: 'sent', message: 'Sent from Gmail by you: recorded as sent, nothing sent again.', messageId: e.messageId || null,
+          approval: {...approval, sentFromGmail: true}, sentAt: clock()});
+        return 'sent';
+      }
+      return stop('failed', `Not sent: ${e.message}`);
+    }
     if (prepared.mode !== approval.mode || String(prepared.recipient || '').toLowerCase() !== String(approval.recipient).toLowerCase()) {
       try { sends.cancel({ticket: prepared.ticket}); } catch { /* expired already */ }
       return hold('The prepared email no longer matches the approval. Nothing was sent.');

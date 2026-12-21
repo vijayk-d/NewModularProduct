@@ -22,7 +22,7 @@ function fixture(reply, {recordFails = false} = {}) {
 
 test('a draft already sent from Gmail is recorded as a confirmed send, and nothing is sent again', async () => {
   const f = fixture({ok: false, sent: false, sendingAttempted: false, error: 'DRAFT_SENT_IN_GMAIL', sentInGmail: true, sendingAccount: account, messageId: 'm1', threadId: 't1'});
-  await assert.rejects(f.service.prepare({queueId: 'q'}), e => e.code === 'SENT_IN_GMAIL' && /Already sent from Gmail: recorded as sent \(message m1\)\. Nothing was sent again\./.test(e.message));
+  await assert.rejects(f.service.prepare({queueId: 'q'}), e => e.code === 'SENT_IN_GMAIL' && e.recorded === true && e.messageId === 'm1' && /Already sent from Gmail: recorded as sent \(message m1\)\. Nothing was sent again\./.test(e.message));
   assert.deepEqual(f.recorded, [{queueId: 'q', sendingAccount: account, messageId: 'm1', threadId: 't1'}]);
   assert.equal(f.payloads.length, 1);
   assert.deepEqual([f.payloads[0].draftMessageId, f.payloads[0].draftSubject, f.payloads[0].draftCreatedAt], ['m1', 'Application', Date.parse('2026-12-10T09:00:00.000Z')]);

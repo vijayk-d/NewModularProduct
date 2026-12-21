@@ -193,6 +193,38 @@ test('the daily limit stops sending until tomorrow', async () => {
   assert.deepEqual(f.commits, ['a1', 'a2', 'b1']);
 });
 
+test('a draft you sent from Gmail yourself is marked sent, the queue carries on, and it does not count towards the daily limit', async () => {
+  const f = fixture({limit: 2}), q = f.make(), prepare = f.sends.prepare;
+  f.sends.prepare = async args => {
+    if (args.queueId === 'a1') throw Object.assign(new Error('Already sent from Gmail: recorded as sent (message g1). Nothing was sent again.'), {code: 'SENT_IN_GMAIL', recorded: true, messageId: 'g1'});
+    return prepare(args);
+  };
+  q.approve({reviewId: 'A', queueIds: ['a1', 'a2'], confirmed: true});
+  q.approve({reviewId: 'B', queueIds: ['b1'], confirmed: true});
+  await q.kick();
+  assert.deepEqual(f.commits, ['a2', 'b1'], 'nothing is sent for a1; the other two still go within the limit of 2');
+  const s = q.status();
+  assert.equal(s.summary.paused, false);
+  const a1 = s.today.find(i => i.queueId === 'a1');
+  assert.equal(a1.state, 'sent');
+  assert.equal(a1.message, 'Sent from Gmail by you: recorded as sent, nothing sent again.');
+  assert.equal(s.summary.sentToday, 2);
+});
+
+test('a draft sent from Gmail that could not be recorded, or a deleted draft, still pauses the queue', async () => {
+  for (const error of [Object.assign(new Error('This draft was already sent from Gmail (message g1), but recording it here failed. Nothing was sent again; do not resend.'), {code: 'SENT_IN_GMAIL'}),
+    Object.assign(new Error('Preparation failed; nothing sent: DRAFT_NOT_FOUND'), {code: 'SEND_PREFLIGHT'})]) {
+    const f = fixture(), q = f.make();
+    f.sends.prepare = async () => { throw error; };
+    q.approve({reviewId: 'A', queueIds: ['a1', 'a2'], confirmed: true});
+    await q.kick();
+    assert.deepEqual(f.commits, []);
+    const s = q.status();
+    assert.equal(s.summary.paused, true);
+    assert.equal(s.open.find(i => i.queueId === 'a1').state, 'failed');
+  }
+});
+
 test('after a restart an email left "sending" is marked Check Gmail Sent, never re-sent, and the queue waits for Resume', async () => {
   const f = fixture();
   f.store.add([{queueId: 'a1', reviewId: 'A', approval: {version: 'v1', mode: 'new', account: 'me@mail.test', recipient: 'one@a.test'}},
