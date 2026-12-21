@@ -24,7 +24,7 @@ export function createDraftCheck({ready, store, repository, checker = null, mail
   return {
     async check({reviewId = ''} = {}) {
       if (reviewId && !/^[A-Za-z0-9_-]{1,100}$/.test(String(reviewId))) fail('Only an application ID is accepted.', 400);
-      if (!checker) fail('Reading Gmail is switched off. Switch on "Read Gmail replies" on the Feature toggles page, restart JobApp, then press Check Gmail again.', 503);
+      if (!checker) fail('Reading Gmail is switched off. Switch on "Gmail connection" in Settings > Features, restart JobApp, then press Check Gmail again.', 503);
       if (!mailbox) fail('No Gmail address is set. Set GMAIL_FROM_ADDRESS in Settings, restart JobApp, then press Check Gmail again.', 503);
       const items = listed(String(reviewId || ''));
       const drafts = [], byKey = new Map();

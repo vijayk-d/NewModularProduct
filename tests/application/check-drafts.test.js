@@ -82,7 +82,7 @@ test('a refusal keeps what was checked and stops; a failed read records nothing;
   assert.deepEqual(failed.recorded, []);
   assert.match(f.text, /read access\. Nothing was recorded; nothing was retried\./);
 
-  await assert.rejects(fixture({checker: null}).check.check({}), /Read Gmail replies/);
+  await assert.rejects(fixture({checker: null}).check.check({}), /Gmail connection/);
   await assert.rejects(fixture().check.check({reviewId: 'Z'}), /no drafts ready to check/);
   await assert.rejects(fixture().check.check({reviewId: '../x'}), /Only an application ID/);
 });
