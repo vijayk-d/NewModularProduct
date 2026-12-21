@@ -51,7 +51,7 @@ export function createOutreachHttpHandler({ repository, contactStore, getReview,
   const messageEditor=repository?createQueueMessageEditor({repository}):null;
   // Background send queue (toggle, off by default): approved per application, sent one at a time by the server (send-queue.js).
   const sendQueue=sendQueueStore&&service&&repository?createSendQueue({store:sendQueueStore,sends,drafts:typeof confirmedDrafts?.draftOne==='function'?confirmedDrafts:null,getItem:id=>repository.getById(id),listForReview:id=>service.list().filter(i=>i.reviewId===id),
-    assertPolished:assertQueueItemPolished,version:messageEditVersion,reviewFor:id=>getReview?.(id),enabled:sendQueueEnabled,log:line=>console.info(line),...sendQueueOptions}):null;
+    assertPolished:assertQueueItemPolished,version:messageEditVersion,reviewFor:id=>getReview?.(id),hasReview:id=>Boolean((peekReview||getReview)?.(id)),enabled:sendQueueEnabled,log:line=>console.info(line),...sendQueueOptions}):null;
   const handleSendQueue=createSendQueueHandler({sendQueue,sendJson:(response,code,data)=>json(response,code,data),sendHtml:sendHtmlPage});
   const json = (response, code, data) => {
     response.writeHead(code, { 'content-type': 'application/json; charset=utf-8',

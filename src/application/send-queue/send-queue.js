@@ -10,7 +10,7 @@ import {nextItem, canSend, approvalMismatch, outcomeOf, draftMismatch, draftOutc
 const queueError = (message, statusCode = 409, code = 'SEND_QUEUE') => Object.assign(new Error(message), {statusCode, code});
 const OFF = 'Switch on "Background send queue" on the Feature toggles page first.';
 
-export function createSendQueue({store, sends, drafts = null, getItem, listForReview, assertPolished = () => {}, version, reviewFor = () => null, enabled = () => true,
+export function createSendQueue({store, sends, drafts = null, getItem, listForReview, assertPolished = () => {}, version, reviewFor = () => null, hasReview = () => true, enabled = () => true,
   clock = () => Date.now(), sleep = ms => new Promise(r => setTimeout(r, ms)), gapMs = DEFAULT_GAP_MS, dailyLimit = () => DEFAULT_DAILY_LIMIT,
   timeZone = 'Europe/London', later = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, log = () => {}}) {
   let running = null, waitTimer = null, tidiedAt = 0;
@@ -167,7 +167,9 @@ export function createSendQueue({store, sends, drafts = null, getItem, listForRe
     for (const i of items) {
       if (kindOf(i) !== 'draft' || i.state !== 'drafted' || stillDrafting.has(i.reviewId) || active.has(i.queueId)) continue;
       if (getItem(i.queueId)?.status !== 'drafted') continue; // sent or removed since
-      if (!groups.has(i.reviewId)) groups.set(i.reviewId, {reviewId: i.reviewId, organisation: i.organisation, jobTitle: i.jobTitle, count: 0, items: []});
+      // A deleted application keeps its queue and history, but has no page to approve sending on.
+      if (!groups.has(i.reviewId)) groups.set(i.reviewId, {reviewId: i.reviewId, organisation: i.organisation, jobTitle: i.jobTitle, count: 0, items: [],
+        applicationDeleted: !hasReview(i.reviewId)});
       const g = groups.get(i.reviewId); g.count++; g.items.push(view(i)); // each draft, for the page's folded list
     }
     return [...groups.values()];
