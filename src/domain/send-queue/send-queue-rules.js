@@ -32,7 +32,8 @@ export function localDay(ms, timeZone = 'Europe/London') {
 
 export function sentToday(items, now, timeZone) {
   const today = localDay(now, timeZone);
-  return items.filter(i => i.state === 'sent' && i.sentAt && localDay(i.sentAt, timeZone) === today).length;
+  // An email you sent from Gmail yourself (approval.sentFromGmail) is not one of JobApp's sends.
+  return items.filter(i => i.state === 'sent' && i.sentAt && !i.approval?.sentFromGmail && localDay(i.sentAt, timeZone) === today).length;
 }
 
 // Whether the worker may send now, and if not, why (shown on the Sending page).

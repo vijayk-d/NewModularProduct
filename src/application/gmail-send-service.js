@@ -71,7 +71,8 @@ export function createGmailSendService({repository,mailboxPort,env=process.env,r
  function sentFromGmail(item,account,r){
   if(typeof r.messageId!=='string'||!/^[A-Za-z0-9]{1,64}$/.test(r.messageId)||String(r.sendingAccount||'').toLowerCase()!==account.toLowerCase())fail('Preparation failed; nothing sent: invalid Gmail sent receipt','SEND_PREFLIGHT');
   try{repository.recordConfirmedSend({queueId:item.id,sendingAccount:account,messageId:r.messageId,threadId:r.threadId||''});}catch{fail('This draft was already sent from Gmail (message '+r.messageId+'), but recording it here failed. Nothing was sent again; do not resend.','SENT_IN_GMAIL');}
-  fail('Already sent from Gmail: recorded as sent (message '+r.messageId+'). Nothing was sent again.','SENT_IN_GMAIL');
+  // recorded and messageId let the send queue mark the item sent and carry on (only when the record was saved).
+  throw Object.assign(new Error('Already sent from Gmail: recorded as sent (message '+r.messageId+'). Nothing was sent again.'),{code:'SENT_IN_GMAIL',statusCode:409,recorded:true,messageId:r.messageId});
  }
  return {getStatus,eligibility,eligibilityContext,cancel({ticket}={}){return {cancelled:tickets.delete(ticket),sent:false};},
  async prepare({queueId,expectedVersion,expectedAccount,expectedRecipient,expectedMode,expectedDraftId}={}){
