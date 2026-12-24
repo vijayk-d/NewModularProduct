@@ -1,6 +1,6 @@
 # Mark as important: design note
 
-Status: proposed, waiting for Vijay to confirm (24 December 2026).
+Status: confirmed by Vijay (24 December 2026).
 
 ## What it does
 
@@ -63,8 +63,7 @@ JobApp sends the email" for drafted emails.
 - No AI calls and no cost.
 - Letter and subject wording are untouched.
 
-## Questions for Vijay
+## Decisions (Vijay, 24 December 2026: "go with your recommendations")
 
-1. Should the checkbox apply to every email of the application (as proposed), or would you like to untick it for one
-   recipient on the Outreach queue, for example a director contacted through a recruiter's advert?
-2. Replies made in the Reply assistant: keep them unflagged (as proposed), or follow the same checkbox?
+1. The checkbox applies to every email of the application; there is no per-recipient override.
+2. Replies made in the Reply assistant are never flagged.
