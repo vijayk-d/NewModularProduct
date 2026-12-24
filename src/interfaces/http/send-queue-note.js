@@ -105,7 +105,7 @@ function showChoice(panel, preview, reviewId, doc, kind = 'send') {
   for (const item of preview.items) {
     const li = doc.createElement('li'), label = doc.createElement('label'), box = doc.createElement('input');
     box.type = 'checkbox'; box.checked = true; box.value = item.queueId; box.dataset.sendQueueChoice = '';
-    label.append(box, ` ${item.name ? item.name + ' · ' : ''}${item.email}${!drafting && item.mode === 'draft' ? ' (sends its Gmail draft)' : ''}`);
+    label.append(box, ` ${item.name ? item.name + ' · ' : ''}${item.email}${!drafting && item.mode === 'draft' ? ' (sends its Gmail draft)' : ''}${item.important ? ' · Marked important' : ''}`);
     li.append(label); list.append(li);
   }
   panel.append(list);

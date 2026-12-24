@@ -65,6 +65,7 @@ import { createApplicationAutomationHandler } from "./application-automation-htt
 import { createApplicationQuestionsHandler } from "./application-questions-http.js";
 import { createRecruiterReplyHandler } from "./recruiter-reply-http.js";
 import { createLetterKeywordsHandler } from "./letter-keywords-http.js";
+import { createMarkImportantHandler } from "./mark-important-http.js";
 import { startingEmailTheme } from "../../application/email-theme.js";
 import { createLetterKeywordService } from "../../application/letter-keywords.js";
 import { factLinesWithCertifications } from "../../domain/cv/cv-facts.js";
@@ -334,6 +335,7 @@ export function createLocalServer({
   jobScoutStore = null,
   applyOnlineLeadsStore = null,
   applyOnlineLeadsEnabled = () => featureEnabled("apply-online-leads"),
+  markAsImportantEnabled = undefined,
   toneDecisionStore = null,
   toneTiebreakReader = null,
   toneCoinTossEnabled = () => featureEnabled("tone-coin-toss"),
@@ -640,6 +642,7 @@ export function createLocalServer({
   const letterEvidence=async id=>questionsService?await questionsService.evidenceFor(id):[];
   const keywordService=createLetterKeywordService({reviews:reviewStore,activity:activityLog,evidence:letterEvidence,cvText:async id=>{const r=reviewStore.get(id);return typeof cvTextFor==='function'&&r?.selectedCvRoleCode?await cvTextFor(r.selectedCvRoleCode):'';},reader:advertRequirementsReader,store:advertRequirementsStore});
   const handleKeywords=createLetterKeywordsHandler({service:keywordService,sendJson,sendText});
+  const handleMarkImportant=createMarkImportantHandler({store:reviewStore,enabled:markAsImportantEnabled||(()=>featureEnabled('mark-as-important')),sendJson,sendText});
   // Polishing gets the missing Essential advert terms your evidence backs. The estimate never pays for an advert reading.
   const priorityKeywordRequest=async(reviewId,draft,allowPaid)=>{const list=await keywordService.priorityKeywords(reviewId,draft,{allowPaid});return list.length?{priorityKeywords:list}:{};};
   const handleLetterGate=createLetterGateHandler({reviewStore,sendJson,sendText});
@@ -684,6 +687,7 @@ export function createLocalServer({
     // A recruiter's emailed advert picked from Gmail: the email to that recruiter is a reply in their thread.
     emailThreadFor: review => recruiterEmailThread(review, jobImportService),
     // Light read for the polish gate and scope checks: only the gate's fields, cached by revision (not the whole application).
+    markAsImportantEnabled,
     peekReview: (id) => (typeof reviewStore.peekPolish === 'function' ? reviewStore.peekPolish(id) : typeof reviewStore.peek === 'function' ? reviewStore.peek(id) : reviewStore.get(id)),
     // Link-click tracking for emails prepared for Gmail; off unless ENABLE_LINK_TRACKING=true.
     linkTracker,
@@ -735,6 +739,7 @@ export function createLocalServer({
     if (await handleQuestions(request,response,url)) return;
     if (await handleReply(request,response,url)) return;
     if (await handleKeywords(request,response,url)) return;
+    if (await handleMarkImportant(request,response,url)) return;
     if (await handleToneOutcomes(request,response,url)) return;
     if (await handleInsights(request,response,url)) return;
     if (await handleLetterGate(request,response,url)) return;

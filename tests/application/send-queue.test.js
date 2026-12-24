@@ -182,6 +182,14 @@ test('approval needs confirmation, the toggle and current eligibility; repeat se
   assert.throws(() => off.preview('A'), /Feature toggles/);
 });
 
+test('mark as important: the Approve list says which emails will be marked important', () => {
+  const f = fixture(), q = f.make({importanceFor: row => row.reviewId === 'A' ? 'high' : ''});
+  assert.deepEqual(q.preview('A').items.map(i => i.important), [true, true]);
+  assert.deepEqual(q.preview('B').items.map(i => i.important), [false]);
+  assert.deepEqual(q.draftPreview('A').items.map(i => i.important), [true, true]);
+  assert.deepEqual(f.make().preview('A').items.map(i => i.important), [false, false], 'off by default');
+});
+
 test('the daily limit stops sending until tomorrow', async () => {
   const f = fixture({limit: 2}), q = f.make();
   q.approve({reviewId: 'A', queueIds: ['a1', 'a2'], confirmed: true});

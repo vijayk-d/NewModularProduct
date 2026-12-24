@@ -6,17 +6,22 @@ import path from 'node:path';
 import { draftSnapshotFingerprint } from '../../src/application/gmail-draft-state-ledger.js';
 import { createConfirmedGmailDraftService } from '../../src/application/confirmed-gmail-draft-service.js';
 const account='sender@example.test';
-async function fixture(t,{runner,flag='true',signatureReader}={}){
+async function fixture(t,{runner,flag='true',signatureReader,importanceFor}={}){
  const root=await mkdtemp(path.join(tmpdir(),'confirmed-draft-'));t.after(()=>rm(root,{recursive:true,force:true}));await writeFile(path.join(root,'cv.pdf'),Buffer.from('%PDF-1.4\nsynthetic'));
  const queue={id:'queue-uuid',status:'new',applicationKey:'app',email:'matt@example.test',firstname:'Matt',lastname:'Smith',subject:'Application | Vijay DAFAL',
   bodyPlainText:'Dear {{firstname}},\n\nI led delivery.\n\nWarm regards,\nVijay DAFAL',bodyHtml:'Dear {{firstname}},<br><br>I led delivery.<br><br>Warm regards,<br>Vijay DAFAL',attachment:{relativePath:'cv.pdf',name:'CV.pdf'},application:{selectedCvRoleCode:'DM'}};
  let operation=null,calls=0,checks=0,now=1000;
  const repo={getById(){return structuredClone(queue);},findDraftOperation(){return operation;},claimDraftOperation(){if(operation)throw new Error('duplicate');operation={id:'operation',status:'reserved',snapshotFingerprint:draftSnapshotFingerprint(queue)};queue.status='draft_creating';return operation;},recordDraftOutcome(value){operation={...operation,...value};queue.status=value.status==='drafted'?'drafted':value.status==='unknown'?'draft_unknown':'draft_failed';return operation;}};
  const mailbox={getStatus(){return {mailboxCheckEnabled:true,configurationReady:true,configuredFromAddress:account};},async check(){checks++;return {ok:true,mailboxMatch:true,mailbox:account};}};
- const service=createConfirmedGmailDraftService({repository:repo,mailboxPort:mailbox,env:{ENABLE_GMAIL_DRAFT_CREATION:flag,CV_FOLDER:root,ENABLE_GMAIL_SIGNATURE:signatureReader?'true':'false'},signatureReader,clock:()=>now,
+ const service=createConfirmedGmailDraftService({repository:repo,mailboxPort:mailbox,env:{ENABLE_GMAIL_DRAFT_CREATION:flag,CV_FOLDER:root,ENABLE_GMAIL_SIGNATURE:signatureReader?'true':'false'},signatureReader,clock:()=>now,importanceFor,
   runner:async args=>{calls++;return runner?runner(args):{sent:0,profileVerified:true,sendingAccount:account,details:[{queueId:queue.id,status:'drafted',draftId:'draft-real',messageId:'message-real',creationAttempted:true}]};}});
  return {service,queue,repo,root,mailbox,get calls(){return calls;},get checks(){return checks;},get operation(){return operation;},advance(){now+=6*60*1000;}};
 }
+test('mark as important: the draft carries importance high only when the application is marked',async t=>{
+ const seen=[];const f=await fixture(t,{importanceFor:item=>item.id==='queue-uuid'?'high':'',runner:args=>{seen.push(args.payload.drafts[0]);return {sent:0,profileVerified:true,sendingAccount:account,details:[{queueId:'queue-uuid',status:'drafted',draftId:'draft-real',messageId:'message-real',creationAttempted:true}]};}});
+ const p=await f.service.preview({queueId:f.queue.id,confirmed:true});assert.equal(p.draft.importance,'high');await f.service.create({ticket:p.ticket,confirmed:true});assert.equal(seen[0].importance,'high');
+ const g=await fixture(t);const q=await g.service.preview({queueId:g.queue.id,confirmed:true});assert.equal('importance' in q.draft,false,'no flag by default');
+});
 test('feature is off by default and blocks before profile/worker',async t=>{const f=await fixture(t,{flag:'false'});await assert.rejects(f.service.preview({queueId:f.queue.id,confirmed:true}),/disabled/);assert.equal(f.calls,0);assert.equal(f.checks,0);});
 test('preview verifies account and CV but does not claim or create',async t=>{const f=await fixture(t);const p=await f.service.preview({queueId:f.queue.id,confirmed:true});assert.equal(p.sendingAccount,account);assert.equal(p.draft.recipient.firstname,'Matt');assert.equal(p.draft.attachment.sha256.length,64);assert.equal(f.calls,0);assert.equal(f.operation,null);});
 test('unconfirmed create is blocked without claiming',async t=>{const f=await fixture(t);const p=await f.service.preview({queueId:f.queue.id,confirmed:true});await assert.rejects(f.service.create({ticket:p.ticket,confirmed:false}),/Confirm/);assert.equal(f.operation,null);});

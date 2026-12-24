@@ -29,8 +29,9 @@ have not touched it and the relationship changes, the checkbox follows the new d
 - In the toolbar of the cover letter draft on the application page, at the end, after the Keywords check:
   `[✓] Mark as important`, with the tooltip "Adds the high-importance flag that Outlook shows as a red !. Ticked by
   default for recruiters and unknown advertisers, not for direct employers."
-- The Outreach queue and the Approve list show "Marked important" next to each email that will carry the flag, so
-  you see it before you approve.
+- The Approve list (Queue drafts and Queue for sending on the application page) shows "Marked important" next to each
+  email that will carry the flag, so you see it before you approve. (Not on the Outreach queue page: its script is over
+  the 400-line limit, so it gets no new logic.)
 
 ## How it is built
 

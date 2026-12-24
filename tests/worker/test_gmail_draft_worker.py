@@ -25,6 +25,16 @@ class WorkerTests(unittest.TestCase):
         self.assertIn('£1.8M', message.get_body(preferencelist=('plain',)).get_content())
         self.assertIn('<mark', message.get_body(preferencelist=('html',)).get_content())
 
+    def test_mark_as_important_adds_the_high_importance_headers_only_when_asked(self):
+        plain = worker._build_message(draft(), 'sender@example.test')
+        for header in ('Importance', 'X-Priority', 'X-MSMail-Priority'):
+            self.assertIsNone(plain[header])
+        flagged = worker._build_message({**draft(), 'importance': 'high'}, 'sender@example.test')
+        self.assertEqual((flagged['Importance'], flagged['X-Priority'], flagged['X-MSMail-Priority']), ('High', '1 (Highest)', 'High'))
+        self.assertEqual(flagged['Subject'], 'Application')
+        with self.assertRaises(ValueError):
+            worker._build_message({**draft(), 'importance': 'urgent'}, 'sender@example.test')
+
     def test_send_is_rejected(self):
         with self.assertRaises(ValueError):
             worker.process_request({'action': 'send', 'drafts': [draft()]}, lambda: self.fail('must not authenticate'))
