@@ -3,6 +3,8 @@ import {createSendRun} from '../../application/send-run.js';
 import {createSendQueue} from '../../application/send-queue/send-queue.js';
 import {createSendQueueHandler} from './send-queue-http.js';
 import {createDraftCheck} from '../../application/check-drafts/check-drafts.js';
+import {isImportant} from '../../domain/outreach/mark-important.js';
+import {featureEnabled} from '../../config/feature-toggles.js';
 import {checkGmailDrafts, gmailReplyReadingEnabled} from '../../application/gmail-reply-reader.js';
 import {sendHtml as sendHtmlPage} from './responses.js';
 import {polishGate, assertPolished} from '../../application/polish-gate.js';
@@ -37,11 +39,13 @@ export function outreachErrorMessage({error = {}, contentError = false, draftFai
   return 'Outreach storage is unavailable. Check the server terminal; do not delete the database.';
 }
 
-export function createOutreachHttpHandler({ repository, contactStore, getReview, peekReview = null, gmailMailboxPort = null, gmailDraftCreationPort = null, gmailSendPort = null, tailoredAttachment = null, linkTracker = null, emailThreadFor = null, sendQueueStore = null, sendQueueEnabled = () => false, sendQueueOptions = {}, gmailDraftChecker = undefined, draftCheckMailbox = undefined }) {
+export function createOutreachHttpHandler({ repository, contactStore, getReview, peekReview = null, gmailMailboxPort = null, gmailDraftCreationPort = null, gmailSendPort = null, tailoredAttachment = null, linkTracker = null, emailThreadFor = null, sendQueueStore = null, sendQueueEnabled = () => false, sendQueueOptions = {}, gmailDraftChecker = undefined, draftCheckMailbox = undefined, markAsImportantEnabled = undefined }) {
   const mailboxPort = gmailMailboxPort || createGmailMailboxPort();
-  const confirmedDrafts = gmailDraftCreationPort || createConfirmedGmailDraftService({repository,mailboxPort,linkTracker});
+  // Mark as important (toggle, off by default): the application's current checkbox, read when the email is drafted or sent.
+  const importanceFor=item=>(markAsImportantEnabled??(()=>featureEnabled('mark-as-important')))()&&item?.reviewId&&isImportant(getReview?.(item.reviewId)?.formData||{})?'high':'';
+  const confirmedDrafts = gmailDraftCreationPort || createConfirmedGmailDraftService({repository,mailboxPort,linkTracker,importanceFor});
   const service = repository ? createOutreachQueueService({ repository, contactStore, getReview, tailoredAttachment, emailThreadFor }) : null;
-  const sends=gmailSendPort||createGmailSendService({repository,mailboxPort,linkTracker});
+  const sends=gmailSendPort||createGmailSendService({repository,mailboxPort,linkTracker,importanceFor});
   // Approved batches are sent by the server, so clicking elsewhere does not interrupt them (see send-run.js).
   const sendRun=createSendRun({sends});
   // Polish gate: queueing, drafting, sending and scheduling need the polished letter applied (or a deliberate override).
@@ -53,7 +57,7 @@ export function createOutreachHttpHandler({ repository, contactStore, getReview,
   const messageEditor=repository?createQueueMessageEditor({repository}):null;
   // Background send queue (toggle, off by default): approved per application, sent one at a time by the server (send-queue.js).
   const sendQueue=sendQueueStore&&service&&repository?createSendQueue({store:sendQueueStore,sends,drafts:typeof confirmedDrafts?.draftOne==='function'?confirmedDrafts:null,getItem:id=>repository.getById(id),listForReview:id=>service.list().filter(i=>i.reviewId===id),
-    assertPolished:assertQueueItemPolished,version:messageEditVersion,reviewFor:id=>getReview?.(id),hasReview:id=>Boolean((peekReview||getReview)?.(id)),enabled:sendQueueEnabled,log:line=>console.info(line),...sendQueueOptions}):null;
+    assertPolished:assertQueueItemPolished,version:item=>messageEditVersion(item)+(importanceFor(item)?':important':''),importanceFor,reviewFor:id=>getReview?.(id),hasReview:id=>Boolean((peekReview||getReview)?.(id)),enabled:sendQueueEnabled,log:line=>console.info(line),...sendQueueOptions}):null;
   // Check drafts in Gmail (read-only): records drafts you sent from Gmail yourself (docs/check-drafts-in-gmail-design.md).
   const draftChecker=gmailDraftChecker!==undefined?gmailDraftChecker:(gmailReplyReadingEnabled()?args=>checkGmailDrafts(args):null);
   const draftCheck=sendQueue?createDraftCheck({ready:()=>sendQueue.status().ready,store:sendQueueStore,repository,checker:draftChecker,mailbox:String(draftCheckMailbox??process.env.GMAIL_FROM_ADDRESS??'').trim(),log:line=>console.info(line)}):null;

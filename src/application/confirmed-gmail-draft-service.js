@@ -11,7 +11,8 @@ import { runGmailDraftWorker } from './gmail-draft-worker-runner.js';
 import { runGmailDraftDeleteWorker } from './gmail-draft-delete-worker-runner.js';
 const hash=value=>createHash('sha256').update(value).digest('hex');
 function fail(message,code,statusCode=409){const error=new Error(message);error.code=code;error.statusCode=statusCode;throw error;}
-export function createConfirmedGmailDraftService({repository,mailboxPort,env=process.env,runner=runGmailDraftWorker,deleteRunner=runGmailDraftDeleteWorker,clock=()=>Date.now(),signatureReader=readGmailSignature,linkTracker=null}={}) {
+// importanceFor(item): 'high' when the application is marked important (mark-as-important toggle), otherwise ''.
+export function createConfirmedGmailDraftService({repository,mailboxPort,env=process.env,runner=runGmailDraftWorker,deleteRunner=runGmailDraftDeleteWorker,clock=()=>Date.now(),signatureReader=readGmailSignature,linkTracker=null,importanceFor=()=>''}={}) {
   const tickets=new Map();
   function getStatus(){const mailbox=mailboxPort.getStatus();const diagnostics=gmailDraftConfigurationDiagnostics({env,mailbox,repository});return {
     draftCreationEnabled:diagnostics.checks.find(check=>check.name==='draftCreationFlag').ok,
@@ -71,7 +72,8 @@ export function createConfirmedGmailDraftService({repository,mailboxPort,env=pro
     // Link-click tracking (off unless ENABLE_LINK_TRACKING=true): same ids every time, so the fingerprint is stable.
     let signed;try{signed=linkTracker?await linkTracker.track(signedOnly,item):signedOnly;}
     catch(error){if(error?.statusCode)throw error;fail('Link tracking could not prepare the message: '+String(error?.message||'unknown error').replace(/[.\s]+$/,'')+'. Nothing was sent.','GMAIL_DRAFT_TRACKING',400);}
-    return {item,draft:signed,fingerprint:hash(JSON.stringify(signed))};
+    const important=importanceFor(item)==='high'?{...signed,importance:'high'}:signed;
+    return {item,draft:important,fingerprint:hash(JSON.stringify(important))};
   }
   function existing(item,account){return repository.findDraftOperation({applicationKey:item.applicationKey,email:item.email,sendingAccount:account});}
   async function verify(account){const result=await mailboxPort.check({confirmed:true,expectedAddress:account});

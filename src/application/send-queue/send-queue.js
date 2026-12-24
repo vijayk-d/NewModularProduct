@@ -10,7 +10,7 @@ import {nextItem, canSend, approvalMismatch, outcomeOf, draftMismatch, draftOutc
 const queueError = (message, statusCode = 409, code = 'SEND_QUEUE') => Object.assign(new Error(message), {statusCode, code});
 const OFF = 'Switch on "Background send queue" on the Feature toggles page first.';
 
-export function createSendQueue({store, sends, drafts = null, getItem, listForReview, assertPolished = () => {}, version, reviewFor = () => null, hasReview = () => true, enabled = () => true,
+export function createSendQueue({store, sends, drafts = null, getItem, listForReview, assertPolished = () => {}, version, reviewFor = () => null, hasReview = () => true, importanceFor = () => '', enabled = () => true,
   clock = () => Date.now(), sleep = ms => new Promise(r => setTimeout(r, ms)), gapMs = DEFAULT_GAP_MS, dailyLimit = () => DEFAULT_DAILY_LIMIT,
   timeZone = 'Europe/London', later = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, log = () => {}}) {
   let running = null, waitTimer = null, tidiedAt = 0;
@@ -53,7 +53,7 @@ export function createSendQueue({store, sends, drafts = null, getItem, listForRe
       else if (!c || !['new', 'draft'].includes(c.mode)) skipped.push({queueId: row.id, email: row.email, reason: c?.mode === 'repeat' ? 'Already sent; use Send again on the row if you mean it.' : c?.reason || 'Not eligible.'});
       else {
         try { assertPolished(row.id); } catch (e) { skipped.push({queueId: row.id, email: row.email, reason: e.message}); continue; }
-        items.push({queueId: row.id, email: row.email, name, mode: c.mode, subject: String(row.subject || '').slice(0, 200)});
+        items.push({queueId: row.id, email: row.email, name, mode: c.mode, subject: String(row.subject || '').slice(0, 200), important: importanceFor(row) === 'high'});
       }
     }
     return {sendingAccount: status.configuredMailbox, items, skipped};
@@ -72,7 +72,7 @@ export function createSendQueue({store, sends, drafts = null, getItem, listForRe
       else if (row.status !== 'new') skipped.push({queueId: row.id, email: row.email, reason: row.status === 'drafted' ? 'Already has a Gmail draft.' : row.status === 'sent' ? 'Already sent.' : `The row is ${row.status}.`});
       else {
         try { assertPolished(row.id); } catch (e) { skipped.push({queueId: row.id, email: row.email, reason: e.message}); continue; }
-        items.push({queueId: row.id, email: row.email, name, mode: 'draft', subject: String(row.subject || '').slice(0, 200)});
+        items.push({queueId: row.id, email: row.email, name, mode: 'draft', subject: String(row.subject || '').slice(0, 200), important: importanceFor(row) === 'high'});
       }
     }
     return {sendingAccount: status.configuredMailbox || '', items, skipped};

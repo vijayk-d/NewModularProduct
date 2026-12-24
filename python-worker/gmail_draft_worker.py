@@ -67,6 +67,12 @@ def _build_message(draft, from_address):
     message['To'], message['From'], message['Subject'] = email, from_address, subject
     if reply:
         message['In-Reply-To'], message['References'] = reply['inReplyTo'], reply['references']
+    # Mark as important (docs/mark-as-important-design.md): the standard high-importance headers, only when asked.
+    importance = draft.get('importance') or ''
+    if importance not in ('', 'high'):
+        raise ValueError('Importance must be high or empty.')
+    if importance == 'high':
+        message['Importance'], message['X-Priority'], message['X-MSMail-Priority'] = 'High', '1 (Highest)', 'High'
     message.set_content(plain)
     message.add_alternative(style_email_body(html, draft.get('emailTheme')), subtype='html')
     attachment = draft.get('attachment')
