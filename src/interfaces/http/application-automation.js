@@ -458,6 +458,7 @@ export function createAutomation(doc = document, {fetchImpl = (...a) => fetch(..
     async apply(run) {
       const f = await until(() => doc.getElementById('apply-refinement-form'), 5000);
       if (!f) return stop($('[data-rejected-quality-proposal]') ? 'The polished letter was over the length limit and was not applied. Review it on this page, then Continue automation.' : 'Polishing did not return a proposal to use. Check the message on this page, then Continue automation.');
+      if (f.dataset.overLength === 'true' && run.acknowledged !== 'apply') return ask('the polished letter is over the word limit. Check its length and shorten it on this page if you want to. To use it, carry on.', doc.getElementById('proposed-cover-letter'));
       if (!(await saveIfUnsaved())) return stop('The letter has unsaved changes that did not save. Save the application, then Continue automation.');
       write(completeStep(read(), 'apply', {now: now()}));
       f.requestSubmit(f.querySelector('button[type="submit"]'));

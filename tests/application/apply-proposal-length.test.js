@@ -86,13 +86,16 @@ test('the override never bypasses other checks, and is not recorded when the let
   assert.equal(f.store.get('r').refinementHistory.at(-1).lengthOverride, undefined);
 });
 
-test('"Allow over the word limit" shows next to Polish, remembers the choice, and a proposal polished with it applies and records the override', async t => {
+test('"Allow over the word limit" shows next to Polish, is always ticked, and a proposal polished with it applies and records the override', async t => {
   const f = await fixture(t);
   const page = await (await fetch(f.url + '/applications/r')).text();
-  assert.match(page, /<input type="checkbox" name="allowOverLength" value="true"> Allow over the word limit/);
+  assert.match(page, /<input type="checkbox" name="allowOverLength" value="true" checked> Allow over the word limit/);
+  assert.doesNotMatch(page, /data-over-length="true"/);
+  f.store.set('r', {...f.store.get('r'), allowOverLength: false});
+  assert.match(await (await fetch(f.url + '/applications/r')).text(), /name="allowOverLength" value="true" checked>/, 'ticked again after a polish without it');
   assert.match(page, /<button type="submit">Polish cover letter<\/button><label class="length-override" data-allow-over-length>/);
   f.store.set('r', {...f.store.get('r'), allowOverLength: true, refinementProposal: {...f.store.get('r').refinementProposal, allowOverLength: true}});
-  assert.match(await (await fetch(f.url + '/applications/r')).text(), /name="allowOverLength" value="true" checked>/);
+  assert.match(await (await fetch(f.url + '/applications/r')).text(), /<form id="apply-refinement-form"[^>]* data-over-length="true">/, 'marked so automation asks first');
   const response = await apply(f);
   assert.equal(response.status, 200, (await response.text()).slice(0, 300));
   const last = f.store.get('r').refinementHistory.at(-1);
