@@ -87,6 +87,7 @@ Production refuses to start a release whose runtime has changed. After reinstall
 1. `start-production.bat` holds the full path of the Python used at set-up. If it reports "The system cannot find the path specified", correct that path to the installed Python (`py -0p` lists them).
 2. If git reports "dubious ownership" for the source repository (a reinstalled Windows account), run `git config --global --add safe.directory D:/monorepo/NewModularProduct`.
 3. "Node runtime changed" or "Python runtime changed; reverify release": ship a new commit. Delivery will not rebuild the commit that is already active, so it needs a commit after it. The new release records the new runtime and builds a fresh Python venv.
+4. A Windows reinstall also clears the git name and email (`git config --global user.name` and `user.email`) and the Playwright browsers. Set the first two before committing; run `npx.cmd playwright install chromium` before running browser tests in development.
 
 The default ignored letter template becomes a reviewed versioned asset. Verification materialises templates/standard-cover-letter.md from that asset for tests; production uses the asset directory. Existing development template settings/data are not replaced.
 
