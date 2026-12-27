@@ -51,7 +51,18 @@ const isIntro = text => INTRO_LINES.includes(text.replace(/\s+/g, ' ').trim());
 const dropIntroPlain = plain => String(plain).split(/\n[ \t]*\n/).filter(p => !isIntro(p)).join('\n\n');
 const dropIntroHtml = html => INTRO_LINES.reduce((out, line) => out.split(line + '<br><br>').join('').split('<br><br>' + line).join(''),
   String(html).replace(BLOCK, (block, tag, inner) => (isIntro(textOf(inner)) ? '' : block)));
-export function toPortalLetter({plain, html}) {
+// The email names the LinkedIn job number and location in case its link is stripped. In a portal they read as
+// system text, so the opening says "advertised on LinkedIn". Both forms change, or neither does.
+const PLAIN_JOB_NUMBER = /^(I am applying for the [^\n]*?)[ \t]*\(LinkedIn job \d{4,}(?:, [^()\n]*)?\)/m;
+const HTML_JOB_NUMBER = /(?:\s|&nbsp;)*\(LinkedIn job \d{4,}(?:, [^()<]*)?\)/;
+function plainAdvertSource(plain, html) {
+  const found = PLAIN_JOB_NUMBER.exec(plain);
+  if (!found || !HTML_JOB_NUMBER.test(html)) return {plain, html};
+  const source = / opportunity advertised by /.test(found[1]) ? ' on LinkedIn' : ', advertised on LinkedIn';
+  return {plain: plain.replace(PLAIN_JOB_NUMBER, (_, start) => start + source), html: html.replace(HTML_JOB_NUMBER, () => source)};
+}
+export function toPortalLetter(letter) {
+  const {plain, html} = plainAdvertSource(String(letter.plain), String(letter.html));
   const p = portalPlain(dropIntroPlain(plain)), h = portalHtml(dropIntroHtml(html));
   if (p.greeting !== h.greeting) return {ok: false, reason: 'greeting'};
   if (p.removed !== h.removed || hasStart(textOf(h.html)) || hasStart(p.text)) return {ok: false, reason: 'closing'};

@@ -1,6 +1,6 @@
 # Cover letter refinements: design note
 
-**Status:** for Vijay to confirm, 27 December 2026. Nothing is built yet.
+**Status:** confirmed by Vijay and built, 27 December 2026.
 **Source:** Vijay's edits to one direct-employer letter (portal copy). The aim is for new letters to start closer to that version.
 
 ## Proposed changes
@@ -29,7 +29,7 @@
 - Node tests for each prompt rule, portal opening (plain and HTML), both warnings and the bullet order.
 - `letter-formatting-rules.md` sections 2, 3, 4 and 11 are updated in the same change.
 
-## Questions for Vijay
+## Answers from Vijay (27 December 2026): yes to both
 
 1. Should the "valued asset" phrase go in every letter? Recommended: yes, as you asked for it.
 2. Should the best match come first in the bullets (change 6)? Recommended: yes. This replaces the agreed newest-first rule for the first bullet only.

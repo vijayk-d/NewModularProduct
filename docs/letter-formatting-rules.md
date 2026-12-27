@@ -23,7 +23,7 @@ In order, without section headings:
 3. **Proactive line** (agreed 7 December), composed locally:
    - normal: "Alongside the online application, I am taking the proactive step of reaching out directly, as I find a personal introduction the best way to start a conversation."
    - public sector: "Alongside my application through the formal process, I am writing separately as a courtesy introduction; I fully respect that the selection will follow the published criteria."
-4. **Opportunity interest:** a specific reason this role interests Vijay. It does not repeat "I am applying".
+4. **Opportunity interest:** a specific reason this role interests Vijay, linking its main demands to work he has led, in one or two sentences. It does not list the advert back to the employer or repeat "I am applying".
 5. **Evidence bullets:** see section 3.
 6. **Employer alignment:** one selected, source-backed priority or value of the direct employer, or the advert's explicit priorities. For an agency or an unknown employer, Vijay's approved professional values.
 7. **Early-weeks paragraph:** only when asked for on that application. It names three role-specific focus areas to understand, discuss and agree with the team, with no targets or guarantees.
@@ -37,9 +37,11 @@ Code: `src/application/structured-letter-policy.js` (`letterStructurePolicy`, `S
 ## 3. Evidence bullets
 
 - Each bullet starts with the literal `•` and a space, and takes the form "At <Organisation>, I …".
-- There are two to four bullets: **at most four organisations**, one bullet per organisation, with the most relevant organisations for the advert first. Bullets are then ordered newest employment first.
+- There are two to four bullets: **at most four organisations**, one bullet per organisation, with the most relevant organisations for the advert first. The best match for the advert comes first; the rest are newest employment first (27 December 2026).
 - **At most two scenarios per employer.** Two scenarios for the same organisation are joined into one sentence.
 - **Each bullet is about 40 words, and at most 45.** A longer bullet is flagged live in the editor and after polishing.
+- **The same percentage is not used in two bullets.** A repeat is flagged after polishing, never removed automatically.
+- A bullet that does not read "At <Organisation>, I …" is flagged after polishing.
 - Evidence with no employer is left out, with a warning (it cannot be placed).
 - The picker suggests up to four employers from the advert, role and sector, and pre-ticks them only when nothing is ticked yet.
 - Bullets show achievements. The strong-fit paragraph must not repeat them.
@@ -49,10 +51,10 @@ Code: `src/application/evidence-bullet-policy.js` (`MAX_EVIDENCE_BULLETS = 4`), 
 ## 4. Strong-fit paragraph
 
 - One plain paragraph of **at most 110 words**. It comes after the bullets (and after the early-weeks paragraph if there is one), and before the clearance line (if any) and the closing.
-- Shape: "I am a strong fit for the <confirmed role> role, bringing …". This is an example of the shape, not a fixed phrase.
+- It opens with the wording agreed on 27 December 2026: "I am a strong fit for the <confirmed role> role and would be a valued asset to the organisation, bringing …". For an agency or unknown employer it says "to the team".
 - At least **two concrete evidenced specifics**: a named tool, method or framework together with the result, scale or sector it served.
 - It **adds evidence the bullets do not use**. It never restates or paraphrases a bullet's achievement, figure or result.
-- Present and past tense only, with no "I would" or "I will" plans.
+- Present and past tense only, with no "I would" or "I will" plans. "Would be a valued asset" in the opening is the only exception.
 - It ends with **up to three of the most relevant certifications**, named exactly as recorded.
 - If Vijay holds SAFe SPC, the practice is called "SAFe", never "SAFe-inspired".
 
@@ -113,6 +115,7 @@ Code: `src/domain/cover-letter/letter-quality-policy.js`.
 ## 11. Career-portal copy (Export pack)
 
 - The greeting becomes "Dear Hiring Manager/Talent Recruiter,".
+- For a LinkedIn advert, the job number and location in the opening become "advertised on LinkedIn". Emails keep them.
 - The proactive line and the redirection closings (direct employer, agency and the older "I appreciate the convenience of ATS-based applications…") are removed. The public-sector closing stays.
 - Each top-level bullet list has one empty line before and after it. Bold, italic, underline, highlights and links are kept.
 - The letterhead is the template's first two body paragraphs. The template has no Word page header or footer, fields, text boxes, pictures or lists.
