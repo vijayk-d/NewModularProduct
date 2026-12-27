@@ -86,7 +86,7 @@ Code: `src/domain/cover-letter/outreach-closing.js`.
 
 - The count covers the whole visible letter: greeting, opening, body, closing and name. It does not count the subject, the Gmail signature or hidden link addresses.
 - Under the target is a note only. Never pad.
-- Over the maximum blocks automatic acceptance and sending, unless "Allow over the word limit" is ticked for that application. Nothing is ever truncated or retried.
+- Over the maximum blocks automatic acceptance and sending, unless "Allow over the word limit" is ticked. The box is ticked on every page load; untick it before polishing to refuse a letter over the limit. A letter kept this way is never applied without Vijay: automation stops and asks for a length check first. Nothing is ever truncated or retried.
 - Aim for three or four narrative paragraphs, and for one page under the export template. Page fit shows "not checked" unless it has really been checked. Never shrink the font to make a letter fit.
 
 Code: `src/domain/cover-letter/letter-quality-policy.js`.

@@ -616,7 +616,7 @@ export function renderRefinementPanel({
   relationshipSource = 'default',
   relationshipSuggestion = null,
   allowWithoutOrganisationResearch = false,
-  letterLengthMode='standard',qualityMaximumWords=500,rejectedRefinementProposal=null,allowOverLength=false,toneAdvice=null,toneAi=null
+  letterLengthMode='standard',qualityMaximumWords=500,rejectedRefinementProposal=null,toneAdvice=null,toneAi=null
 }) {
   const values = getSelectableCompanyValues(research);
   // Never polished: the Letter tone starts on the suggested tone (tone-preselect.js).
@@ -684,7 +684,7 @@ export function renderRefinementPanel({
         <label for="personal-polishing-instructions" style="display:block">Personal polishing instructions (optional)</label>
         <textarea id="personal-polishing-instructions" name="instructions" rows="4" maxlength="4000" style="box-sizing:border-box;width:100%;resize:vertical;padding:0.65rem;font:inherit" placeholder="For example: make the opening more direct, emphasise relevant achievements, and remove repetition.">${escapeHtml(polishingInstructions)}</textarea>
         <p class="rich-editor-notice">Sent with your next polishing request only. Existing evidence, attribution and length rules still apply. Leave blank for normal polishing.</p>
-        <div class="polish-submit-row" style="display:flex;flex-wrap:wrap;align-items:center;gap:0.75rem"><button type="submit">Polish cover letter</button><label class="length-override" data-allow-over-length><input type="checkbox" name="allowOverLength" value="true"${allowOverLength?' checked':''}> Allow over the word limit: keep the polished letter even if it runs over, and I will check the length before applying it</label></div>
+        <div class="polish-submit-row" style="display:flex;flex-wrap:wrap;align-items:center;gap:0.75rem"><button type="submit">Polish cover letter</button><label class="length-override" data-allow-over-length><input type="checkbox" name="allowOverLength" value="true" checked> Allow over the word limit: keep the polished letter even if it runs over, and I will check the length before applying it</label></div>
         <p class="rich-editor-notice">micro1 is excluded from application claims. Sources remain unchanged. Tone applies only when you polish.</p>
       </form>
     `
@@ -744,7 +744,7 @@ export function renderRefinementPanel({
         ${Array.isArray(refinementProposal.toneFlags) && refinementProposal.toneFlags.length
           ? `<div class="rich-editor-notice" data-tone-flags><p><strong>Tone check</strong> (advice only; it does not block using this proposal)</p><ul>${refinementProposal.toneFlags.map(f => `<li>${escapeHtml(f)}</li>`).join('')}</ul></div>`
           : ''}
-        <form id="apply-refinement-form" method="post" action="/cover-letter-refinement/apply"${proposalAutoApplyEligible(refinementProposal,rejectedRefinementProposal,qualityMaximumWords)?' data-auto-apply-eligible="true"':''}>
+        <form id="apply-refinement-form" method="post" action="/cover-letter-refinement/apply"${proposalAutoApplyEligible(refinementProposal,rejectedRefinementProposal,qualityMaximumWords)?' data-auto-apply-eligible="true"':''}${refinementProposal.allowOverLength===true?' data-over-length="true"':''}>
           <input type="hidden" name="reviewId" value="${escapeHtml(reviewId)}"><input type="hidden" name="proposalBodyVersion" value="${crypto.createHash('sha256').update(String(refinementProposal.proposedDraft||'')).digest('hex')}">
           ${rejectedRefinementProposal?.lengthCheckFailed ? (() => { const q = rejectedRefinementProposal.quality || {}; return `<label class="length-override" data-length-override><input type="checkbox" name="acceptOverLength" value="true"> Use it anyway: I have checked the length${Number.isFinite(q.wordCount) && Number.isFinite(q.maximumWords) ? ` (${q.wordCount} words; the ${escapeHtml(q.mode || 'selected')} limit is ${q.maximumWords})` : ''}.</label>`; })() : ''}
           <button type="submit">Use proposal as current draft</button>
@@ -894,7 +894,7 @@ export function renderApplicationReview({
   refinementLastAttempt = null,
   polishingModelExplicit = false,
   letterTone = 'professional',
-  letterLengthMode='standard',currentLetterLengthMode='standard',qualityMaximumWords=500,rejectedRefinementProposal=null,allowOverLength=false,
+  letterLengthMode='standard',currentLetterLengthMode='standard',qualityMaximumWords=500,rejectedRefinementProposal=null,
   refinementProposal = null,
   selectedCvRoleCode = '',
   cvSelectionMessage = '',
@@ -936,7 +936,7 @@ export function renderApplicationReview({
     polishingInstructions,
     scenarioSelectionReferences,
     applicationRoleVersion:roleState?.version||'',
-    letterLengthMode,qualityMaximumWords,rejectedRefinementProposal,allowOverLength,
+    letterLengthMode,qualityMaximumWords,rejectedRefinementProposal,
     advertiserRelationship:relationshipChoice.relationship,
     toneAi,
     toneAdvice:adviseLetterTone({jobTitle:formData.jobTitle,advertText:formData.jobDescriptionText,organisationName:formData.organisationName,advertiserRelationship:relationshipChoice.relationship,emailAdvert:/^https:\/\/recruiter-email\.invalid\//.test(String(formData.jobAdvertLink||'')),tuning:toneAi?.tuning||[],similar:toneAi?.similar||null}),

@@ -522,7 +522,6 @@ export function createLocalServer({
       currentHighlightPhrases: stored.currentHighlightPhrases || [],
       letterTone: stored.letterTone || '',
       letterLengthMode:stored.letterLengthMode||'standard',
-      allowOverLength:stored.allowOverLength===true,
       currentLetterLengthMode:stored.currentLetterLengthMode||'standard',
       rejectedRefinementProposal:stored.rejectedRefinementProposal||null,
       qualityMaximumWords:coverLetterRefinementMaxWords,
@@ -1528,7 +1527,7 @@ export function createLocalServer({
       let polishingModel = review.polishingModel || DEFAULT_POLISHING_MODEL;
       let refinementLastAttempt = null;
       let letterLengthMode=review.letterLengthMode||'standard';
-      // "Allow over the word limit", ticked before polishing: an over-length reply becomes a normal proposal with a warning
+      // "Allow over the word limit" (ticked on every page load; untick it for one polish): an over-length reply becomes a normal proposal with a warning
       // instead of a refusal. The provider call is the same; nothing is retried or cut. Applying it records the override.
       let allowOverLength=review.allowOverLength===true;
       let rejectedRefinementProposal=review.rejectedRefinementProposal||null;let polishSucceeded=false;
