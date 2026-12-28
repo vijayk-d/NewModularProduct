@@ -92,6 +92,7 @@ See [architecture decisions](docs/architecture-decisions.md), ADR-009 onwards, f
 6. **Recovery drill:** built as `backup_private_files.py drill`; run it once after set-up, then monthly.
 7. **Explained, not requested:** automation runs in several tabs at once (this would need per-advert runs).
 8. **Interview tracking (parked for the future, 19 December 2026):** stages, dates and preparation notes per application, building on Outcome and the Reply assistant follow-ups. Design note on branch `docs/interview-tracking-design`, not yet confirmed.
+9. **Career-portal applications:** record which adverts need an online application, tick when it is done, and detect confirmation emails ([design note](docs/portal-applications-design.md), draft of 27 December 2026, awaiting Vijay’s confirmation).
 
 ## 5. Current documents
 
