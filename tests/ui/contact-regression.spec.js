@@ -822,3 +822,52 @@ test("straight after polishing, the proposal is checked against the advert witho
   await expect(page.locator("#proposed-cover-letter mark")).toHaveCount(0);
   await expect(page.locator('[data-keyword-panel="cover-letter-draft"]')).toBeHidden();
 });
+
+// Records every layout of the available-contacts table, frame by frame: "plain" is the old table the editor replaces.
+const recordLayouts = () => {
+  window.contactLayouts = [];
+  const look = () => {
+    const body = document.querySelector(".available-imported-contacts-body");
+    if (body) {
+      const plain = [...body.rows].some(row => !row.dataset.candidateKey);
+      const layout = getComputedStyle(body).visibility === "hidden" ? "loading" : plain ? "plain" : "editor:" + body.rows.length;
+      if (window.contactLayouts.at(-1) !== layout) window.contactLayouts.push(layout);
+    }
+    requestAnimationFrame(look);
+  };
+  look();
+};
+const slowTargeting = page => page.route("**/api/outreach-targeting/data", async route => {
+  await new Promise(resolve => setTimeout(resolve, 400));
+  await route.continue();
+});
+
+test("refreshing contacts keeps the layout steady: the old plain table never flashes up", async ({ page, app }) => {
+  const reviewId = await prepare(page, app);
+  await expect(page.locator(".available-imported-contacts-body tr")).toHaveCount(8);
+  await slowTargeting(page);
+  await page.evaluate(recordLayouts);
+  await app.store.linkToReview({ reviewId, contactIds: ["linked"] });
+  await page.getByRole("button", { name: "Refresh contacts", exact: true }).click();
+  await expect(page.locator(".linked-imported-contacts-body tr[data-candidate-key]")).toHaveCount(2);
+  await expect(page.locator(".available-imported-contacts-body tr")).toHaveCount(6);
+  await expect.poll(() => page.evaluate(() => window.contactLayouts)).toEqual(["editor:8", "editor:6"]);
+});
+
+test("opening an application shows Loading contacts, then the finished layout once", async ({ page, app }) => {
+  const reviewId = await prepare(page, app);
+  await slowTargeting(page);
+  await page.addInitScript(recordLayouts);
+  await page.goto(`${app.baseUrl}/applications/${reviewId}`);
+  await expect(page.locator(".available-imported-contacts-body tr[data-candidate-key]")).toHaveCount(8);
+  await expect(page.locator("[data-contacts-preparing]")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.contactLayouts)).toEqual(["loading", "editor:8"]);
+});
+
+test("if the contact editor cannot load, the plain contact table still appears", async ({ page, app }) => {
+  const reviewId = await prepare(page, app);
+  await page.route("**/outreach-simple-contacts.js", route => route.abort());
+  await page.goto(`${app.baseUrl}/applications/${reviewId}`);
+  await expect(page.locator(".available-imported-contacts-body")).toBeVisible({ timeout: 12000 });
+  await expect(page.locator(".available-imported-contacts-body tr")).toHaveCount(4);
+});

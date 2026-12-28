@@ -833,7 +833,7 @@ export function renderContactLinking(contactLinking = null) {
     </tr></thead>`;
 
   return `
-    <section class="review-section">
+    <section class="review-section" data-contacts-preparing>
       <h2>Link imported contacts</h2>
       ${contactLinking.linkedMessage
         ? `<p>${escapeHtml(contactLinking.linkedMessage)}</p>` : ""}
@@ -2027,7 +2027,7 @@ export function renderRecruiterContacts(contacts = []) {
 
   return `
     <section class="review-section organisation-contact-summary"
-             ${contacts.length ? "" : "hidden"}>
+             ${contacts.length ? "" : "hidden"} data-contacts-preparing>
       <details class="organisation-contact-details" data-contact-count="${contacts.length}"${contacts.length ? " open" : ""}>
       <summary><h2>Organisation contacts <span class="organisation-contact-count">(${contacts.length})</span></h2></summary>
       <p>Contacts linked to this application. Select an email row to add the reviewed letter to the queue. Removing a contact link does not remove existing queued messages or mail history.</p>

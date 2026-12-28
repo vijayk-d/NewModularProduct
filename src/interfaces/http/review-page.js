@@ -223,6 +223,7 @@ export function attachReviewPageListeners() {
       ? "Permanently deleting selected contacts..."
       : "Deleting available contacts...";
     let confirmedDeletion = false;
+    let redrawn = false; // the editor has drawn new rows, with its own ticks
     let resultMessage = "";
 
     try {
@@ -295,6 +296,7 @@ export function attachReviewPageListeners() {
       }
 
       await refreshImportedContacts(reviewId);
+      redrawn = contactEditorLive();
       status.textContent = resultMessage;
     } catch (error) {
       status.textContent = confirmedDeletion
@@ -308,7 +310,7 @@ export function attachReviewPageListeners() {
         master.checked = false;
         master.indeterminate = false;
       }
-      body.querySelectorAll(".contact-link-checkbox").forEach((checkbox) => {
+      if (!redrawn) body.querySelectorAll(".contact-link-checkbox").forEach((checkbox) => {
         checkbox.checked = false;
       });
     }
@@ -397,6 +399,8 @@ function renderRefreshableLinkedRows(contacts) {
   `).join("");
 }
 
+const contactEditorLive = () => Boolean(document.querySelector('form[data-contact-editor-live="true"]'));
+
 export async function refreshImportedContacts(reviewId) {
   const response = await fetch(
     `/api/recruiter-contacts/linking?reviewId=${encodeURIComponent(reviewId)}`
@@ -442,16 +446,22 @@ export async function refreshImportedContacts(reviewId) {
     ".linked-imported-contacts-body"
   );
 
-  if (unlinkedBody) {
-    unlinkedBody.innerHTML = renderRefreshableContactRows(unlinkedContacts);
-  }
+  // Once the contact editor is running it draws the rows itself. Writing the plain rows first made the section flicker.
+  if (!contactEditorLive()) {
+    if (unlinkedBody) {
+      unlinkedBody.innerHTML = renderRefreshableContactRows(unlinkedContacts);
+    }
 
-  if (linkedBody) {
-    linkedBody.innerHTML = renderRefreshableLinkedRows(linkedContacts);
-  }
+    if (linkedBody) {
+      linkedBody.innerHTML = renderRefreshableLinkedRows(linkedContacts);
+    }
 
-  refreshOrganisationContactSummary(linkedContacts);
-  document.dispatchEvent(new CustomEvent('outreach-contacts-refreshed',{detail:{unlinkedContacts,linkedContacts}}));
+    refreshOrganisationContactSummary(linkedContacts);
+  }
+  // The editor adds its drawing to this list, so a refresh is finished only when the new rows are on the page.
+  const drawing = [];
+  document.dispatchEvent(new CustomEvent('outreach-contacts-refreshed',{detail:{unlinkedContacts,linkedContacts,drawing}}));
+  await Promise.all(drawing);
 
   ["select-all-contact-links", "select-all-linked-contacts"].forEach((id) => {
     const checkbox = document.getElementById(id);
