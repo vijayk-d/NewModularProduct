@@ -93,7 +93,14 @@ export function attachSimpleContacts(){
   count();
  }
  const emailsOf=list=>emailCandidateRows(list||[]).map(r=>r.email).filter(Boolean);
- document.addEventListener('outreach-contacts-refreshed',async event=>{targeting=await fetchTargeting(reviewId,[...emailsOf(event.detail.unlinkedContacts),...emailsOf(event.detail.linkedContacts)]);render(available,event.detail.unlinkedContacts,false);render(linked,event.detail.linkedContacts,true);render(organisation,event.detail.linkedContacts,true);});
+ // The rows on the page stay until the new ones are ready, then all three tables change together. If two refreshes overlap, the latest wins.
+ let latestDraw=0;
+ async function draw({unlinkedContacts,linkedContacts}){
+  const turn=++latestDraw,found=await fetchTargeting(reviewId,[...emailsOf(unlinkedContacts),...emailsOf(linkedContacts)]);if(turn!==latestDraw)return;
+  targeting=found;render(available,unlinkedContacts,false);render(linked,linkedContacts,true);render(organisation,linkedContacts,true);
+ }
+ document.addEventListener('outreach-contacts-refreshed',event=>{const drawn=draw(event.detail);event.detail.drawing?.push(drawn);});
+ form.dataset.contactEditorLive='true';// from here refreshImportedContacts leaves the drawing to this editor
  const baseQueueStatus=status;
  async function add(body){
   const status=body===organisation?(organisation.closest('section')?.querySelector('.organisation-contact-status')||baseQueueStatus):baseQueueStatus;
@@ -135,5 +142,7 @@ export function attachSimpleContacts(){
  const domainField=document.getElementById('email-domain-input');let domainTimer;
  function refreshInferredDomain(){const domain=businessDomain(domainField?.value);if(!domain)return;let changes=0;for(const tr of document.querySelectorAll('[data-candidate-key]')){const hint=tr.querySelector('small'),email=tr.querySelector('.candidate-email');if(!email||hint?.textContent!=='inferred')continue;const next=resolveEmailRow({email:email.value,source:'inferred',verified:tr.dataset.emailVerified==='true'},null,domain);if(next.email!==email.value){email.value=next.email;email.title=email.value;applyEmailSourcePresentation(tr);remember(tr);changes++;}}for(const body of [available,linked,organisation]){if(!body)continue;const seen=new Map();for(const row of [...body.rows]){const email=row.querySelector('.candidate-email');if(!email)continue;const key=JSON.stringify([row.dataset.contactId||row.dataset.clientKey,email.value.toLowerCase()]);const prior=seen.get(key);if(!prior){seen.set(key,row);continue;}prior.querySelector('[type="checkbox"]').checked=prior.querySelector('[type="checkbox"]').checked||row.querySelector('[type="checkbox"]').checked;if(row.querySelector('small')?.textContent!=='inferred')prior.querySelector('small').textContent=row.querySelector('small')?.textContent||'manual';if(row.dataset.emailVerified==='true')prior.dataset.emailVerified='true';applyEmailSourcePresentation(prior);remember(prior);edits.delete(row.dataset.candidateKey);row.remove();}}count();if(changes)status.textContent=changes+' inferred address row(s) updated to '+domain+'. Review them before queueing; existing queue/Gmail snapshots were not changed.';}
  domainField?.addEventListener('change',refreshInferredDomain);domainField?.addEventListener('input',()=>{clearTimeout(domainTimer);domainTimer=setTimeout(refreshInferredDomain,350);});
- refreshImportedContacts(reviewId).catch(error=>status.textContent=error.message);count();
+ // The first rows are drawn (or failed to load): replace "Loading contacts…" with the section.
+ const showSections=()=>{for(const section of document.querySelectorAll('[data-contacts-preparing]'))section.removeAttribute('data-contacts-preparing');};
+ refreshImportedContacts(reviewId).catch(error=>{status.textContent=error.message;}).finally(showSections);count();
 }
