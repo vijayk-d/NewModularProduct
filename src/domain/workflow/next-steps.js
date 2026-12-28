@@ -4,6 +4,8 @@
 //   Green: nothing for you to do (waiting for replies, or closed).
 // Pure: built only from what the app already stores. Nothing is sent or changed.
 
+import {applyOnlineDue} from '../portal-applications/portal-application.js';
+
 export const LEVELS = Object.freeze({red: 3, amber: 2, green: 1});
 export const FOLLOW_UP_DAYS = 5, IDLE_DAYS = 14, WINDOW_DAYS = 60, CLICK_DAYS = 14;
 const DAY = 864e5;
@@ -14,8 +16,15 @@ const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 // review: {id, jobTitle, organisation, updatedAt}; queue / sent / replies: this application's rows; outcome: its current one;
 // lastClickAt: when someone last clicked a tracked link in this application's emails (from Check link clicks).
+// portal: its career-portal record. applyOnline marks every step whose online application is still due, whatever comes first.
 // Returns null when the application is old and quiet (nothing to show).
-export function nextStepFor({review, queue = [], sent = [], replies = [], outcome = null, lastClickAt = '', now = Date.now()}) {
+export function nextStepFor({portal = null, ...facts}) {
+  const emailed = (facts.sent || []).some(s => s.status === 'sent' || !s.status);
+  const due = applyOnlineDue({portal, emailed, outcome: facts.outcome}), step = mainStep({...facts, applyDue: due});
+  return step && due ? {...step, applyOnline: true} : step;
+}
+
+function mainStep({review, queue = [], sent = [], replies = [], outcome = null, lastClickAt = '', applyDue = false, now = Date.now()}) {
   const id = String(review?.id || ''), app = `/applications/${encodeURIComponent(id)}`;
   const name = [review?.organisation, review?.jobTitle].filter(Boolean).join(' · ') || 'Untitled application';
   const step = (level, action, href, why) => ({reviewId: id, name, level, action, href, why});
@@ -44,6 +53,7 @@ export function nextStepFor({review, queue = [], sent = [], replies = [], outcom
       const c = days(now, clickedAt);
       return step('amber', `Follow up: link clicked ${c === 0 ? 'today' : plural(c, 'day') + ' ago'}`, app + '#application-outcome', 'Someone opened the LinkedIn link in your email but has not replied; a short follow-up now is timely.');
     }
+    if (applyDue) return step('amber', 'Apply online', app + '#portal-application', 'You have emailed them; now apply on their career portal, then tick Applied online.');
     if (!responded && d >= FOLLOW_UP_DAYS) return step('amber', `Follow up: no reply for ${plural(d, 'day')}`, app + '#application-outcome', 'Send a short follow-up, or record the outcome.');
     return step('green', responded ? `Waiting: ${outcome.label || 'replied'}` : `Waiting for replies (sent ${d === 0 ? 'today' : plural(d, 'day') + ' ago'})`, app + '#application-outcome', 'Nothing to do yet.');
   }
@@ -58,6 +68,6 @@ export function summariseNextSteps(steps = []) {
   const list = steps.filter(Boolean).sort((a, b) => LEVELS[b.level] - LEVELS[a.level]);
   const count = level => list.filter(s => s.level === level).length;
   const red = count('red'), amber = count('amber');
-  return {level: red ? 'red' : amber ? 'amber' : 'green', red, amber, green: count('green'), steps: list,
+  return {level: red ? 'red' : amber ? 'amber' : 'green', red, amber, green: count('green'), applyOnline: list.filter(s => s.applyOnline).length, steps: list,
     label: red ? `${red} urgent${amber ? ` · ${amber} to do` : ''}` : amber ? `${amber} to do` : 'All clear'};
 }

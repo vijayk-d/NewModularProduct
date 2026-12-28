@@ -1,6 +1,6 @@
 # Career-portal applications: design note
 
-Status: draft for Vijay to confirm (27 December 2026). Nothing is built yet.
+Status: confirmed by Vijay (28 December 2026). Part 1 is built; Parts 2 and 3 are not.
 
 ## The need
 
@@ -97,10 +97,10 @@ One branch each, each useful on its own:
 
 Filling in or submitting portal forms, clicking LinkedIn's Apply button, a scheduled confirmation check, and wording in the outreach email that mentions the online application. The last is letter wording, to be agreed separately.
 
-## Questions for Vijay
+## Answers (Vijay, 28 December 2026)
 
-1. **Strong matches:** tick the box automatically, or wait for one click from you? Recommended: one click at first, then automatic once the matches have proved reliable.
-2. **When should Apply online appear?** Recommended: as soon as the first email is sent, because portals can close early.
-3. **Do the career portals send to the same Gmail account that JobApp reads?** If not, Part 3 will miss those emails.
+1. **Strong matches:** one click from Vijay at first; automatic only once the matches have proved reliable.
+2. **Apply online appears** as soon as the first email is sent, because portals can close early. While other emails are still queued, or something urgent comes first, the application keeps that step and is marked "Also: apply online"; the Apply online filter lists it either way.
+3. **Career portals send to the same Gmail account** that JobApp reads.
 
 Needed before Part 2: two or three adverts with a plain Apply button. Needed before Part 3: the sender and subject line of a few real confirmation emails, with nothing personal in them.

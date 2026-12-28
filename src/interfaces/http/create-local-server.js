@@ -66,6 +66,8 @@ import { createApplicationQuestionsHandler } from "./application-questions-http.
 import { createRecruiterReplyHandler } from "./recruiter-reply-http.js";
 import { createLetterKeywordsHandler } from "./letter-keywords-http.js";
 import { createMarkImportantHandler } from "./mark-important-http.js";
+import { createPortalApplicationsHandler } from "./portal-applications-http.js";
+import { createPortalApplications, createMemoryPortalApplicationsStore } from "../../application/portal-applications/portal-applications.js";
 import { startingEmailTheme } from "../../application/email-theme.js";
 import { createLetterKeywordService } from "../../application/letter-keywords.js";
 import { factLinesWithCertifications } from "../../domain/cv/cv-facts.js";
@@ -336,6 +338,8 @@ export function createLocalServer({
   applyOnlineLeadsStore = null,
   applyOnlineLeadsEnabled = () => featureEnabled("apply-online-leads"),
   markAsImportantEnabled = undefined,
+  portalApplicationsStore = undefined, // null: its database could not open, so the feature says so instead of losing ticks
+  portalApplicationsEnabled = () => featureEnabled("portal-applications"),
   toneDecisionStore = null,
   toneTiebreakReader = null,
   toneCoinTossEnabled = () => featureEnabled("tone-coin-toss"),
@@ -655,10 +659,12 @@ export function createLocalServer({
   // Link clicks from your link tracker (read-only check, no retries); clicks saved in their own file.
   const linkClickService=createLinkClickService({store:linkClickStore||createMemoryLinkClicksStore(),fetchClicks:linkClickReader!==undefined?linkClickReader:createLinkClickReader(),links:()=>(linkTracker?.countableLinks||linkTracker?.links)?.call(linkTracker)||[],sentEmails:()=>outreachRepository?.listSentEmails?.()||[]});
   // Next-step indicator (Green / Amber / Red): read-only, from what the app already stores; cached for a few seconds.
-  const nextStepsService=createNextStepsService({reviews:reviewStore,queueItems:()=>outreachRepository?.list?.()||[],sentEmails:()=>outreachRepository?.listSentEmails?.()||[],replyStore:replyThreadsStore,outcomes:insightsStore,linkClicks:()=>linkClickService.latestByReview()});
+  const portalApplications=createPortalApplications({store:portalApplicationsStore===undefined?createMemoryPortalApplicationsStore():portalApplicationsStore,getReview:id=>reviewStore.get(id),enabled:portalApplicationsEnabled});
+  const handlePortalApplications=createPortalApplicationsHandler({portals:portalApplications,sendJson,sendText});
+  const nextStepsService=createNextStepsService({portals:()=>portalApplications.byReview(),reviews:reviewStore,queueItems:()=>outreachRepository?.list?.()||[],sentEmails:()=>outreachRepository?.listSentEmails?.()||[],replyStore:replyThreadsStore,outcomes:insightsStore,linkClicks:()=>linkClickService.latestByReview()});
   const handleLinkClicks=createLinkClicksHandler({service:linkClickService,getReview:id=>reviewStore.get(id),sendJson,onChecked:()=>nextStepsService.refresh()});
   const handleLinkOptOuts=createLinkOptOutsHandler({tracker:linkTracker,sendJson,onChanged:()=>nextStepsService.refresh()});
-  const handleNextSteps=createNextStepsHandler({service:nextStepsService,sendHtml,sendJson});
+  const handleNextSteps=createNextStepsHandler({service:nextStepsService,applyOnline:()=>portalApplications.enabled(),sendHtml,sendJson});
   const handleActivity=createActivityHandler({log:activityLog,sendJson,sendText,getReview:id=>reviewStore.get(id)});
   const handleOutcomes=createApplicationOutcomesHandler({store:insightsStore,getReview:id=>reviewStore.get(id),sendJson,sendText,onChange:()=>insightsSnapshot?.schedule()});
   // Possible repeat applications (same role, another LinkedIn ID or an agency copy): read-only, local, warns only.
@@ -739,6 +745,7 @@ export function createLocalServer({
     if (await handleReply(request,response,url)) return;
     if (await handleKeywords(request,response,url)) return;
     if (await handleMarkImportant(request,response,url)) return;
+    if (await handlePortalApplications(request,response,url)) return;
     if (await handleToneOutcomes(request,response,url)) return;
     if (await handleInsights(request,response,url)) return;
     if (await handleLetterGate(request,response,url)) return;
