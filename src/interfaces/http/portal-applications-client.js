@@ -8,6 +8,8 @@ const el = (doc, tag, props = {}, children = []) => {
 };
 const shortDate = iso => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'});
 export function portalSummary(state) {
+  if (state.detected) return state.route === 'none' ? 'LinkedIn shows Easy Apply for this advert, so there is no career portal. Change it below if that is wrong.'
+    : 'LinkedIn shows that this advert is applied for on a career portal. Not applied online yet.' + (state.url ? '' : ' Click Apply on the advert, then paste the address it opens below.');
   if (state.route === 'none') return 'Not a career-portal application.';
   if (state.route !== 'portal') return 'Not known: choose the route, or paste the career portal link.';
   return state.applied ? `Applied online on ${shortDate(state.appliedOn)}.` : 'Career portal: not applied online yet.';

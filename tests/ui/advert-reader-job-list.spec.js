@@ -1,11 +1,11 @@
-// LinkedIn advert reader v0.5.4: the Extract button also works on the Jobs search and collection lists, and reads only the
+// LinkedIn advert reader v0.5.5: the Extract button also works on the Jobs search and collection lists, and reads only the
 // job shown beside the list. Runs the real userscript on local stand-in pages with stubbed GM_* functions; nothing reaches LinkedIn.
 import {test as base, expect} from '@playwright/test';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
 
-const SCRIPT = readFileSync(new URL('../../tampermonkey/LinkedIn-Job-Advert-Reader-v0.5.4-dual-port.user.js', import.meta.url), 'utf8');
+const SCRIPT = readFileSync(new URL('../../tampermonkey/LinkedIn-Job-Advert-Reader-v0.5.5-dual-port.user.js', import.meta.url), 'utf8');
 // Two jobs in the list on the left; the first card is NOT the job shown, so it must never be read as this job.
 const listCard = (id, company, title) => `<li><a href="/jobs/view/${id}/">${title}</a><div>${company}</div><div>London, United Kingdom · 1 day ago · 12 applicants</div></li>`;
 const LIST = `<ul class="jobs-list">${listCard(111, 'Wrong Company Ltd', 'Wrong Title')}${listCard(222, 'Example Insurance Group', 'Delivery Lead')}</ul>`;

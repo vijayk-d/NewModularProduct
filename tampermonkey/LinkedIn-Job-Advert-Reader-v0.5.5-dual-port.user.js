@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LinkedIn Job Advert - Diagnostic Reader
 // @namespace    local.linkedin-job-reader
-// @version      0.5.4
+// @version      0.5.5
 // @description  Review LinkedIn jobs and import to production (3100), development (3000), or both. Works on a job's own page and on the Jobs search and collection lists (the job shown beside the list).
 // @match        https://www.linkedin.com/*
 // @run-at       document-idle
@@ -155,7 +155,8 @@
     const workplaceTypes = [...new Set(([workplace.value, ...preferences, primary.value].join("\n").match(/\b(?:hybrid|remote|on[- ]site)\b/gi) || []).map(value => /^hybrid$/i.test(value) ? "Hybrid" : /^remote$/i.test(value) ? "Remote" : "On-site"))];
     const id = jobIdOf();
     return {
-      scriptVersion: "0.5.4", extractedAt: new Date().toISOString(), jobId: id, jobUrl: `https://www.linkedin.com/jobs/view/${id}/`, sourceUrl: location.href,
+      applyRoute: readApplyRoute(),
+      scriptVersion: "0.5.5", extractedAt: new Date().toISOString(), jobId: id, jobUrl: `https://www.linkedin.com/jobs/view/${id}/`, sourceUrl: location.href,
       jobTitle: clean(title.value),
       advertiser: {name: clean(company.value), linkedinUrl: companyAnchor ? absoluteUrl(companyAnchor.getAttribute("href")) : "", note: "Company/agency shown on the advert; not independently verified as the employer."},
       location: {raw: locationMatch.value, workplaceTypes, primaryDetailsRaw: primary.value, jobPreferencesRaw: preferences},
@@ -187,6 +188,36 @@
     const title = clean(header[titleAt]).toLowerCase();
     const company = header.slice(0, titleAt).reverse().find(value => value && !UI_LABEL.test(clean(value)) && clean(value).toLowerCase() !== title);
     return {metadata, locationOwnLine, title: clean(header[titleAt]), company: company ? clean(company) : "", location: locationOwnLine ? above : first};
+  }
+  // The career portal's own address, when the link holds it: directly, or inside LinkedIn's "leaving LinkedIn" link.
+  function portalAddress(href) {
+    try {
+      let url = new URL(href, location.origin);
+      if (/(^|\.)linkedin\.com$/i.test(url.hostname) && /^\/(?:safety\/go|redir\/redirect)\/?$/.test(url.pathname)) url = new URL(url.searchParams.get("url") || "");
+      return url.protocol === "https:" && url.origin !== location.origin && !/(^|\.)linkedin\.com$/i.test(url.hostname) ? url.href : "";
+    } catch { return ""; }
+  }
+  // How this advert is applied to, from the label of its main Apply button. The button is only read, NEVER clicked.
+  // Anything not recognised (closed advert, already applied, a changed page, mixed signals) is "unknown", never a guess.
+  function readApplyRoute() {
+    const root = scopeRoot(), label = node => [clean(text(node)), clean(node.getAttribute("aria-label"))];
+    const about = [...root.querySelectorAll("h1, h2, h3, h4, [role='heading']")].filter(displayed).find(node => /^About the job$/i.test(clean(text(node))));
+    // Only the advert's own header: buttons below "About the job" can belong to other jobs.
+    const controls = about ? [...root.querySelectorAll("a[href], button, [role='button']")].filter(node => displayed(node) && Boolean(node.compareDocumentPosition(about) & Node.DOCUMENT_POSITION_FOLLOWING)) : [];
+    const easy = controls.filter(node => label(node).some(value => /^easy apply(?: to\b.*| now)?$/i.test(value)));
+    const plain = controls.filter(node => !easy.includes(node) && label(node).some(value => /^apply(?: now| to\b.*| on (?:the )?(?:company|employer)\b.*)?$/i.test(value)));
+    const url = plain.map(node => portalAddress(node.getAttribute("href") || "")).find(Boolean) || "";
+    const heading = linesOf(text(root)), end = heading.findIndex(line => /^About the job$/i.test(line));
+    const offLinkedIn = Boolean(url) || plain.some(node => label(node).some(value => /\bon (?:the )?(?:company|employer)(?:'s)? (?:web)?site\b/i.test(value)))
+      || heading.slice(0, Math.max(end, 0)).some(line => /\bResponses managed off LinkedIn\b/i.test(line));
+    if (easy.length && !plain.length && !offLinkedIn) return {route: "none", url: "", reason: "Easy Apply button"};
+    if (plain.length && !easy.length && offLinkedIn) return {route: "portal", url, reason: "Apply button that leads off LinkedIn"};
+    return {route: "unknown", url: "", reason: easy.length && (plain.length || offLinkedIn) ? "Easy Apply and off-LinkedIn signs were both found" : plain.length ? "An Apply button was found, but nothing shows where it leads" : "No Apply button was found (closed, already applied, or not loaded yet)"};
+  }
+  function applyRouteText(found) {
+    if (found.route === "none") return "Easy Apply on LinkedIn (no career portal)";
+    if (found.route === "portal") return "Career portal — " + (found.url || "its address is not on this page; paste it on the application page");
+    return "Not known — " + found.reason;
   }
   function applyTextFallbacks(result) {
     const lines = linesOf(result.diagnostics.mainTextSnapshot), sources = {};
@@ -256,7 +287,8 @@
     return [
       "LINKEDIN JOB ADVERT — REVIEW", `Script: ${result.scriptVersion}`, `Extracted: ${result.extractedAt}`, "",
       `JOB ID: ${result.jobId}`, `URL: ${result.jobUrl}`, `JOB TITLE: ${result.jobTitle || "(Not found)"}`,
-      `ADVERTISING COMPANY / AGENCY: ${result.advertiser.name || "(Not found)"}`, `COMPANY LINK: ${result.advertiser.linkedinUrl || "(Not found)"}`, "",
+      `ADVERTISING COMPANY / AGENCY: ${result.advertiser.name || "(Not found)"}`, `COMPANY LINK: ${result.advertiser.linkedinUrl || "(Not found)"}`,
+      `HOW TO APPLY: ${applyRouteText(result.applyRoute)}`, "",
       "LOCATION", result.location.raw || "(Not found)", `Workplace: ${result.location.workplaceTypes.join(", ") || "(Not found)"}`, "",
       "SALARY", result.salary.advertised || "(Not found in header)", "", "DESCRIPTION SALARY MENTIONS", ...result.salary.descriptionMentions, "",
       `EMPLOYMENT TYPE: ${result.employmentType || "(Not found)"}`, `APPLICATION STATUS: ${result.applicationStatus || "(Not found)"}`, "",
@@ -320,7 +352,8 @@
       jobPosters:includePosters ? (r.hiringTeamOrJobPoster.identifiedJobPosters || [])
         .filter(p=>p.identification==='Explicit "Job poster" label')
         .map(p=>({fullName:p.fullName,headline:p.headline,linkedinUrl:p.linkedinUrl,identification:"explicit-job-poster-label"})) : [],
-      extraction:{readerVersion:"0.5.3",extractedAt:r.extractedAt,descriptionStatus:r.descriptionDetails.possiblyTruncated ? "possibly-truncated" : "unknown"}
+      ...(r.applyRoute.route === "unknown" ? {} : {applyRoute:{route:r.applyRoute.route,url:r.applyRoute.url}}),
+      extraction:{readerVersion:"0.5.5",extractedAt:r.extractedAt,descriptionStatus:r.descriptionDetails.possiblyTruncated ? "possibly-truncated" : "unknown"}
     };
   }
   function createImportTransaction(result, includePosters) {
