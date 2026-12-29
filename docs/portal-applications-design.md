@@ -1,6 +1,6 @@
 # Career-portal applications: design note
 
-Status: confirmed by Vijay (28 December 2026). Part 1 is built; Parts 2 and 3 are not.
+Status: confirmed by Vijay (28 December 2026). Parts 1 and 2 are built; Part 3 is not.
 
 ## The need
 
@@ -44,6 +44,7 @@ Urgent steps, such as a reply waiting for an answer or an uncertain send, still 
 
 - The advert reader looks at the label of the main Apply button. "Easy Apply" means Not a career portal. A plain Apply that leads off LinkedIn means Career portal. Anything else, including closed adverts and adverts you have already applied to, means Not known.
 - It **never clicks** the button. If the page holds the portal's address, the reader sends it. If the address only appears after a click, you paste it into the Career portal section.
+- **As built (29 December 2026, reader v0.5.5):** only buttons above "About the job" count, so other jobs on the page are never read. A plain Apply counts as a career portal only with a second sign: the line "Responses managed off LinkedIn", a label such as "Apply on company website", or a link that leaves LinkedIn. Mixed signs give Not known. The route is kept per LinkedIn job, apart from the advert, so it never creates a new advert version. It applies until you save something in the Career portal section; your own choice always wins.
 - LinkedIn changes its pages, so an unrecognised button must give Not known, never a guess. The review panel shows the result before import.
 - **Release order:** JobApp refuses imports that contain fields it does not know. The JobApp change ships first and accepts both old and new readers; only then is the reader script updated.
 
@@ -70,6 +71,7 @@ Urgent steps, such as a reply waiting for an answer or an uncertain send, still 
 
 ## Data, privacy and cost
 
+- A second new file, `portal-advert-routes-v1.db`, holds the route and link found on each LinkedIn advert (Part 2). It is separate because ship guards the structure of databases already in use.
 - One new file, `portal-applications-v1.db`, registered under `additiveStores`: route, link, tick, date, reference, and how it was confirmed (by you or by email). No existing database changes.
 - For a matched email, only its Gmail message ID, sender domain and date are kept, not its text.
 - Gmail stays read-only. Nothing is sent, no form is filled in and no AI call is made, so there is no added cost.
@@ -103,4 +105,4 @@ Filling in or submitting portal forms, clicking LinkedIn's Apply button, a sched
 2. **Apply online appears** as soon as the first email is sent, because portals can close early. While other emails are still queued, or something urgent comes first, the application keeps that step and is marked "Also: apply online"; the Apply online filter lists it either way.
 3. **Career portals send to the same Gmail account** that JobApp reads.
 
-Needed before Part 2: two or three adverts with a plain Apply button. Needed before Part 3: the sender and subject line of a few real confirmation emails, with nothing personal in them.
+Needed before Part 3: the sender and subject line of a few real confirmation emails, with nothing personal in them.

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
+import {randomUUID} from 'node:crypto';
+import {createJobImportService, createMemoryJobImportRepository} from '../../src/application/linkedin-job-import.js';
 import {createLocalServer} from '../../src/interfaces/http/create-local-server.js';
 import {reviewFixture} from '../fixtures/cv-tailoring-fixtures.js';
 
@@ -39,4 +41,23 @@ test('off: the page gets nothing to show and nothing is saved; a database that w
   assert.doesNotMatch(await (await fetch(off.base + '/next-steps')).text(), /data-next-filter/);
   const broken = await app(t, {portalApplicationsStore: null});
   assert.equal((await post(broken.url, {route: 'portal'})).status, 503);
+});
+
+test('importing an advert with an apply route: older readers still work, the route reaches the application, and it makes no new advert version', async t => {
+  const imports = createJobImportService(createMemoryJobImportRepository()), token = imports.pair(), reviews = reviewFixture();
+  const review = reviews.get('r1'); reviews.set('r1', {...review, formData: {...review.formData, jobAdvertLink: 'https://www.linkedin.com/jobs/view/4473232043/'}});
+  const {base, url} = await app(t, {applicationReviewStore: reviews, jobImportService: imports});
+  const send = extra => post(base + '/api/job-imports', {schemaVersion: 1, source: 'linkedin', requestId: randomUUID(), jobId: '4473232043', jobAdvertLink: 'https://www.linkedin.com/jobs/view/4473232043/',
+    jobTitle: 'Delivery Manager', jobDescriptionText: 'About the job\n\nLead delivery.', advertiser: {name: 'Example', linkedinUrl: ''}, location: {text: 'Leicester', workplaceType: 'hybrid', workingPatternText: ''}, jobPosters: [],
+    extraction: {readerVersion: '0.5.5', extractedAt: '2026-12-29T11:00:00Z', descriptionStatus: 'unknown'}, ...extra}, {'x-job-import-token': token});
+  const old = await (await send({})).json();
+  assert.deepEqual([old.ok, old.revision], [true, 1]);
+  assert.equal((await (await fetch(url)).json()).route, 'unknown');
+  const routed = await (await send({applyRoute: {route: 'portal', url: 'https://jobs.example.test/1'}})).json();
+  assert.deepEqual([routed.ok, routed.revision, routed.duplicate], [true, 1, true]);
+  assert.equal('applyRoute' in imports.lookup('4473232043'), false);
+  const shown = await (await fetch(url)).json();
+  assert.deepEqual([shown.route, shown.url, shown.detected], ['portal', 'https://jobs.example.test/1', true]);
+  assert.equal((await send({applyRoute: {route: 'guess'}})).status, 400);
+  assert.equal((await send({somethingElse: 1})).status, 400);
 });

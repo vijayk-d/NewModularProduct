@@ -73,6 +73,7 @@ import { createSelectedCvEvidenceLoader } from '../../application/selected-cv-ev
 import { createLocalServer } from './create-local-server.js';
 import {featureEnabled} from '../../config/feature-toggles.js';
 import {createSqliteJobScoutStore,JOB_SCOUT_DB} from '../../infrastructure/job-scout/sqlite-job-scout-store.js';
+import {createSqliteAdvertRoutesStore,ADVERT_ROUTES_DB} from '../../infrastructure/portal-applications/sqlite-advert-routes-store.js';
 import {createSqlitePortalApplicationsStore,PORTAL_APPLICATIONS_DB} from '../../infrastructure/portal-applications/sqlite-portal-applications-store.js';
 import {createSqliteApplyOnlineLeadsStore,APPLY_ONLINE_LEADS_DB} from '../../infrastructure/apply-online-leads/sqlite-apply-online-leads-store.js';
 import {createSqliteToneDecisionStore,TONE_DECISIONS_DB} from '../../infrastructure/tone-advisor/sqlite-tone-decision-store.js';
@@ -238,6 +239,8 @@ try{applyOnlineLeadsStore=createSqliteApplyOnlineLeadsStore({filePath:path.join(
 // Career-portal applications keep their own new database; if it cannot open, the section says so and nothing is saved.
 let portalApplicationsStore=null;
 try{portalApplicationsStore=createSqlitePortalApplicationsStore({filePath:path.join(deployment.state,PORTAL_APPLICATIONS_DB)});}catch{console.warn('[PORTAL_APPLICATIONS] LOCAL_STORE_UNAVAILABLE');}
+let advertRoutesStore=null;
+try{advertRoutesStore=createSqliteAdvertRoutesStore({filePath:path.join(deployment.state,ADVERT_ROUTES_DB)});}catch{console.warn('[PORTAL_APPLICATIONS] ADVERT_ROUTES_UNAVAILABLE');}
 // Tone decisions (suggested and chosen letter tone) keep their own new database; if it cannot open, polishing is unaffected.
 let toneDecisionStore=null;
 try{toneDecisionStore=createSqliteToneDecisionStore({filePath:path.join(deployment.state,TONE_DECISIONS_DB)});}catch{console.warn('[TONE_DECISIONS] LOCAL_STORE_UNAVAILABLE');}
@@ -254,6 +257,7 @@ const server = createLocalServer({
   jobScoutStore,
   applyOnlineLeadsStore,
   portalApplicationsStore,
+  advertRoutesStore,
   toneDecisionStore,
   toneTiebreakReader:createToneTiebreakReader({apiKey:config.integrations.perplexity.apiKey,enabled:config.features.enableCoverLetterRefinement&&featureEnabled('tone-advisor-ai')}),
   jobScoutSources,
@@ -402,7 +406,7 @@ server.listen(config.server.port, config.server.host, () => {
 // The daily Job Scout run: only when its toggle is on (off by default), and only while JobApp is running.
 const jobScoutDaily=jobScoutOn&&featureEnabled('job-scout-daily')?createJobScoutDailyTrigger({scout:server.jobScout,log:line=>console.log(line)}):null;
 jobScoutDaily?.start();
-server.on("close", () => {jobScoutDaily?.stop();jobScoutStore?.close();try{applyOnlineLeadsStore?.close();}catch{}try{portalApplicationsStore?.close();}catch{}try{toneDecisionStore?.close();}catch{}outreachRepository.close();applicationReviewStore.close();jobImportService.close();applicationIntelligenceStore?.close();assignmentEvidenceStore?.close();});
+server.on("close", () => {jobScoutDaily?.stop();jobScoutStore?.close();try{applyOnlineLeadsStore?.close();}catch{}try{portalApplicationsStore?.close();}catch{}try{advertRoutesStore?.close();}catch{}try{toneDecisionStore?.close();}catch{}outreachRepository.close();applicationReviewStore.close();jobImportService.close();applicationIntelligenceStore?.close();assignmentEvidenceStore?.close();});
 
 
 

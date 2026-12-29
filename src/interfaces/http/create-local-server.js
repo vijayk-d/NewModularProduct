@@ -67,7 +67,8 @@ import { createRecruiterReplyHandler } from "./recruiter-reply-http.js";
 import { createLetterKeywordsHandler } from "./letter-keywords-http.js";
 import { createMarkImportantHandler } from "./mark-important-http.js";
 import { createPortalApplicationsHandler } from "./portal-applications-http.js";
-import { createPortalApplications, createMemoryPortalApplicationsStore } from "../../application/portal-applications/portal-applications.js";
+import { jobIdFromUrl } from "../../application/linkedin-job-import.js";
+import { createPortalApplications, createMemoryPortalApplicationsStore, createMemoryAdvertRoutesStore } from "../../application/portal-applications/portal-applications.js";
 import { startingEmailTheme } from "../../application/email-theme.js";
 import { createLetterKeywordService } from "../../application/letter-keywords.js";
 import { factLinesWithCertifications } from "../../domain/cv/cv-facts.js";
@@ -339,6 +340,7 @@ export function createLocalServer({
   applyOnlineLeadsEnabled = () => featureEnabled("apply-online-leads"),
   markAsImportantEnabled = undefined,
   portalApplicationsStore = undefined, // null: its database could not open, so the feature says so instead of losing ticks
+  advertRoutesStore = undefined, // null: its database could not open, so routes are set by hand
   portalApplicationsEnabled = () => featureEnabled("portal-applications"),
   toneDecisionStore = null,
   toneTiebreakReader = null,
@@ -615,7 +617,7 @@ export function createLocalServer({
   const advertReader=gmailAdvertReader!==undefined?gmailAdvertReader:(gmailReplyReadingEnabled()?{mailbox:String(process.env.GMAIL_FROM_ADDRESS||'').trim(),listThreads:args=>readRecentEmailThreads(args),readThread:args=>readEmailThread(args)}:null);
   const gmailAdvertPicker=advertReader?createGmailAdvertPicker(advertReader):null;
   const handleToneAdvice=createToneAdviceHandler({getReview:id=>reviewStore.get(id),relationshipSuggestionFor,store:toneDecisionStore,reader:toneTiebreakReader,sendJson,log:event=>writeDiagnostic(event,{}),tuning:activeToneTuning,similarFor:toneSimilarFor,coinTossEnabled:()=>Boolean(toneCoinTossEnabled()),random:toneRandom});
-  const handleJobs=createJobImportHandler({service:jobImportService,getReview:id=>reviewStore.get(id),contactStore:recruiterContactStore,sendJson,sendText,reviews:reviewStore,outreach:outreachRepository,portalExports,gmailPicker:gmailAdvertPicker});
+  const handleJobs=createJobImportHandler({service:jobImportService,getReview:id=>reviewStore.get(id),contactStore:recruiterContactStore,sendJson,sendText,reviews:reviewStore,outreach:outreachRepository,portalExports,gmailPicker:gmailAdvertPicker,applyRoutes:{readAdvertRoute:value=>portalApplications.readAdvertRoute(value),recordAdvertRoute:(id,found)=>portalApplications.recordAdvertRoute(id,found)}});
   const handleSavedDelete=createSavedApplicationDeleteHandler({store:reviewStore,contactStore:recruiterContactStore,outreachRepository,sendJson,sendText});
   const handleOrganisationContacts=createOrganisationContactHandler({contactStore:recruiterContactStore,outreachRepository,getReview:id=>reviewStore.get(id),sendJson});
   const letterUpdates=outreachRepository?createUnsentLetterUpdateService({getReview:id=>reviewStore.get(id),repository:outreachRepository,draftUpdates:gmailDraftUpdatePort||createGmailDraftUpdatePort({linkTracker})}):null;
@@ -659,7 +661,9 @@ export function createLocalServer({
   // Link clicks from your link tracker (read-only check, no retries); clicks saved in their own file.
   const linkClickService=createLinkClickService({store:linkClickStore||createMemoryLinkClicksStore(),fetchClicks:linkClickReader!==undefined?linkClickReader:createLinkClickReader(),links:()=>(linkTracker?.countableLinks||linkTracker?.links)?.call(linkTracker)||[],sentEmails:()=>outreachRepository?.listSentEmails?.()||[]});
   // Next-step indicator (Green / Amber / Red): read-only, from what the app already stores; cached for a few seconds.
-  const portalApplications=createPortalApplications({store:portalApplicationsStore===undefined?createMemoryPortalApplicationsStore():portalApplicationsStore,getReview:id=>reviewStore.get(id),enabled:portalApplicationsEnabled});
+  const portalApplications=createPortalApplications({store:portalApplicationsStore===undefined?createMemoryPortalApplicationsStore():portalApplicationsStore,getReview:id=>reviewStore.get(id),enabled:portalApplicationsEnabled,
+    advertRoutes:advertRoutesStore===undefined?createMemoryAdvertRoutesStore():advertRoutesStore,jobIdOf:review=>jobIdFromUrl(review?.formData?.jobAdvertLink),
+    applications:()=>(reviewStore.summaries?.({page:1,size:400})?.items||[]).map(r=>({reviewId:r.id,jobId:jobIdFromUrl(r.advertUrl)}))});
   const handlePortalApplications=createPortalApplicationsHandler({portals:portalApplications,sendJson,sendText});
   const nextStepsService=createNextStepsService({portals:()=>portalApplications.byReview(),reviews:reviewStore,queueItems:()=>outreachRepository?.list?.()||[],sentEmails:()=>outreachRepository?.listSentEmails?.()||[],replyStore:replyThreadsStore,outcomes:insightsStore,linkClicks:()=>linkClickService.latestByReview()});
   const handleLinkClicks=createLinkClicksHandler({service:linkClickService,getReview:id=>reviewStore.get(id),sendJson,onChecked:()=>nextStepsService.refresh()});
