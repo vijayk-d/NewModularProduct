@@ -1,7 +1,7 @@
 // Career-portal applications: read and save one application's record, and give Next steps the list. Ports passed in:
 // store {get, list, put}, or null when its database could not open; getReview(id); enabled(); now(). Nothing is sent.
 import {advertRoute, mergeAdvertRoute} from '../../domain/portal-applications/advert-route.js';
-import {EMPTY, PORTAL_ROUTES, applyChange, siteName} from '../../domain/portal-applications/portal-application.js';
+import {EMPTY, PORTAL_ROUTES, applyChange, confirmByEmail, siteName} from '../../domain/portal-applications/portal-application.js';
 
 const problem = (message, statusCode) => Object.assign(new Error(message), {statusCode});
 const localDay = ms => { const d = new Date(ms); return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -34,6 +34,11 @@ export function createPortalApplications({store, getReview, enabled = () => fals
       if (!enabled()) throw problem('Career-portal applications is switched off. Switch it on in Settings > Features, then restart JobApp.', 403);
       requireReady(reviewId);
       const next = applyChange(store.get(reviewId) || detectedFor(reviewId), change, {today: localDay(now())});
+      return view(store.put({...next, reviewId: String(reviewId), updatedAt: new Date(now()).toISOString()}));
+    },
+    confirmByEmail(reviewId, evidence) {
+      requireReady(reviewId);
+      const next = confirmByEmail(store.get(reviewId) || detectedFor(reviewId), evidence, {today: localDay(now())});
       return view(store.put({...next, reviewId: String(reviewId), updatedAt: new Date(now()).toISOString()}));
     },
     // reviewId -> record, for Next steps. Empty when the feature is off or its store is unavailable.

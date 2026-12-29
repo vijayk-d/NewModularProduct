@@ -204,6 +204,40 @@ def find_job_alerts(request, service_factory=None, env=os.environ):
     return {'ok': True, 'mailbox': mailbox, 'alerts': alerts}
 
 
+# Portal confirmations: one fixed search for "we have received your application" emails. LinkedIn's own (Easy Apply) are left
+# out. The phrases match the subject or the message, because some portals put only the job title in the subject.
+PORTAL_CONFIRMATION_QUERY = ('-from:linkedin.com -from:me {"thank you for applying" "thanks for applying" "thank you for your application" '
+                             '"received your application" "application has been received" "application received" "application submitted" '
+                             '"taking the time to apply" "review your application" "reviewing your application"}')
+MAX_CONFIRMATIONS, MAX_CONFIRMATION_TEXT = 60, 6000
+
+
+def find_portal_confirmations(request, service_factory=None, env=os.environ):
+    """find_portal_confirmations: likely application confirmations received since a date. Read-only (messages.list and
+    messages.get only); one pass, at most MAX_CONFIRMATIONS, newest first; complete is False when Gmail had more."""
+    after = str(request.get('after', '') or '')
+    if not re.fullmatch(r'\d{4}/\d{2}/\d{2}', after):
+        return {'ok': False, 'code': 'INVALID_REQUEST', 'error': 'Invalid search date.'}
+    try:
+        service = (service_factory or _service)()
+        mailbox, refused = _own_check(request, service, env)
+        if refused:
+            return refused
+        listed = service.users().messages().list(userId='me', q=PORTAL_CONFIRMATION_QUERY + ' after:' + after, maxResults=MAX_CONFIRMATIONS).execute()
+        emails = []
+        for item in (listed.get('messages') or [])[:MAX_CONFIRMATIONS]:
+            m = service.users().messages().get(userId='me', id=item['id'], format='full').execute()
+            payload = m.get('payload') or {}
+            name, address = parseaddr(_header(payload.get('headers'), 'From'))
+            text = re.sub(r'[ \t]+', ' ', body_text(payload)).strip() or html.unescape(str(m.get('snippet', '')))
+            emails.append({'messageId': m.get('id', ''), 'internalDate': int(m.get('internalDate') or 0), 'subject': _header(payload.get('headers'), 'Subject')[:300],
+                           'fromName': name[:200], 'fromAddress': address[:320], 'text': text[:MAX_CONFIRMATION_TEXT]})
+    except Exception as error:
+        return _read_error(error)
+    emails.sort(key=lambda e: -e['internalDate'])
+    return {'ok': True, 'mailbox': mailbox, 'emails': emails, 'complete': not listed.get('nextPageToken')}
+
+
 # Recruiter emails for "Add an advert from any job site": the threads of the last two weeks from ONE sender address you
 # give, then one chosen thread. Nothing else in the mailbox is searched or listed.
 # Read-only: threads.list and threads.get only (no labels, no read state, no drafts, nothing sent). One call each; no retries.
@@ -363,6 +397,8 @@ def process_request(request, service_factory=None, env=os.environ):
         return find_tracking_alerts(request, service_factory, env)
     if isinstance(request, dict) and request.get('action') == 'find_job_alerts':
         return find_job_alerts(request, service_factory, env)
+    if isinstance(request, dict) and request.get('action') == 'find_portal_confirmations':
+        return find_portal_confirmations(request, service_factory, env)
     if isinstance(request, dict) and request.get('action') == 'list_recent_threads':
         return list_recent_threads(request, service_factory, env)
     if isinstance(request, dict) and request.get('action') == 'read_thread':

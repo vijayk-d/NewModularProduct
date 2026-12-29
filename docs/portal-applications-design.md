@@ -1,6 +1,6 @@
 # Career-portal applications: design note
 
-Status: confirmed by Vijay (28 December 2026). Parts 1 and 2 are built; Part 3 is not.
+Status: confirmed by Vijay (28 December 2026). All three parts are built.
 
 ## The need
 
@@ -62,6 +62,15 @@ Urgent steps, such as a reply waiting for an answer or an uncertain send, still 
 | Employer only, or more than one application fits | **Possible:** you choose the application |
 | No employer recognised | Listed as not matched; nothing changes |
 
+**As built (29 December 2026, from five real examples)**
+
+- **Where:** the **Portal confirmations** page (`/portal-confirmations`), opened from the Apply online list in Next steps. You choose 30, 60 or 90 days; one check reads at most 60 emails.
+- **Search by wording, in the subject or the message.** Some portals put only the job title in the subject, so subjects alone miss them. Sender systems are used to name the employer (for example `employer@myworkday.com`), not to search.
+- **Not known applications** are offered too, but only as Possible, because adverts imported before Part 2 have no route. Ticking one sets its route to Career portal. Applications marked Not a career portal are never offered.
+- **A more senior title is another job:** "Principal Delivery Manager" does not match an application for "Delivery Manager".
+- **Email text** is held in memory until JobApp restarts and never saved.
+- The rejection wording is tested on made-up emails only; no real rejection has been checked yet.
+
 **Cases it must handle**
 
 - **Rejections** often begin "Thank you for applying". They still prove that you applied, but they are labelled as a possible rejection, and you are asked whether to record the Outcome.
@@ -104,5 +113,3 @@ Filling in or submitting portal forms, clicking LinkedIn's Apply button, a sched
 1. **Strong matches:** one click from Vijay at first; automatic only once the matches have proved reliable.
 2. **Apply online appears** as soon as the first email is sent, because portals can close early. While other emails are still queued, or something urgent comes first, the application keeps that step and is marked "Also: apply online"; the Apply online filter lists it either way.
 3. **Career portals send to the same Gmail account** that JobApp reads.
-
-Needed before Part 3: the sender and subject line of a few real confirmation emails, with nothing personal in them.

@@ -12,7 +12,7 @@ export function portalSummary(state) {
     : 'LinkedIn shows that this advert is applied for on a career portal. Not applied online yet.' + (state.url ? '' : ' Click Apply on the advert, then paste the address it opens below.');
   if (state.route === 'none') return 'Not a career-portal application.';
   if (state.route !== 'portal') return 'Not known: choose the route, or paste the career portal link.';
-  return state.applied ? `Applied online on ${shortDate(state.appliedOn)}.` : 'Career portal: not applied online yet.';
+  return state.applied ? `Applied online on ${shortDate(state.appliedOn)}${state.confirmedBy === 'email' ? `, confirmed by an email from ${state.confirmation?.senderDomain || 'the portal'}` : ''}.` : 'Career portal: not applied online yet.';
 }
 
 export function attachPortalApplication(doc = document, fetchImpl = fetch) {

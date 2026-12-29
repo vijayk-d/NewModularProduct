@@ -67,6 +67,8 @@ import { createRecruiterReplyHandler } from "./recruiter-reply-http.js";
 import { createLetterKeywordsHandler } from "./letter-keywords-http.js";
 import { createMarkImportantHandler } from "./mark-important-http.js";
 import { createPortalApplicationsHandler } from "./portal-applications-http.js";
+import { createPortalConfirmationsHandler } from "./portal-confirmations-http.js";
+import { createPortalConfirmations } from "../../application/portal-applications/portal-confirmations.js";
 import { jobIdFromUrl } from "../../application/linkedin-job-import.js";
 import { createPortalApplications, createMemoryPortalApplicationsStore, createMemoryAdvertRoutesStore } from "../../application/portal-applications/portal-applications.js";
 import { startingEmailTheme } from "../../application/email-theme.js";
@@ -74,7 +76,7 @@ import { createLetterKeywordService } from "../../application/letter-keywords.js
 import { factLinesWithCertifications } from "../../domain/cv/cv-facts.js";
 import { normaliseCertifications } from "../../domain/cv/owner-certifications.js";
 import { createRecruiterReplyService, createReplyDraftPreparer } from "../../application/recruiter-reply.js";
-import { readGmailReplies, readRepliedThreads, readTrackingAlerts, readRecentEmailThreads, readEmailThread, gmailReplyReadingEnabled } from "../../application/gmail-reply-reader.js";
+import { readGmailReplies, readRepliedThreads, readPortalConfirmations, readTrackingAlerts, readRecentEmailThreads, readEmailThread, gmailReplyReadingEnabled } from "../../application/gmail-reply-reader.js";
 import { createGmailAdvertPicker } from "../../application/recruiter-email-advert.js";
 import { recruiterEmailThread, withRecruiterReplySubject } from "../../application/recruiter-email-thread.js";
 import { createEmailOpenService } from "../../application/email-open-tracking.js";
@@ -342,6 +344,8 @@ export function createLocalServer({
   portalApplicationsStore = undefined, // null: its database could not open, so the feature says so instead of losing ticks
   advertRoutesStore = undefined, // null: its database could not open, so routes are set by hand
   portalApplicationsEnabled = () => featureEnabled("portal-applications"),
+  portalConfirmationsEnabled = () => featureEnabled("portal-confirmations"),
+  portalConfirmationReader = undefined, // a test passes its own; null: Gmail reading is off
   toneDecisionStore = null,
   toneTiebreakReader = null,
   toneCoinTossEnabled = () => featureEnabled("tone-coin-toss"),
@@ -668,7 +672,11 @@ export function createLocalServer({
   const nextStepsService=createNextStepsService({portals:()=>portalApplications.byReview(),reviews:reviewStore,queueItems:()=>outreachRepository?.list?.()||[],sentEmails:()=>outreachRepository?.listSentEmails?.()||[],replyStore:replyThreadsStore,outcomes:insightsStore,linkClicks:()=>linkClickService.latestByReview()});
   const handleLinkClicks=createLinkClicksHandler({service:linkClickService,getReview:id=>reviewStore.get(id),sendJson,onChecked:()=>nextStepsService.refresh()});
   const handleLinkOptOuts=createLinkOptOutsHandler({tracker:linkTracker,sendJson,onChanged:()=>nextStepsService.refresh()});
-  const handleNextSteps=createNextStepsHandler({service:nextStepsService,applyOnline:()=>portalApplications.enabled(),sendHtml,sendJson});
+  const handleNextSteps=createNextStepsHandler({service:nextStepsService,applyOnline:()=>portalApplications.enabled(),confirmations:()=>Boolean(portalConfirmationsEnabled()),sendHtml,sendJson});
+  const portalConfirmations=createPortalConfirmations({portals:portalApplications,enabled:portalConfirmationsEnabled,mailbox:String(process.env.GMAIL_FROM_ADDRESS||'').trim(),
+    read:portalConfirmationReader!==undefined?portalConfirmationReader:(gmailReplyReadingEnabled()?args=>readPortalConfirmations(args):null),
+    applications:()=>(reviewStore.summaries?.({page:1,size:400})?.items||[]).map(r=>({reviewId:r.id,organisation:r.organisation,jobTitle:r.jobTitle,createdAt:r.createdAt}))});
+  const handlePortalConfirmations=createPortalConfirmationsHandler({confirmations:portalConfirmations,onConfirmed:()=>nextStepsService.refresh(),sendJson,sendHtml,sendText});
   const handleActivity=createActivityHandler({log:activityLog,sendJson,sendText,getReview:id=>reviewStore.get(id)});
   const handleOutcomes=createApplicationOutcomesHandler({store:insightsStore,getReview:id=>reviewStore.get(id),sendJson,sendText,onChange:()=>insightsSnapshot?.schedule()});
   // Possible repeat applications (same role, another LinkedIn ID or an agency copy): read-only, local, warns only.
@@ -741,6 +749,7 @@ export function createLocalServer({
     if (await handleRepeats(request,response,url)) return;
     if (await handleJobScout(request,response,url)) return;
     if (await handleApplyOnlineLeads(request,response,url)) return;
+    if (await handlePortalConfirmations(request,response,url)) return;
     if (await handleAutomation(request,response,url)) return;
     if (await handleEmailOpens(request,response,url)) return;
     if (await handleLinkClicks(request,response,url)) return;
