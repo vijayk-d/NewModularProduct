@@ -58,11 +58,20 @@ export function applyChange(current, change, {today}) {
     next.applied = change.applied;
     next.appliedOn = change.applied ? appliedDate(change.appliedOn || next.appliedOn || today, today) : '';
     next.confirmedBy = change.applied ? 'you' : '';
+    delete next.confirmation; // your own tick or untick replaces an email's
   } else if ('appliedOn' in change) {
     if (!next.applied) fail('Tick Applied online first, then set the date.');
     next.appliedOn = appliedDate(change.appliedOn, today);
   }
   return next;
+}
+
+// Your click on a portal's confirmation email: only its ID, sender domain and date are kept, never its text.
+export function confirmByEmail(current, {messageId, senderDomain, receivedOn}, {today}) {
+  if (!messageId || !/^[a-z0-9.-]+$/i.test(senderDomain || '')) fail('That confirmation email could not be recorded. Check Gmail again.');
+  const next = {...EMPTY, ...(current || {}), route: 'portal'};
+  if (next.applied) fail('Applied online is already ticked for this application.');
+  return {...next, applied: true, appliedOn: appliedDate(receivedOn, today), confirmedBy: 'email', confirmation: {messageId: String(messageId), senderDomain, receivedOn}};
 }
 
 // Email comes first: the online application is due once an email has gone out, until you tick it or the outcome moves on.

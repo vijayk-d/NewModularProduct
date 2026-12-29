@@ -20,6 +20,11 @@ export function readJobAlerts({after, expectedAddress, source = 'linkedin', env 
   return runReader({action: 'find_job_alerts', after, expectedAddress, source}, 'alerts', {env, spawnImpl, timeoutMs});
 }
 
+// Read-only: the "we have received your application" emails since a date (YYYY/MM/DD); the worker holds the fixed search.
+export function readPortalConfirmations({after, expectedAddress, env = process.env, spawnImpl = spawn, timeoutMs = 90000}) {
+  return runReader({action: 'find_portal_confirmations', after, expectedAddress}, 'emails', {env, spawnImpl, timeoutMs});
+}
+
 // Read-only: the threads since a date (YYYY/MM/DD) from one sender address, for choosing a recruiter's emailed advert.
 export function readRecentEmailThreads({after, fromAddress, expectedAddress, env = process.env, spawnImpl = spawn, timeoutMs = 90000}) {
   return runReader({action: 'list_recent_threads', after, fromAddress, expectedAddress}, 'threads', {env, spawnImpl, timeoutMs});

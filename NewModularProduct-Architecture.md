@@ -113,6 +113,7 @@ Other large files are `review-page.js` (962), `application-automation.js` (669) 
 | Reply assistant | `replies/` | `recruiter-reply.js`, `gmail-reply-reader.js`, `gmail-reply-draft.js` | `gmail_reply_reader.py`, `gmail_reply_draft_worker.py`, `recruiter-replies-v1.db` | `recruiter-reply-http.js` |
 | Outcomes and insights | `insights/` | `insights-snapshot.js`, `history-dashboard.js`, `dashboard-view.js`, `email-open-tracking.js`, `link-click-tracking.js`, `next-steps.js` | `application-insights-v1.db`, JSON signal files, link tracker | `insights-http.js`, `history-dashboard-http.js`, `next-steps-http.js` |
 | Job Scout | `scout/` | `job-scout/` | `job-scout/sqlite-job-scout-store.js`, `perplexity-job-scout-adapter.js`, `gmail_reply_reader.py` (`find_job_alerts`) | `job-scout-http.js`, `job-scout-client.js` |
+| Career-portal applications | `portal-applications/` | `portal-applications/` | `portal-applications/` (two sqlite stores), `gmail_reply_reader.py` (`find_portal_confirmations`) | `portal-applications-*.js`, `portal-confirmations-*.js` |
 | Maintenance and system check | — | `maintenance-commands.js`, `maintenance-library.js`, `system-check.js` | `system_probe.py` | `maintenance-http.js`, `system-check-http.js` |
 
 The newest features (Job Scout, the tone advisor) show the target shape: their own folders in domain, application and infrastructure, their own store file, and their own handler and client script.

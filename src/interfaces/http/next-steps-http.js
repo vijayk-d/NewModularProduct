@@ -3,7 +3,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '
 const HEADINGS = {red: 'Act now', amber: 'Next step ready', green: 'Waiting or closed'};
 
 // filter: null when career-portal applications are off; otherwise 'all' or 'apply-online' (kept in the address as ?show=).
-export function renderNextStepsPage(summary, {filter = null} = {}) {
+export function renderNextStepsPage(summary, {filter = null, confirmations = false} = {}) {
   const only = filter === 'apply-online', shown = only ? summary.steps.filter(s => s.applyOnline) : summary.steps;
   const tab = (href, label, on) => `<a class="nmp-button" href="${href}"${on ? ' aria-current="page"' : ''}>${label}</a>`;
   const filters = filter ? `<nav aria-label="Show" data-next-filter>${tab('/next-steps', `All (${summary.steps.length})`, !only)} ${tab('/next-steps?show=apply-online', `Apply online (${summary.applyOnline || 0})`, only)}</nav>` : '';
@@ -18,16 +18,16 @@ export function renderNextStepsPage(summary, {filter = null} = {}) {
 </head>
 <body class="nmp-page"><main class="nmp-main"><header class="nmp-page-header"><div class="nmp-page-header__text"><h1>Next steps</h1><p class="nmp-page-header__lead">What to click next, worked out from your saved applications, the outreach queue, sent emails, recruiter replies and outcomes. Red: act now. Amber: a next step is ready. Green: nothing to do. Applications quiet for over 60 days are left out.</p></div></header>
 <p class="nmp-muted"><span data-notify-status></span> <button type="button" class="nmp-button" data-notify-toggle hidden>Turn on desktop notifications</button></p>
-${filters}
+${filters}${only && confirmations ? '\n<p><a class="nmp-button" href="/portal-confirmations" data-portal-confirmations>Check Gmail for confirmations</a></p>' : ''}
 ${groups || `<p class="nmp-status nmp-status--info" data-next-empty>${only ? 'No online applications are waiting. An application appears here once its route is Career portal and you have emailed someone.' : 'Nothing to show yet: save an application to start.'}</p>`}</main></body></html>`;
 }
 
-export function createNextStepsHandler({service, applyOnline = () => false, sendHtml, sendJson}) {
+export function createNextStepsHandler({service, applyOnline = () => false, confirmations = () => false, sendHtml, sendJson}) {
   return async (req, res, url) => {
     if ((req.method || 'GET') !== 'GET' || !['/next-steps', '/api/next-steps'].includes(url.pathname)) return false;
     const summary = service ? service.all() : {level: 'green', red: 0, amber: 0, green: 0, steps: [], label: 'All clear'};
     if (url.pathname === '/api/next-steps') sendJson(res, 200, {ok: true, ...summary});
-    else sendHtml(res, 200, renderNextStepsPage(summary, {filter: !applyOnline() ? null : url.searchParams.get('show') === 'apply-online' ? 'apply-online' : 'all'}));
+    else sendHtml(res, 200, renderNextStepsPage(summary, {filter: !applyOnline() ? null : url.searchParams.get('show') === 'apply-online' ? 'apply-online' : 'all', confirmations: confirmations()}));
     return true;
   };
 }
