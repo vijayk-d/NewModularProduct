@@ -9,7 +9,7 @@ const test = base.extend({on: [true, {option: true}], app: async ({on}, use) => 
   const reviews = reviewFixture(), before = Date.parse('2026-11-01T09:00:00Z');
   const items = [['r1', 'NorthForge', 'Agile Project Manager'], ['r2', 'Harwick Building Society', 'Delivery Manager'], ['r3', 'Harwick Building Society', 'Programme Manager']];
   for (const [id] of items.slice(1)) reviews.set(id, reviews.get('r1'));
-  reviews.summaries = () => ({items: items.map(([id, organisation, jobTitle]) => ({id, organisation, jobTitle, createdAt: before, updatedAt: before})), total: 3, page: 1, pages: 1});
+  reviews.summaries = () => ({items: items.map(([id, organisation, jobTitle]) => ({id, organisation, jobTitle, createdAt: id === 'r3' ? before + 5 * 864e5 : before, updatedAt: before})), total: 3, page: 1, pages: 1});
   const reads = [];
   const server = createLocalServer({applicationReviewStore: reviews, portalApplicationsEnabled: () => true, portalConfirmationsEnabled: () => on,
     portalConfirmationReader: async args => { reads.push(args); return {ok: true, complete: true, emails: [EMAILS.bamboo, EMAILS.tenant, {...EMAILS.greenhouse, subject: '<b>Thank you</b> for applying to Blue Otter'}]}; }});
@@ -28,6 +28,8 @@ test('check Gmail, tick a strong match, choose for a possible one, and see it on
   const strong = page.locator('[data-group="strong"]'), possible = page.locator('[data-group="possible"]');
   await expect(strong).toContainText('Agile Project Manager, NorthForge');
   await expect(page.locator('[data-group="unmatched"]')).toContainText('<b>Thank you</b> for applying to Blue Otter');
+  await expect(possible.locator('option')).toHaveText(['Choose…', /^Most likely: Programme Manager, Harwick Building Society, saved 6 Nov 2026$/, /^Delivery Manager, Harwick/]);
+  await expect(possible.getByLabel('Which application?')).toHaveValue('');
   await possible.getByRole('button', {name: 'Tick Applied online'}).click();
   await expect(page.locator('#confirmations-status')).toHaveText('Choose the application first, then tick.');
   await possible.getByLabel('Which application?').selectOption('r3');

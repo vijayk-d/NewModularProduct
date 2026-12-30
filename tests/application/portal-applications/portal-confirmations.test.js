@@ -44,6 +44,13 @@ test('a rejection for an application already ticked is shown for its outcome, an
   assert.deepEqual((await confirmations.scan()).rejections.map(r => r.applications[0].reviewId), ['a1']);
 });
 
+test('a reply to an emailed application is counted but never offered', async () => {
+  const {confirmations} = setup({emails: [EMAILS.bamboo, {...EMAILS.bamboo, messageId: 'm8', subject: 'RE: Application for Agile Project Manager'}]});
+  const v = await confirmations.scan();
+  assert.deepEqual([v.scan.found, v.scan.replies, v.strong.length + v.possible.length + v.unmatched.length], [1, 1, 1]);
+  assert.throws(() => confirmations.confirm({messageId: 'm8', reviewId: 'a1'}), e => e.statusCode === 404);
+});
+
 test('off, no Gmail, a bad period and a refused read each say what to do; a failed read is not retried', async () => {
   await assert.rejects(setup({enabled: () => false}).confirmations.scan(), e => e.statusCode === 403 && /Settings > Features/.test(e.message));
   await assert.rejects(setup({read: null}).confirmations.scan(), e => e.statusCode === 503);

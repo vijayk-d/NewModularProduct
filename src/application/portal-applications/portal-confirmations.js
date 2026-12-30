@@ -1,6 +1,6 @@
 // Portal confirmations: reads recent "we have received your application" emails (read-only, one pass per click, no
 // retries, no AI) and offers to tick Applied online. Email text stays in memory until JobApp restarts and is never saved.
-import {readConfirmation, matchConfirmation} from '../../domain/portal-applications/confirmation-email.js';
+import {readConfirmation, matchConfirmation, isReply} from '../../domain/portal-applications/confirmation-email.js';
 
 const DAY = 864e5;
 export const LOOK_BACK = Object.freeze([30, 60, 90]);
@@ -21,7 +21,7 @@ export function createPortalConfirmations({read = null, portals, applications = 
     for (const e of last.emails) {
       const m = matchConfirmation(e, apps);
       const item = {messageId: e.messageId, subject: e.subject, sender: e.fromAddress, receivedOn: localDay(e.receivedAt), possibleRejection: e.possibleRejection,
-        applications: m.reviewIds.map(id => { const a = byId.get(id); return {reviewId: id, organisation: a.organisation, jobTitle: a.jobTitle, createdOn: a.createdAt ? localDay(Date.parse(new Date(a.createdAt))) : ''}; })};
+        applications: m.reviewIds.map(id => { const a = byId.get(id); return {reviewId: id, organisation: a.organisation, jobTitle: a.jobTitle, likely: id === m.likely, createdOn: a.createdAt ? localDay(Date.parse(new Date(a.createdAt))) : ''}; })};
       if (m.result === 'strong') out.strong.push(item);
       else if (m.result === 'possible') out.possible.push(item);
       else if (m.result === 'none') out.unmatched.push(item);
@@ -42,9 +42,9 @@ export function createPortalConfirmations({read = null, portals, applications = 
         const r = await read({after: localDay(now() - days * DAY).replace(/-/g, '/'), expectedAddress: mailbox});
         if (!r?.ok) problem(r?.code === 'SCOPE_MISSING' ? 'Gmail has not granted read access. Run the Maintenance card "Gmail read access: add", restart JobApp, then check again.'
           : String(r?.error || 'Gmail could not be read.').replace(/\s*Nothing was changed\.?$/, '') + ' Nothing was changed or retried. Wait a few minutes, then check again.', 502);
-        const emails = [];
-        for (const e of r.emails) { const found = readConfirmation(e); if (found) emails.push({...e, receivedAt: Number(e.internalDate) || 0, ...found}); }
-        last = {emails, scan: {days, read: r.emails.length, found: emails.length, limited: r.complete === false}};
+        const emails = []; let replies = 0;
+        for (const e of r.emails) { const found = readConfirmation(e); if (found && isReply(e.subject)) replies++; else if (found) emails.push({...e, receivedAt: Number(e.internalDate) || 0, ...found}); }
+        last = {emails, scan: {days, read: r.emails.length, found: emails.length, replies, limited: r.complete === false}};
       } finally { running = false; }
       return view();
     },

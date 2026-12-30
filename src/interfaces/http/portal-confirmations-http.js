@@ -13,7 +13,7 @@ const meta = i => `<p class="meta"><strong>${esc(i.subject || '(No subject)')}</
 function offered(i) {
   const one = i.applications.length === 1, a = i.applications[0];
   const choose = one ? `<p>Application: <a href="/applications/${esc(encodeURIComponent(a.reviewId))}">${esc(name(a))}</a></p>`
-    : `<p><label>Which application? <select data-choose><option value="">Choose…</option>${i.applications.map(x => `<option value="${esc(x.reviewId)}">${esc(name(x))}${x.createdOn ? ', saved ' + esc(day(x.createdOn)) : ''}</option>`).join('')}</select></label></p>`;
+    : `<p><label>Which application? <select data-choose><option value="">Choose…</option>${i.applications.map(x => `<option value="${esc(x.reviewId)}">${x.likely ? 'Most likely: ' : ''}${esc(name(x))}${x.createdOn ? ', saved ' + esc(day(x.createdOn)) : ''}</option>`).join('')}</select></label></p>`;
   return `<li class="nmp-card" data-message-id="${esc(i.messageId)}"${one ? ` data-review-id="${esc(a.reviewId)}"` : ''}>${meta(i)}${choose}<button type="button" class="nmp-button nmp-button--primary" data-confirm>Tick Applied online</button></li>`;
 }
 const group = (key, title, note, items, row) => items.length ? `<section data-group="${key}"><h2>${title} (${items.length})</h2><p class="nmp-muted">${note}</p><ul>${items.map(row).join('')}</ul></section>` : '';
@@ -21,7 +21,7 @@ const group = (key, title, note, items, row) => items.length ? `<section data-gr
 export function renderPortalConfirmationsPage(view) {
   const off = !view.enabled ? 'Portal confirmations is off. Switch on <strong>Gmail connection</strong>, <strong>Career-portal applications</strong> and <strong>Portal confirmations</strong> in <a href="/settings/features">Feature toggles</a>, then restart JobApp.'
     : !view.canRead ? 'Reading Gmail is off here (it needs ENABLE_GMAIL=true and Gmail read access), so checking is unavailable.' : '';
-  const s = view.scan, summary = s ? `Last check: read ${s.read} email(s) from the last ${s.days} days; ${s.found} looked like application confirmations. ${view.done} belong to applications you have already ticked.${s.limited ? ' Gmail had more emails than one check reads, so older ones were left out.' : ''}` : '';
+  const s = view.scan, summary = s ? `Last check: read ${s.read} email(s) from the last ${s.days} days; ${s.found} looked like application confirmations. ${view.done} belong to applications you have already ticked.${s.replies ? ` ${s.replies} more left out: replies to emails you sent, not career-portal confirmations.` : ''}${s.limited ? ' Gmail had more emails than one check reads, so older ones were left out.' : ''}` : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Portal confirmations</title>
 <style>[data-group] ul{list-style:none;padding:0;margin:0;display:grid;gap:12px}.meta{margin:0 0 .4rem;overflow-wrap:anywhere}.warn{color:#854d0e;background:#fef3c7;padding:.3rem .6rem;border-radius:6px}select{font:inherit;max-width:100%}#confirmations-form{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}</style></head>
 <body class="nmp-page"><main class="nmp-main"><header class="nmp-page-header"><div class="nmp-page-header__text"><h1>Portal confirmations</h1>
@@ -30,7 +30,7 @@ ${off ? `<p class="nmp-status nmp-status--warning" data-confirmations-off>${off}
 <div class="nmp-card"><form id="confirmations-form"><button type="submit" class="nmp-button nmp-button--primary" id="confirmations-check"${off ? ' disabled' : ''}>Check Gmail for confirmations</button>
 <label>Emails from the last <select id="confirmations-days">${view.days.map(d => `<option value="${d}"${(s?.days || 30) === d ? ' selected' : ''}>${d} days</option>`).join('')}</select></label></form><p id="confirmations-status" role="status" class="nmp-muted">${esc(summary)}</p></div>
 <div data-confirmations>${group('strong', 'Ready to tick', 'The employer and the job title (or reference) fit one career-portal application.', view.strong, offered)}
-${group('possible', 'Please check', 'The email names the employer only, fits more than one application, or the application\'s route is Not known. Ticking also sets the route to Career portal.', view.possible, offered)}
+${group('possible', 'Please check', 'The email names the employer only, fits more than one application, or the application\'s route is Not known. Where there is a choice, Most likely is the application you saved last before the email came. Ticking also sets the route to Career portal.', view.possible, offered)}
 ${group('rejections', 'Possible rejections', 'These belong to applications you have already ticked.', view.rejections, i => `<li class="nmp-card">${meta(i)}<p>${i.applications.map(a => esc(name(a)) + ': ' + outcomeLink(a)).join('<br>')}</p></li>`)}
 ${group('unmatched', 'Not matched', 'No saved application fits. Nothing changes. You can tick Applied online on the application page yourself.', view.unmatched, i => `<li>${meta(i)}</li>`)}
 ${s && !view.strong.length && !view.possible.length ? '<p class="nmp-status nmp-status--info" data-confirmations-empty>Nothing new to tick.</p>' : ''}</div>
