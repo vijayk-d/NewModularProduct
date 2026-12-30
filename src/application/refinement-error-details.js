@@ -1,3 +1,4 @@
+import {LINK_KINDS} from '../domain/cover-letter/search-markers.js';
 const safeMessages = new Map([
   ['Provider returned incomplete output. No proposal was accepted.', 'REFINEMENT_INCOMPLETE_OUTPUT'],
   ['Provider reported a failed response. No proposal was accepted.', 'REFINEMENT_PROVIDER_FAILED'],
@@ -41,6 +42,8 @@ export function describeRefinementFailure(error) {
   const details = error?.refinementDetails || {};
   const result = { errorCode: code };
   if(/^CLQ_[A-Z0-9_]+$/.test(error?.auditReasonCode||''))result.auditReasonCode=error.auditReasonCode;
+  const kinds = (Array.isArray(error?.safeDiagnostics?.linkKinds) ? error.safeDiagnostics.linkKinds : []).filter(k => LINK_KINDS.includes(k));
+  if (code === 'REFINEMENT_BODY_LINK_REJECTED' && kinds.length) result.linkKinds = kinds;
   const replayStatus=error?.privateReplayStatus||error?.refinementDetails?.privateReplayStatus;
   if(['saved','disabled','size-limit','redirected-path','linked-file','local-write-unavailable'].includes(replayStatus))result.privateReplayStatus=replayStatus;
   if (Number.isInteger(details.httpStatus)) result.httpStatus = details.httpStatus;
@@ -72,6 +75,7 @@ export function formatRefinementFailure(error) {
   const details = describeRefinementFailure(error);
   let message = safeMessages.has(error?.message) ? error.message : ['REFINEMENT_EVIDENCE_V2_REJECTED','REFINEMENT_EVIDENCE_V2_INPUT'].includes(details.errorCode) ? 'The v2 evidence audit failed its source, permission or completeness checks. Current letter unchanged. No automatic paid retry.' : 'Cover-letter refinement is currently unavailable.';
   if (details.auditReasonCode) message += ' Audit reason: '+details.auditReasonCode+'.';
+  if (details.linkKinds) message += ` Found: ${details.linkKinds.join(', ')}. To avoid it, untick "Allow web search during polishing" and polish again (a new paid request).`;
   if (details.providerErrorCategory) message += ' Provider category: '+details.providerErrorCategory+'.';
   if (details.privateReplayStatus) message += ' Private replay: '+details.privateReplayStatus+'.';
   if (details.httpStatus) message += ` Provider HTTP status: ${details.httpStatus}.`;
