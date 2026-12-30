@@ -15,6 +15,7 @@ import {coverLetterBudget} from '../../application/cover-letter-budget.js';
 import {assertLetterLength,assessLetterQuality} from '../../domain/cover-letter/letter-quality-policy.js';
 import { assertCompletedRefinement } from '../../application/refinement-completion-status.js';
 import { LETTER_TONES, letterToneInstruction, normalizeLetterTone, normalizeExcludedEmployers, assertLetterBodySafe, selectAlignedHighlights } from '../../application/cover-letter-controls.js';
+import {cleanSearchResult} from '../../domain/cover-letter/search-markers.js';
 import { composeOutreachLetter } from '../../application/compose-outreach-letter.js';
 
 import { refinementError, describeRefinementFailure } from '../../application/refinement-error-details.js';
@@ -369,7 +370,7 @@ export function createPerplexityCoverLetterRefinementAdapter({
         elapsedMs:Date.now()-attemptStartedAt,outputTokenBudget:POLISHING_OUTPUT_TOKEN_BUDGET,
         providerRequestId:response.headers?.get?.('x-request-id')});
       let proposal;
-      const structuredResult=extractStructuredOutput(payload);
+      const {result:structuredResult,removed:searchMarkers}=cleanSearchResult(extractStructuredOutput(payload));
       try {
         proposal = validateProposal(structuredResult, request);
       } catch (error) {
@@ -393,7 +394,7 @@ export function createPerplexityCoverLetterRefinementAdapter({
       const letterQuality=assessLetterQuality(proposal.proposedDraft,{mode:request.letterLengthMode||'standard',maxWords:request.maxWords||500});
       return {
         ...proposal,
-        warnings:[...scenarioSelection.warnings,...(proposal.warnings||[]),...(unbulleted?['Evidence lines arrived without • markers; markers were added locally without changing wording.']:[]),...evidenceBulletWarnings(proposal.proposedDraft,request.approvedScenarioEvidence||[],[request.selectedCvText,...(request.selectedCvHighlights||[])].join(' ')),...strongFitWarnings(proposal.proposedDraft),...clearanceWarnings({draft:proposal.proposedDraft,jobDescriptionText:request.jobDescriptionText,certifications:request.candidateCertifications||[],cvText:request.selectedCvText})],
+        warnings:[...scenarioSelection.warnings,...(proposal.warnings||[]),...(searchMarkers?[`Web search left ${searchMarkers} citation(s) or link(s) in the letter; they were removed. Check the sentences around them.`]:[]),...(unbulleted?['Evidence lines arrived without • markers; markers were added locally without changing wording.']:[]),...evidenceBulletWarnings(proposal.proposedDraft,request.approvedScenarioEvidence||[],[request.selectedCvText,...(request.selectedCvHighlights||[])].join(' ')),...strongFitWarnings(proposal.proposedDraft),...clearanceWarnings({draft:proposal.proposedDraft,jobDescriptionText:request.jobDescriptionText,certifications:request.candidateCertifications||[],cvText:request.selectedCvText})],
         polishParameters:polishParameters({request:{...request,polishingModel:selectedModel},draft:proposal.proposedDraft,quality:letterQuality,selection:scenarioSelection,toneLabel:LETTER_TONES.find(t=>t.value===normalizeLetterTone(request.letterTone))?.label}),
         model: selectedModel,
         attemptMetadata: buildPolishingAttempt({requestModel:selectedModel,response:attemptPayload,

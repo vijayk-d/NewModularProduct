@@ -1,3 +1,4 @@
+import {linkKinds} from '../domain/cover-letter/search-markers.js';
 export const LETTER_TONES = Object.freeze([
   {value:'problem-solver',label:'Problem solver',instruction:'Use a practical, analytical, outcome-focused first-person voice. Show a relevant evidenced challenge or opportunity, the candidate\'s diagnosis and judgement, chosen actions and mechanisms, and supported outcomes. Connect tactical execution to documented strategic priorities where supported. Do not invent a problem-action-result chain, causation, metrics, current responsibilities or ownership. Distinguish demonstrated past experience from prospective approaches; keep evidence commentary outside the letter.'},
   { value: 'professional', label: 'Professional and evidence-led', instruction: 'Use clear, professional, evidence-led prose with restrained confidence.' },
@@ -37,8 +38,9 @@ export function assertLetterBodySafe(body, excludedEmployers = ['micro1']) {
     const tagCategories=[...new Set(matches.map(m=>known.has(m[1].toLowerCase())?m[1].toLowerCase():'other'))].slice(0,10);
     fail('The proposal contains unresolved placeholders or raw HTML. The plain-text experience contains literal HTML-like markup; use rendered text, not pasted HTML source.', 'REFINEMENT_BODY_REJECTED', {htmlLikeCount:matches.length,tagCategories});
   }
-  if (/https?:\/\/|www\.|\[[^\]\n]+\]\([^\n)]*\)|\[(?:(?:cite|web|file):)?\d+(?:[ ,\u2013-]+\d+)*\]|\[\^[^\]]+\]|【[^】]*(?:\d|cite|source)[^】]*】|\b[\w.-]+\.(?:co\.uk|org\.uk|com|org|net)(?:[\/\s]|$)/i.test(text)) {
-    fail('Research links, citations or Markdown links appeared in the experience body. The proposal was not accepted.', 'REFINEMENT_BODY_LINK_REJECTED');
+  const found = linkKinds(text);
+  if (found.length) {
+    fail('Research links, citations or Markdown links appeared in the experience body. The proposal was not accepted.', 'REFINEMENT_BODY_LINK_REJECTED', {linkKinds: found});
   }
   if (/\b(?:once CTAs are agreed|I (?:will|can) make edits|I (?:have not|haven't) claimed|reasonable reading of the evidence)\b/i.test(text)) {
     fail('Editorial commentary appeared in the experience body. The proposal was not accepted.', 'REFINEMENT_COMMENTARY_REJECTED');
