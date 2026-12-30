@@ -74,6 +74,8 @@ Urgent steps, such as a reply waiting for an answer or an uncertain send, still 
 **Cases it must handle**
 
 - **Rejections** often begin "Thank you for applying". They still prove that you applied, but they are labelled as a possible rejection, and you are asked whether to record the Outcome.
+- **Replies are left out** (30 Dec 2026): a subject starting "RE:", or an automatic reply, answers an email you sent. The page says how many were left out.
+- **Several that fit** are listed newest first; the one saved last before the email came is labelled Most likely (30 Dec 2026). You still choose.
 - **"Finish your application" reminders** and account or password emails are not confirmations.
 - **Agency adverts** may not name the employer, so their emails usually give a Possible match.
 - **No email found does not mean you did not apply.** Some portals send none, or send it to another address. JobApp never unticks the box or reports "not applied" on that basis.

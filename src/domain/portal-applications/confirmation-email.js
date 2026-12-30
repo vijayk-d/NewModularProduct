@@ -23,6 +23,9 @@ const REJECTED = [
   /\b(?:proceed|progress|mov|continu)\w*\b.{0,30}\bwith other (?:candidates|applicants)\b/i
 ];
 
+// "RE: Application for…" answers an email you sent (or is its automatic reply), so it is not from a career portal.
+export const isReply = subject => /^\s*(?:(?:re|aw|fwd?)\s*:|(?:automatic|auto)[ -]?reply\b|out of (?:the )?office\b)/i.test(flat(subject));
+
 export function readConfirmation({subject = '', text = '', fromAddress = ''} = {}) {
   if (/@(?:[a-z0-9-]+\.)*linkedin\.com$/i.test(fromAddress)) return null; // Easy Apply is out of scope
   const title = flat(subject), body = flat(text), all = title + '. ' + body;
@@ -88,6 +91,7 @@ export function namedTitle(jobTitle, {subject = '', text = ''}) {
 
 // applications: [{reviewId, organisation, jobTitle, createdAt, route, applied, reference, messageId}].
 // strong: one career-portal application fits by employer and job title (or reference). possible: you choose. none: not matched.
+// Several possible ones come newest first; likely is the one saved last before the email came, or '' when two tie.
 // done: it belongs to an application you have already ticked.
 export function matchConfirmation(email, applications) {
   const at = Number(email.receivedAt) || 0;
@@ -107,6 +111,8 @@ export function matchConfirmation(email, applications) {
     if (exact[0].applied) return {result: 'done', reviewIds: [exact[0].reviewId]};
     return {result: exact[0].route === 'portal' ? 'strong' : 'possible', reviewIds: [exact[0].reviewId]};
   }
-  const list = exact.length ? exact : employer, open = list.filter(a => !a.applied);
-  return open.length ? {result: 'possible', reviewIds: open.map(a => a.reviewId)} : {result: 'done', reviewIds: list.map(a => a.reviewId)};
+  const list = exact.length ? exact : employer, saved = a => Date.parse(new Date(a.createdAt || 0)) || 0;
+  const open = list.filter(a => !a.applied).sort((a, b) => saved(b) - saved(a));
+  const likely = open.length > 1 && saved(open[0]) > saved(open[1]) ? open[0].reviewId : '';
+  return open.length ? {result: 'possible', reviewIds: open.map(a => a.reviewId), likely} : {result: 'done', reviewIds: list.map(a => a.reviewId)};
 }

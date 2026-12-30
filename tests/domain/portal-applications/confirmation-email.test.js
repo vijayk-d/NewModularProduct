@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readConfirmation, matchConfirmation, namedTitle, namesEmployer} from '../../../src/domain/portal-applications/confirmation-email.js';
+import {isReply, readConfirmation, matchConfirmation, namedTitle, namesEmployer} from '../../../src/domain/portal-applications/confirmation-email.js';
 import {EMAILS, APPLICATIONS, at} from '../../fixtures/portal-confirmation-emails.js';
 
 const match = (e, apps = APPLICATIONS) => { const m = matchConfirmation({...e, receivedAt: e.internalDate}, apps); return [m.result, ...m.reviewIds]; };
@@ -33,6 +33,18 @@ test('employer only, two that fit, or a route that is Not known: you choose', ()
   assert.deepEqual(match(EMAILS.tenant), ['possible', 'a2']);
   assert.deepEqual(match(EMAILS.bamboo, [...APPLICATIONS, {...APPLICATIONS[0], reviewId: 'a9'}]), ['possible', 'a1', 'a9']);
   assert.deepEqual(match(EMAILS.bamboo, change('a1', {route: 'unknown'})), ['possible', 'a1']);
+});
+
+test('several that fit come newest first, and the last one saved before the email is the likely one', () => {
+  const saved = (reviewId, day) => ({...APPLICATIONS[0], reviewId, createdAt: at(day)});
+  const m = apps => matchConfirmation({...EMAILS.bamboo, receivedAt: EMAILS.bamboo.internalDate}, apps);
+  assert.deepEqual(m([saved('old', '2026-11-02'), saved('new', '2026-12-20'), saved('later', '2026-12-28')]), {result: 'possible', reviewIds: ['new', 'old'], likely: 'new'}, 'one saved after the email is not offered');
+  assert.equal(m([saved('x', '2026-12-20'), saved('y', '2026-12-20')]).likely, '', 'a tie names none');
+});
+
+test('a reply to an email you sent is told apart from a portal email', () => {
+  for (const s of ['RE: _Application for Head of Delivery | LinkedIn (Ref: 123) | Sam', 'Re : Your application', 'Fwd: Application', 'Automatic reply: Application for Delivery Manager', 'Out of Office']) assert.equal(isReply(s), true, s);
+  for (const s of [...Object.values(EMAILS).map(e => e.subject), 'Regarding your application', 'Recruitment: application received']) assert.equal(isReply(s), false, s);
 });
 
 test('no match: another employer, Easy Apply, or saved after the email came', () => {
