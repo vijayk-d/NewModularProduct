@@ -64,7 +64,7 @@ Urgent steps, such as a reply waiting for an answer or an uncertain send, still 
 
 **As built (29 December 2026, from five real examples)**
 
-- **Where:** the **Portal confirmations** page (`/portal-confirmations`), opened from the Apply online list in Next steps. You choose 30, 60 or 90 days; one check reads at most 60 emails.
+- **Where:** the **Portal confirmations** page (`/portal-confirmations`), opened from the Outreach group of the menu bar (shown while the toggle is on) or the Apply online list in Next steps. You choose 30, 60 or 90 days; one check reads at most 60 emails.
 - **Search by wording, in the subject or the message.** Some portals put only the job title in the subject, so subjects alone miss them. Sender systems are used to name the employer (for example `employer@myworkday.com`), not to search.
 - **Not known applications** are offered too, but only as Possible, because adverts imported before Part 2 have no route. Ticking one sets its route to Career portal. Applications marked Not a career portal are never offered.
 - **A more senior title is another job:** "Principal Delivery Manager" does not match an application for "Delivery Manager".

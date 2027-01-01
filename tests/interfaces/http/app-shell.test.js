@@ -25,3 +25,9 @@ test('Sending is in the Outreach menu only when the background send queue is on'
  assert.match(on,/href="\/sending"[^>]*aria-current="page"/);
  assert.ok(NAV_GROUPS.find(g=>g.label==='Outreach').items.some(i=>i.href==='/sending'));
 });
+test('Portal confirmations is in the Outreach menu only when its toggle is on',()=>{
+ assert.doesNotMatch(renderShell('/',{NMP_ENV:'production'}),/href="\/portal-confirmations"/);
+ const on=renderShell('/portal-confirmations',{NMP_ENV:'production',ENABLE_PORTAL_CONFIRMATIONS:'true'});
+ assert.match(on,/href="\/portal-confirmations" title="Portal confirmations" aria-current="page"/);
+ assert.ok(NAV_GROUPS.find(g=>g.label==='Outreach').items.some(i=>i.href==='/portal-confirmations'));
+});

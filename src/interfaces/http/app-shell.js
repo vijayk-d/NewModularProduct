@@ -17,6 +17,7 @@ const I = Object.freeze({
   tools: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z',
   pulse: 'M3 12h4l3-8 4 16 3-8h4',
   chevron: 'M6 9l6 6 6-6',
+  mailCheck: 'M22 12V5H2v14h9 M2 6l10 7 10-7 M15 18l2.5 2.5L22 16',
   flag: 'M4 22V4 M4 4h12l-2 4 2 4H4',
 });
 
@@ -41,6 +42,7 @@ export const NAV_GROUPS = Object.freeze([
     { href: '/outreach-scheduling', label: 'Email scheduling', icon: I.clock },
     { href: '/sending', label: 'Sending', icon: I.pulse, feature: 'background-send-queue' },
     { href: '/apply-online-leads', label: 'Apply-online leads', icon: I.flag, feature: 'apply-online-leads' },
+    { href: '/portal-confirmations', label: 'Portal confirmations', icon: I.mailCheck, feature: 'portal-confirmations' },
   ] },
   { label: 'Libraries', icon: I.book, items: [
     { href: '/cover-letter-library', label: 'Cover-letter library', icon: I.letter },
