@@ -51,6 +51,7 @@ test('Scan for leads lists the organisation with its links; joined, check-again 
   await expect(page.locator('[data-empty]')).toBeVisible();
   await page.getByRole('link', {name: /Done or not for me \(1\)/}).click();
   await page.getByRole('button', {name: 'Show again'}).click();
+  await expect(page.locator('#leads-status')).toHaveText('Saved.'); // leaving sooner would cancel the save
   await page.goto(app.url + '/apply-online-leads');
   await expect(page.locator('[data-lead="example data"]')).toBeVisible();
 
